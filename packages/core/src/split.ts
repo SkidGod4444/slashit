@@ -27,9 +27,9 @@ export function splitCustom(totalPaise: number, friendPaise: (number | null)[], 
  * An equal split of a payment that was read from a screenshot, to be saved without anyone checking it first.
  * Null unless the amount is certain, the money was really paid, and everyone has something to pay.
  */
-export function splitUnchecked({ amountPaise, status }: Pick<ParsedPayment, "amountPaise" | "status">, friends: number) {
+export function splitUnchecked({ amountPaise, status }: Pick<ParsedPayment, "amountPaise" | "status">, friends: number, /** Money given is all for the friend. */ payerIncluded = true) {
   if (amountPaise === null || friends < 1 || (status !== null && status !== "success")) return null;
-  const split = splitEqually(amountPaise, friends, true);
+  const split = splitEqually(amountPaise, friends, payerIncluded);
   return split.friendPaise.every((paise) => paise > 0) ? split : null;
 }
 

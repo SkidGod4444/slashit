@@ -39,10 +39,10 @@ export function Banner() {
     const { id, amountPaise } = shown.draft;
     const over = step === "saved" || step === "known";
     const title = {
-      working: `Splitting with ${withWhom(shown.draft)}`,
-      waiting: shown.made ? "Split saved" : "Not saved yet",
+      working: `${shown.draft.given ? "Saving for" : "Splitting with"} ${withWhom(shown.draft)}`,
+      waiting: shown.made ? "Saved" : "Not saved yet",
       check: "Check this payment",
-      saved: `${formatRupees(amountPaise ?? 0)} split with ${withWhom(shown.draft)}`,
+      saved: `${formatRupees(amountPaise ?? 0)} ${shown.draft.given ? "given to" : "split with"} ${withWhom(shown.draft)}`,
       known: "Already in SlashIt",
     }[step];
     const go = () => {

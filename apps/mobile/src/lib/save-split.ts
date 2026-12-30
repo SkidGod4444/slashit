@@ -33,8 +33,8 @@ export function useSaveSplit() {
     if (draft.imageUri) await api.saveScreenshot(draft.id, draft.imageUri).catch((problem) => tell("Picture not saved", `${errorText(problem)}. The split itself is saved, and you can add the picture to it later.`));
     feel.done();
     router.dismissTo("/");
-    // Friends on SlashIt are told by it. The others need a message.
-    const told = saved.shares.every((share) => share.joined || share.settledAt);
+    // Friends on SlashIt are told by it. The others need a message, unless it asks nothing of them.
+    const told = saved.given || saved.shares.every((share) => share.joined || share.settledAt);
     router.push({ pathname: told ? "/payment/[id]" : "/send/[id]", params: { id: draft.id } });
   };
 }

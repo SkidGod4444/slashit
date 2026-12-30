@@ -11,7 +11,7 @@ type Before = Awaited<ReturnType<typeof look>> extends Map<string, infer One> ? 
 /** These shares as they are now. Nobody else can change them until the transaction is over. Always in the same order, so that two never wait for each other. */
 async function look(tx: Db, which: SQL) {
   const rows = await tx
-    .select({ share: shares, payerId: payments.payerId, note: payments.note, payee: payments.payee })
+    .select({ share: shares, payerId: payments.payerId, note: payments.note, payee: payments.payee, given: payments.given })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .where(which)
@@ -59,7 +59,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
   const { friend, userId } = await findFriend(db, me, key);
   const them = or(key.startsWith("p_") ? eq(history.personId, key.slice(2)) : undefined, userId ? eq(people.accountId, userId) : undefined);
   const rows = await db
-    .select({ step: history, still: payments.id, note: payments.note, payee: payments.payee })
+    .select({ step: history, still: payments.id, note: payments.note, payee: payments.payee, given: payments.given })
     .from(history)
     .innerJoin(people, eq(people.id, history.personId))
     .leftJoin(payments, eq(payments.id, history.paymentId))
@@ -75,7 +75,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
     return {
       id: step.id,
       paymentId: still,
-      title: still ? titleOf(payment) : step.title,
+      title: still ? titleOf({ ...payment, given: payment.given ?? false }) : step.title,
       at: step.createdAt.toISOString(),
       kind: step.kind,
       by: step.actorId === me.id ? "you" : step.kind === "silent" ? null : friend.name,
@@ -83,6 +83,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
       amountPaise: step.amountPaise,
       wasPaise: step.wasPaise,
       changePaise,
+      given: payment.given ?? false,
       balancePaise: after,
     };
   });

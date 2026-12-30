@@ -20,7 +20,7 @@ import { useColors } from "../components/theme";
 import { useBarHeight } from "../components/title-bar";
 import { api, errorText } from "../lib/api";
 import { tell } from "../lib/dialogs";
-import { monthName, nameList, paidText, roundRupees, shortMonth } from "../lib/format";
+import { givenText, monthName, nameList, paidText, roundRupees, shortMonth } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { clearCode } from "../lib/pay";
 import { hasSharedImage } from "../lib/incoming-share";
@@ -201,9 +201,9 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
   /** Nobody says yet that this part is paid. */
   const unpaid = entry.friends.reduce((sum, friend) => sum + (friend.settled || friend.claimed ? 0 : friend.amountPaise), 0);
   const names = nameList(entry.friends.map((friend) => friend.name));
-  const who = given ? `You paid for ${names}` : `${names} paid for you`;
+  const who = entry.given ? (given ? `You gave ${names} money` : `${names} gave you money`) : given ? `You paid for ${names}` : `${names} paid for you`;
   const left = entry.friends.reduce((sum, friend) => sum + (friend.settled ? 0 : friend.amountPaise - (friend.cutPaise ?? 0)), 0);
-  const status = paidText(paise, open, unpaid, left);
+  const status = (entry.given ? givenText : paidText)(paise, open, unpaid, left);
 
   const show = () => router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
   const repay = () => {
@@ -212,8 +212,8 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
   };
   async function markPaid() {
     swipe.current?.close();
-    // Its page asks first, because nobody has to pay a share that is adjusted.
-    if (entry.friends.some((friend) => !friend.settled && friend.cutPaise)) return show();
+    // Its page asks first, because nobody has to pay a share that is adjusted, or money that bills use up by themselves.
+    if (entry.given || entry.friends.some((friend) => !friend.settled && friend.cutPaise)) return show();
     try {
       await settle(paymentId);
       feel.done();

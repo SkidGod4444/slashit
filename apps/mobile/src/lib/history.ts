@@ -7,11 +7,13 @@ export const signed = (paise: number) => `${paise < 0 ? "−" : "+"}${formatRupe
 export const leftText = (paise: number) => (paise > 0 ? `They owe you ${formatRupees(paise)}` : paise < 0 ? `You owe ${formatRupees(-paise)}` : "All settled");
 
 /** What happened, in the words of whoever looks at it. */
-export function stepText({ kind, by, direction, amountPaise, wasPaise, changePaise }: HistoryItem, name: string): string {
+export function stepText({ kind, by, direction, amountPaise, wasPaise, changePaise, given }: HistoryItem, name: string): string {
   const who = by === "you" ? "You" : (by ?? name);
   const mine = direction === "owed";
+  const paid = given ? "cleared" : "paid";
   switch (kind) {
     case "added":
+      if (given) return mine ? `You gave ${name} money` : `${name} gave you money`;
       return mine ? `You paid. ${name}'s share` : `${name} paid. Your share`;
     case "changed": {
       const words = `${who} changed ${mine ? `${name}'s` : "your"} share from ${formatRupees(wasPaise ?? 0)} to ${formatRupees(amountPaise)}`;
@@ -23,15 +25,15 @@ export function stepText({ kind, by, direction, amountPaise, wasPaise, changePai
     case "deleted":
       return `${who} deleted it`;
     case "said":
-      return `${who} said it's paid. Not confirmed yet`;
+      return `${who} said it's ${paid}. Not confirmed yet`;
     case "confirmed":
-      return `${who} confirmed it's paid`;
+      return `${who} confirmed it's ${paid}`;
     case "silent":
-      return "No answer for 7 days, so it counts as paid";
+      return `No answer for 7 days, so it counts as ${paid}`;
     case "paid":
-      return `${who} marked it as paid`;
+      return `${who} marked it as ${paid}`;
     case "open":
-      return `${who} marked it as not paid`;
+      return `${who} marked it as not ${paid}`;
     case "wrong":
       return `${who} said the share is wrong`;
   }

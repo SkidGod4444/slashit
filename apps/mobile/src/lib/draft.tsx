@@ -1,4 +1,4 @@
-import { makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading } from "@slashit/core";
+import { canBeGiven, makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading } from "@slashit/core";
 import * as Application from "expo-application";
 import { randomUUID } from "expo-crypto";
 import * as Device from "expo-device";
@@ -35,6 +35,8 @@ export type Draft = {
   /** The accounts of those in the group who have no share in it. */
   leftOut: string[];
   split: { payerIncluded: boolean; custom: boolean; friends: { person: Person; amountPaise: number | null }[] };
+  /** Money given, and not a bill. It counts only as long as there is one friend and no group. */
+  given: boolean;
   /** Shares already marked as paid before this edit, confirmed or not. Changing one makes it unpaid again. */
   paid: { personId: string; name: string; amountPaise: number }[];
 };
@@ -57,6 +59,7 @@ const empty = (): Draft => ({
   group: null,
   leftOut: [],
   split: { payerIncluded: true, custom: false, friends: [] },
+  given: false,
   paid: [],
 });
 
@@ -111,6 +114,7 @@ export const toPayment = (draft: Draft & { amountPaise: number; paidAt: Date }, 
   sourceApp: draft.sourceApp,
   groupId,
   shares,
+  given: draft.given && canBeGiven({ amountPaise: draft.amountPaise, groupId, shares }),
 });
 
 type DraftState = {
@@ -170,8 +174,10 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         paidAt: new Date(payment.paidAt),
         upiRef: payment.upiRef ?? "",
         group: payment.group,
+        given: payment.given ?? false,
         split: {
-          payerIncluded,
+          // As a bill it would be split with the payer, like any other.
+          payerIncluded: payerIncluded || payment.given === true,
           custom: payment.shares.some((share, i) => share.amountPaise !== equal[i]),
           friends: payment.shares.map((share) => ({
             person: { id: share.personId!, userId: share.userId, name: share.name, username: null, phone: share.phone, email: null, joined: share.joined },

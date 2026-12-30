@@ -115,6 +115,8 @@ export const api = {
   setSettled: (shareId: string, settled: boolean) => call<Payment>("POST", `/shares/${shareId}/settled`, { settled }),
   /** Answers everything that a friend says is paid, at once. */
   answerClaims: (key: FriendKey, yes: boolean) => call<FriendDetail>("POST", `/balances/${key}/answer`, { yes }),
+  /** Says that a payment was money given, or that it was a bill. */
+  setGiven: (id: string, yes: boolean) => call<Payment>("POST", `/payments/${id}/given`, { yes }),
   /** Says whether my own share is right. */
   setAgreed: (shareId: string, yes: boolean) => call<Payment>("POST", `/shares/${shareId}/agreed`, { yes }),
   notices: () => call<Notices>("GET", "/notices"),

@@ -27,8 +27,13 @@ export function useWho(draft: Draft) {
   const way = picked ?? (data && !people.length && groups.some((one) => othersIn(one).length) ? "group" : "friends");
   const group = way === "group" ? (groups.find((one) => one.id === draft.group?.id) ?? null) : null;
   const chosen: Person[] = way === "friends" ? draft.split.friends.map((friend) => friend.person) : group ? othersIn(group).filter((member) => !draft.leftOut.includes(member.userId)) : [];
+  /** One friend alone can also have been given money. */
+  const canGive = way === "friends" && chosen.length === 1;
+  const given = canGive && draft.given;
   return {
     way,
+    canGive,
+    given,
     setWay,
     people,
     groups,
@@ -75,7 +80,7 @@ export function Who({ who, error }: { who: ReturnType<typeof useWho>; error: str
     <>
       <View style={{ gap: 12 }}>
         <Text accessibilityRole="header" style={{ paddingHorizontal: 6, fontSize: 20, fontWeight: "700", letterSpacing: -0.2, color: colors.ink }}>
-          Who was with you?
+          {who.given ? "Who got it?" : "Who was with you?"}
         </Text>
         <Segments
           label="Split with"
@@ -118,12 +123,28 @@ export function Who({ who, error }: { who: ReturnType<typeof useWho>; error: str
   );
 }
 
+/** With one friend alone: whether it was a bill, or money that they were given. */
+export function BillOrGiven({ given }: { given: boolean }) {
+  const { update } = useDraft();
+  return (
+    <Segments
+      label="What was it?"
+      value={given}
+      options={[
+        { value: false, label: "Split a bill" },
+        { value: true, label: "Gave money" },
+      ]}
+      onChange={(next) => update({ given: next })}
+    />
+  );
+}
+
 /** What everyone pays, right above the button that makes it so. */
-export function Each({ paise }: { paise: number }) {
+export function Each({ paise, givenTo }: { paise: number; /** Who gets all of it. */ givenTo?: string }) {
   const colors = useColors();
   return (
     <Text accessibilityLiveRegion="polite" style={{ textAlign: "center", fontSize: 16, fontWeight: "600", color: colors.ink }}>
-      {formatRupees(paise)} each, with you
+      {givenTo ? `All ${formatRupees(paise)} to ${givenTo}, for your share of bills` : `${formatRupees(paise)} each, with you`}
     </Text>
   );
 }

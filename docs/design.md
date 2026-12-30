@@ -271,13 +271,25 @@ Someone gives you ₹1,000 for a party. You pay for it in the group, and their s
 - **The order:** first everything in one group is taken together, then groups are cleared before what was split outside of them, and the oldest payment goes first. Both people get the same answer, also when one of them has left the group.
 - **"How it adds up"** explains it with the real amounts: what each of you owes the other, what is adjusted, what is left, and where it is left. It opens from the group, the friend, the payment, and wherever a share that is adjusted would otherwise be asked for in full.
 - **A single adjusted share is not asked for.** Its payment, the page after saving a split and a link for only that share lead to "How it adds up" instead, and from there to the friend, where "Repay" and "Send on WhatsApp" cover everything between the two. Marking such a share as paid still works, after a question. Home counts only what is left as unpaid, and swiping such a payment opens it instead of marking it.
-- **Money that was given and spent together** needs no loan and no write-off: split what it was spent on, and it is used up by their share. If the rest was spent too, "Mark all as paid" on the friend's page closes it, once the other one confirms.
+- **Money that was given and spent together** needs no loan and no write-off: split what it was spent on, and it is used up by their share. If the rest was spent too, "Mark all as paid" on the friend's page closes it, once the other one confirms. See "Money given" below.
 - The people in a group see only what is between them and someone else, never what two others owe each other elsewhere.
 - The sum is `cutShares` in `packages/core/src/cut.ts`, and `apps/server/src/cut.ts` gives it the shares. Every page takes its amounts from there.
 
+### Money given
+
+A friend gives you ₹1,000 before a party. That is no bill, so it must not look like one.
+
+- **Whoever gave it adds it.** With one friend ticked, and no group, "Split a bill" and "Gave money" stand above the button, on New payment, after sharing a screenshot, and on Split. With "Gave money" all of it goes to that friend, and the button says "Save ₹1,000".
+- **It is nobody's spending.** It is left out of what either of the two spent on Home. What counts there is each one's share of the bills that it is used for.
+- **The balance is that of any other share,** so it is adjusted, confirmed, marked as paid and kept in the history in the same way. Its payment says "Not used yet", "Not all used yet" or "All used up".
+- **The words are different:** the friend hears "Asha says they gave you ₹1,000", not that they owe it, and saving it does not lead to a WhatsApp message.
+- **"Clear it"** on its payment is for money that was spent on things that are not in SlashIt, or handed back. It asks first, because a bill that is added and split uses the money up by itself, and clearing it as well would charge the friend twice. The other one confirms it, as with any payment. Swiping it on Home opens its payment, so the question is not skipped. Once a part is used, "See how it was used" stands there instead, and "Mark all as paid" on the friend's page closes the rest.
+- **It can be said later too.** The payment has a switch, "Money given, not a bill", for the one who gave it and the one who got it. No balance changes with it, so nobody is asked. It is there only for a payment that is all for one friend and in no group (`canBeGiven` in `packages/core`).
+- An app from before this does not send it, so the server then keeps what it knows, and makes a bill of it only if the payment is split.
+
 ### Payment
 
-Shows the payment and everyone's share. Only the payer can edit or delete it.
+Shows the payment and everyone's share. Only the payer can edit or delete it. Whether it was money given can be said by both (see above).
 
 - The payer also sees the screenshot, and can make it larger, delete it or add one. It leaves the app 30 days after everything in the payment is paid (`imageEnded` in `packages/core`), and comes back if something is open again. Until then none can be added, so that an older app does not replace the one that is kept. Nobody else in the split sees it or learns that there is one.
 - Editing goes back through Review and Split, without the screenshot, which stays with the payment. If a share that was marked as paid changes, the app warns first and then marks it unpaid.
@@ -294,6 +306,7 @@ For a payment without a picture, everything is on one page, in the order people 
 
 - The button always works, and says what is missing: "Enter the amount", "Choose friends", then "Split ₹300". What each one pays stands above it.
 - "Different amounts" leads to Split, with everything filled in.
+- With one friend, "Gave money" says that it was no bill (see "Money given").
 - A shared screenshot asks "Who was with you?" with the same part (`apps/mobile/src/components/who.tsx`).
 
 ### Review payment
@@ -391,7 +404,7 @@ The text reader is a local module because the existing community packages have n
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |
-| payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional) |
+| payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional), given (money given to one friend, and not a bill) |
 | shares | id, payment_id, person_id, amount_paise, settled_at, settled_by, claimed_at, claimed_by and claim_ends (someone says it is paid, it is not confirmed, and when no answer counts as yes), agreed (whether the friend says it is right, empty until they do) |
 | history | id, payment_id (stays after the payment is deleted), payer_id, person_id, actor_id (nobody when no answer counted as yes), kind, title, amount_paise, was_paise, change_paise, created_at. One for each step of each share |
 | pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |

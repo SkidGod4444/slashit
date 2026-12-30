@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "given" boolean DEFAULT false NOT NULL;

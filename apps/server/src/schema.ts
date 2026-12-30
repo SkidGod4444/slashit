@@ -119,6 +119,8 @@ export const payments = pgTable(
     groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
     /** The name of the file with the screenshot. */
     image: text("image"),
+    /** Money handed to one friend, and not a bill of theirs. It is used up by the payer's share of what that friend pays, and is nobody's spending. */
+    given: boolean("given").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

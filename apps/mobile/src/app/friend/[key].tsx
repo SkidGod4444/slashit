@@ -87,7 +87,7 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `paid${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's paid` : `waiting for ${name} to confirm`) : item.direction === "owed" ? "owes you" : "you owe"}`}
+      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
       value={both && !item.settledAt ? signed(item.direction === "owed" ? item.amountPaise : -item.amountPaise) : formatRupees(item.amountPaise)}
       valueColor={item.settledAt || (item.cutPaise ?? 0) >= item.amountPaise ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
       state={item.settledAt ? undefined : cutText(item.amountPaise, item.cutPaise)}

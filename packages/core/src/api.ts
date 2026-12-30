@@ -37,6 +37,9 @@ export const searchSchema = z.object({ text: z.string().trim().min(SEARCH_MIN, `
 export const groupSchema = z.object({ name });
 /** Payments of mine to split again, with people who joined their group later. */
 export const earlierSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(50), paymentIds: z.array(z.uuid()).min(1).max(500) });
+/** Money given is all for one friend, and belongs to no group. */
+export const canBeGiven = ({ amountPaise, groupId, shares }: { amountPaise: number; groupId: string | null; shares: { amountPaise: number }[] }) => !groupId && shares.length === 1 && shares[0]!.amountPaise === amountPaise;
+
 export const paymentSchema = z
   .object({
     amountPaise: paise,
@@ -48,7 +51,10 @@ export const paymentSchema = z
     /** The group it was made for, if any. */
     groupId: z.uuid().nullish().transform((value) => value ?? null),
     shares: z.array(z.object({ personId: z.uuid(), amountPaise: paise })).min(1, "Add at least one friend").max(50),
+    /** Money handed to a friend, to be used for what they pay for you, and not a bill of theirs. An older app does not say, and then it stays as it is. */
+    given: z.boolean().optional(),
   })
+  .refine((p) => !p.given || canBeGiven(p), "Money can be given to one friend at a time")
   .refine((p) => new Set(p.shares.map((s) => s.personId)).size === p.shares.length, "Someone is in the split twice")
   .refine((p) => p.shares.reduce((sum, s) => sum + s.amountPaise, 0) <= p.amountPaise, "The shares add up to more than the total");
 export const newPaymentSchema = z
@@ -195,6 +201,8 @@ export type BalanceItem = {
   /** The group it was made for, and its name if you are in it. An older server does not say. */
   groupId?: string | null;
   group?: string | null;
+  /** Money given, and not a bill. */
+  given?: boolean;
   /** How much of it is adjusted, because you two owe each other: nobody has to pay that part. */
   cutPaise?: number;
   settledAt: string | null;
@@ -224,6 +232,8 @@ export type HistoryItem = {
   wasPaise: number | null;
   /** What it did to what is left between you: above zero is good for you. */
   changePaise: number;
+  /** It is money given, and not a bill. */
+  given?: boolean;
   /** What was left after it. Above zero they owe you. */
   balancePaise: number;
 };
@@ -263,8 +273,9 @@ export type Activity = {
   /** "given" when you paid for friends, "taken" when a friend paid for you. */
   kind: "given" | "taken";
   totalPaise: number;
-  /** Your own part of the bill, whoever paid it. */
+  /** Your own part of the bill, whoever paid it. Money given is nobody's. */
   minePaise: number;
+  given?: boolean;
   /** Who owes you and how much, or the one friend you owe. */
   friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean; /** One of you says it is paid, and the other has not confirmed it yet. */ claimed: boolean; /** See BalanceItem. */ cutPaise?: number }[];
 };
@@ -311,6 +322,8 @@ export type Payment = {
   /** Only for someone who is in it. */
   group: { id: string; name: string } | null;
   payerPaise: number;
+  /** Money given to one friend, and not a bill. An older server does not say. */
+  given?: boolean;
   shares: PaymentShare[];
 };
 /** Something a friend did to a split you are in, or someone who wants to be your friend. */

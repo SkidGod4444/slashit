@@ -13,7 +13,7 @@ import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
-import { changeImage, createPayment, deletePayment, findByRef, getPayment, updatePayment } from "./payments";
+import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, updatePayment } from "./payments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { answerNotice, setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
@@ -112,6 +112,7 @@ const routes: Route[] = [
   { method: "GET", path: path("/payments/:id"), run: (c, me) => getPayment(c.db, me, c.params[0]!, c.now) },
   { method: "PUT", path: path("/payments/:id"), run: async (c, me) => updatePayment(c.db, me, c.params[0]!, await c.body(paymentSchema), c.now) },
   { method: "DELETE", path: path("/payments/:id"), run: (c, me) => deletePayment(c.db, c.files, me, c.params[0]!, c.now) },
+  { method: "POST", path: path("/payments/:id/given"), run: async (c, me) => setGiven(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/payments/:id/image"), run: async (c, me) => changeImage(c.db, c.files, me, c.params[0]!, await c.picture(), c.now) },
   { method: "DELETE", path: path("/payments/:id/image"), run: (c, me) => changeImage(c.db, c.files, me, c.params[0]!, null, c.now) },
   { method: "POST", path: path("/shares/:id/settled"), run: async (c, me) => getPayment(c.db, me, await setSettled(c.db, me, c.params[0]!, (await c.body(settledSchema)).settled, c.now, c.confirms), c.now) },

@@ -3,7 +3,7 @@ import type { Db } from "./db";
 import { logged } from "./history";
 import { leaveNotice, waiting } from "./notices";
 import { notices, payments, people, shares, users } from "./schema";
-import { ANSWER_DAYS, rupeesBetween, titles, UNCLAIMED } from "./shares";
+import { ANSWER_DAYS, rupeesBetween, titles, UNCLAIMED, over } from "./shares";
 
 /** A question about a payment comes back as new after 3 days and after 6, and then once a week, until it is answered. */
 const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_000);
@@ -15,7 +15,7 @@ const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * 86_
 export const endSilence = (db: Db, now: Date): Promise<boolean> =>
   db.transaction(async (tx) => {
     const late = await tx
-      .select({ share: shares, payerId: payments.payerId, friendId: people.accountId, note: payments.note, payee: payments.payee })
+      .select({ share: shares, payerId: payments.payerId, friendId: people.accountId, note: payments.note, payee: payments.payee, given: payments.given })
       .from(shares)
       .innerJoin(payments, eq(payments.id, shares.paymentId))
       .innerJoin(people, eq(people.id, shares.personId))
@@ -34,8 +34,8 @@ export const endSilence = (db: Db, now: Date): Promise<boolean> =>
         if (!claimer || !silent) continue;
         const amount = rupeesBetween(claimer.id, rows);
         const paymentId = rows.length === 1 ? rows[0]!.share.paymentId : null;
-        await leaveNotice(tx, claimer, silent.id, "paid", paymentId, now, (name) => ({ title: `${amount} with ${name} now counts as paid`, text: `${titles(rows)}. You did not answer for ${ANSWER_DAYS} days. If it is wrong, open it and mark it as not paid` }));
-        await leaveNotice(tx, silent, claimer.id, "paid", paymentId, now, (name) => ({ title: `${name} did not answer, so ${amount} counts as paid`, text: titles(rows) }));
+        await leaveNotice(tx, claimer, silent.id, "paid", paymentId, now, (name) => ({ title: `${amount} with ${name} now counts as ${over(rows)}`, text: `${titles(rows)}. You did not answer for ${ANSWER_DAYS} days. If it is wrong, open it and mark it as not ${over(rows)}` }));
+        await leaveNotice(tx, silent, claimer.id, "paid", paymentId, now, (name) => ({ title: `${name} did not answer, so ${amount} counts as ${over(rows)}`, text: titles(rows) }));
       }
     }
     const asked = sql<Date>`(SELECT min(s.claimed_at) FROM shares s WHERE s.id = ANY(${notices.shareIds}))`.mapWith(shares.claimedAt);

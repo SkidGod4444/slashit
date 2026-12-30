@@ -54,6 +54,7 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
     direction,
     groupId: payment.groupId,
     group,
+    given: payment.given,
     settledAt: share.settledAt?.toISOString() ?? null,
     settledBy: settledBy(me, share, settlerName),
     claim: claimOf(me, share, settlerName),
@@ -132,7 +133,8 @@ export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
       paidAt: item.paidAt,
       kind: given ? "given" : "taken",
       totalPaise,
-      minePaise: given ? totalPaise - shared : shared,
+      minePaise: given ? totalPaise - shared : item.given ? 0 : shared,
+      given: item.given,
       friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null, claimed: entry.item.claim !== null, cutPaise: entry.item.cutPaise ?? 0 })),
     };
   });

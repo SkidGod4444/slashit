@@ -41,8 +41,9 @@ async function work({ draft: given, made }: QuickSplit): Promise<Result | null> 
   try {
     if (draft.reading) draft = { ...draft, ...(await readScreenshot(draft.imageUri!)) };
     const people = draft.group ? await friendsIn(await api.group(draft.group.id), draft.leftOut) : await Promise.all(draft.split.friends.map((friend) => asFriend(friend.person)));
-    draft = { ...draft, split: { payerIncluded: true, custom: false, friends: people.map((person) => ({ person, amountPaise: null })) } };
-    const split = splitUnchecked(draft, people.length);
+    const given = draft.given && !draft.group && people.length === 1;
+    draft = { ...draft, given, split: { payerIncluded: true, custom: false, friends: people.map((person) => ({ person, amountPaise: null })) } };
+    const split = splitUnchecked(draft, people.length, !given);
     const { amountPaise } = draft;
     if (!split || amountPaise === null) return { draft, step: "check", text: whyCheck(draft) };
     // Without a date in the screenshot it was paid when it was shared, also if saving takes until tomorrow.
@@ -62,7 +63,7 @@ async function work({ draft: given, made }: QuickSplit): Promise<Result | null> 
 /** The split is saved by now, whatever happens to its screenshot. */
 async function sendScreenshot(draft: Draft): Promise<Result | null> {
   const saved = { draft, made: true, step: "saved", paymentId: draft.id } as const;
-  const each = `${formatRupees(splitEqually(draft.amountPaise!, draft.split.friends.length, true).friendPaise[0]!)} each.`;
+  const each = draft.given ? `${formatRupees(draft.amountPaise!)} given.` : `${formatRupees(splitEqually(draft.amountPaise!, draft.split.friends.length, true).friendPaise[0]!)} each.`;
   try {
     if (draft.imageUri) await api.saveScreenshot(draft.id, draft.imageUri);
     return { ...saved, text: `${each} Tap to open it.` };
@@ -85,7 +86,7 @@ function whyCheck({ amountPaise, status, split }: Draft): string {
 function loadWaiting(): QuickSplit[] {
   try {
     const list: QuickSplit[] = JSON.parse(readWaiting() ?? "[]");
-    return list.map((one) => ({ ...one, hidden: false, draft: { ...one.draft, leftOut: one.draft.leftOut ?? [], paidAt: one.draft.paidAt && new Date(one.draft.paidAt) } }));
+    return list.map((one) => ({ ...one, hidden: false, draft: { ...one.draft, leftOut: one.draft.leftOut ?? [], given: one.draft.given ?? false, paidAt: one.draft.paidAt && new Date(one.draft.paidAt) } }));
   } catch {
     return [];
   }

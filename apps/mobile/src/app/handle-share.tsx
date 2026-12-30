@@ -8,7 +8,7 @@ import { AmountGuesses } from "../components/amount-guesses";
 import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
-import { Each, useWho, Who } from "../components/who";
+import { BillOrGiven, Each, useWho, Who } from "../components/who";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
 import { formatDay } from "../lib/format";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
@@ -75,7 +75,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
   const who = useWho(draft);
   const { group } = who;
   const count = who.chosen.length;
-  const split = splitUnchecked(draft, count);
+  const split = splitUnchecked(draft, count, !who.given);
   // Saved without another look only when the reading leaves no doubt. Before it is done, that is decided afterwards.
   const quick = draft.reading || split !== null;
 
@@ -84,7 +84,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
     if (!mine) return;
     onLeave(mine);
     // Who is in the group is looked up when it is saved, so nobody is left out who joins until then.
-    start({ ...mine, group: group && { id: group.id, name: group.name }, split: { payerIncluded: true, custom: false, friends: group ? [] : mine.split.friends } });
+    start({ ...mine, group: group && { id: group.id, name: group.name }, given: who.given, split: { payerIncluded: true, custom: false, friends: group ? [] : mine.split.friends } });
     router.dismissTo("/");
   }
   const checkFirst = () =>
@@ -100,9 +100,10 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       title="Split payment"
       footer={
         <>
-          {split && count ? <Each paise={split.friendPaise[0]!} /> : null}
+          {who.canGive ? <BillOrGiven given={who.given} /> : null}
+          {split && count ? <Each paise={split.friendPaise[0]!} givenTo={who.given ? who.chosen[0]!.name : undefined} /> : null}
           <Action
-            label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `Split ${formatRupees(draft.amountPaise)}` : "Split"}
+            label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
             disabled={busy || !count}
             onPress={quick ? splitNow : checkFirst}
           />

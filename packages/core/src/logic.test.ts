@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatRupees, normalizePhone, parseRupees, splitCustom, splitEarlier, splitEqually, splitUnchecked } from "./index";
+import { canBeGiven, formatRupees, normalizePhone, parseRupees, splitCustom, splitEarlier, splitEqually, splitUnchecked } from "./index";
 
 test("rupees are shown with Indian grouping", () => {
   expect(formatRupees(124000)).toBe("₹1,240");
@@ -30,8 +30,16 @@ test("only a payment that was read for certain is split without a check", () => 
   for (const status of ["failed", "pending", "received"] as const) expect([status, splitUnchecked({ amountPaise: 96000, status }, 3)]).toEqual([status, null]);
   expect(splitUnchecked({ amountPaise: null, status: "success" }, 3)).toBeNull();
   expect(splitUnchecked({ amountPaise: 96000, status: "success" }, 0)).toBeNull();
+  // Money given is all for the friend.
+  expect(splitUnchecked({ amountPaise: 96000, status: null }, 1, false)).toEqual({ payerPaise: 0, friendPaise: [96000] });
   // Two paise between three people would leave someone with nothing to pay.
   expect(splitUnchecked({ amountPaise: 2, status: "success" }, 2)).toBeNull();
+});
+
+test("money can be given to one friend, who gets all of it, outside groups", () => {
+  const given = { amountPaise: 100000, groupId: null, shares: [{ amountPaise: 100000 }] };
+  expect(canBeGiven(given)).toBe(true);
+  for (const other of [{ groupId: "goa" }, { amountPaise: 200000 }, { shares: [{ amountPaise: 50000 }, { amountPaise: 50000 }] }, { shares: [] }]) expect(canBeGiven({ ...given, ...other })).toBe(false);
 });
 
 describe("earlier payments with someone who joined later", () => {

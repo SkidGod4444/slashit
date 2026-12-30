@@ -38,6 +38,10 @@ export const shortMonth = (date: Date) => monthShort.format(date).slice(0, 3);
 export const paidText = (paise: number, open: number, rest: number, left = open) =>
   !open ? "paid" : !rest ? "not confirmed" : !left ? "adjusted" : left === paise ? "unpaid" : `${roundRupees(Math.abs(left))} unpaid`;
 
+/** The same for money given, of which nothing has to be paid as long as bills use it up. */
+export const givenText = (paise: number, open: number, rest: number, left: number) =>
+  !open ? "cleared" : !rest ? "not confirmed" : !left ? "used up" : left === paise ? "not used yet" : `${roundRupees(left)} left`;
+
 /** For totals and lists, where paise only get in the way. Anything under a rupee is still shown as it is. */
 export const roundRupees = (paise: number) => formatRupees(Math.abs(paise) < 100 ? paise : Math.round(paise / 100) * 100);
 
@@ -51,4 +55,5 @@ export function nameList(names: string[]): string {
 }
 
 /** "₹300 for Dinner". The server calls a payment without a note or a shop "Payment". */
-export const amountFor = ({ amountPaise, title }: { amountPaise: number; title: string }) => (title === "Payment" ? `${formatRupees(amountPaise)} payment` : `${formatRupees(amountPaise)} for ${title}`);
+export const amountFor = ({ amountPaise, title, given }: { amountPaise: number; title: string; given?: boolean }) =>
+  given ? `${formatRupees(amountPaise)} given${title === "Money given" ? "" : ` for ${title}`}` : title === "Payment" ? `${formatRupees(amountPaise)} payment` : `${formatRupees(amountPaise)} for ${title}`;

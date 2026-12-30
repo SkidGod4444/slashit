@@ -5,6 +5,7 @@ import { Card, ListRow, TextRow, ToggleRow } from "../components/card";
 import { Loading, Page } from "../components/screen";
 import { SplitBar } from "../components/split-bar";
 import { useColors } from "../components/theme";
+import { BillOrGiven } from "../components/who";
 import { loadChoices, type Choices } from "../lib/choices";
 import { useDraft, type Draft } from "../lib/draft";
 import { aboutPerson, nameList } from "../lib/format";
@@ -28,7 +29,14 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
   const { update } = useDraft();
   const saveSplit = useSaveSplit();
   const { busy, error, run } = useAction();
-  const { friends, payerIncluded, custom } = draft.split;
+  const { friends } = draft.split;
+  // Someone who left a group while this was open cannot save to it.
+  const group = groups.find((one) => one.id === draft.group?.id) ?? null;
+  /** Money given is all for one friend, so there is nothing to split. */
+  const canGive = friends.length === 1 && !group;
+  const given = canGive && draft.given;
+  const payerIncluded = !given && draft.split.payerIncluded;
+  const custom = !given && draft.split.custom;
 
   const equal = splitEqually(total, friends.length, payerIncluded);
   const typed = splitCustom(total, friends.map((friend) => friend.amountPaise), payerIncluded);
@@ -40,8 +48,6 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
   const change = (split: Partial<Draft["split"]>) => update((old) => ({ split: { ...old.split, ...split } }));
   const addAll = (added: Person[]) =>
     update(({ split }) => ({ split: { ...split, friends: [...split.friends, ...added.filter((person) => !split.friends.some((friend) => friend.person.id === person.id)).map((person) => ({ person, amountPaise: null }))] } }));
-  // Someone who left a group while this was open cannot save to it.
-  const group = groups.find((one) => one.id === draft.group?.id) ?? null;
   async function add(found: Person) {
     const person = await asFriend(found);
     feel.tick();
@@ -61,7 +67,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
     addAll(added);
   }
 
-  const save = () => saveSplit({ ...draft, amountPaise: total, paidAt, group: group && { id: group.id, name: group.name } }, friends.map((friend, i) => ({ personId: friend.person.id, amountPaise: amounts[i]! })));
+  const save = () => saveSplit({ ...draft, given, amountPaise: total, paidAt, group: group && { id: group.id, name: group.name } }, friends.map((friend, i) => ({ personId: friend.person.id, amountPaise: amounts[i]! })));
 
   const others = people.filter((person) => !friends.some((friend) => friend.person.id === person.id || (person.userId && friend.person.userId === person.userId)));
   const pieces = [
@@ -72,12 +78,17 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
     difference > 0 ? `${formatRupees(difference)} left to split` : difference < 0 ? `${formatRupees(-difference)} more than the total` : null;
 
   return (
-    <Page title="Split" footer={<Action label={busy ? "Saving" : "Save split"} disabled={busy || !ready} onPress={() => run(save)} />}>
+    <Page title="Split" footer={<Action label={busy ? "Saving" : given ? `Save ${formatRupees(total)}` : "Save split"} disabled={busy || !ready} onPress={() => run(save)} />}>
       <SplitBar pieces={pieces} caption={`${formatRupees(total)}${draft.note || draft.payee ? ` for ${draft.note || draft.payee}` : ""}`} />
-      <Card error={error ?? problem}>
-        <ToggleRow title="Split equally" value={!custom} onChange={(on) => change(on ? { custom: false } : { custom: true, friends: friends.map((friend, i) => ({ ...friend, amountPaise: amounts[i] ?? null })) })} />
-        <ToggleRow title="Include me" value={payerIncluded} onChange={(on) => change({ payerIncluded: on })} />
-      </Card>
+      {canGive ? <BillOrGiven given={given} /> : null}
+      {!given ? (
+        <Card error={error ?? problem}>
+          <ToggleRow title="Split equally" value={!custom} onChange={(on) => change(on ? { custom: false } : { custom: true, friends: friends.map((friend, i) => ({ ...friend, amountPaise: amounts[i] ?? null })) })} />
+          <ToggleRow title="Include me" value={payerIncluded} onChange={(on) => change({ payerIncluded: on })} />
+        </Card>
+      ) : error ? (
+        <Card error={error} />
+      ) : null}
 
       {groups.length ? (
         <Card title="For a group">
@@ -88,7 +99,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
         </Card>
       ) : null}
 
-      <Card title="In this split" help={!friends.length ? "Who shares this?" : custom ? "To remove someone, turn on Split equally." : "Tap a friend to remove them."}>
+      <Card title={given ? "Who got it" : "In this split"} help={!friends.length ? "Who shares this?" : custom ? "To remove someone, turn on Split equally." : "Tap a friend to remove them."}>
         {payerIncluded ? <ListRow title="You" value={formatRupees(payerPaise)} valueColor={colors.soft} /> : null}
         {friends.map(({ person, amountPaise }, i) =>
           custom ? (

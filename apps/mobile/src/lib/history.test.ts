@@ -12,6 +12,10 @@ test("amounts say whether they are good for you, and what is left says who owes 
 test("each step is told from my side", () => {
   expect(stepText(step({}), "Rahul")).toBe("You paid. Rahul's share");
   expect(stepText(step({ by: "Rahul", direction: "owe" }), "Rahul")).toBe("Rahul paid. Your share");
+  expect(stepText(step({ given: true }), "Rahul")).toBe("You gave Rahul money");
+  expect(stepText(step({ given: true, by: "Rahul", direction: "owe" }), "Rahul")).toBe("Rahul gave you money");
+  expect(stepText(step({ given: true, kind: "said" }), "Rahul")).toBe("You said it's cleared. Not confirmed yet");
+  expect(stepText(step({ given: true, kind: "confirmed", by: "Rahul" }), "Rahul")).toBe("Rahul confirmed it's cleared");
   expect(stepText(step({ kind: "removed", by: "Rahul", direction: "owe" }), "Rahul")).toBe("Rahul took you out of it");
   expect(stepText(step({ kind: "open", by: "Rahul" }), "Rahul")).toBe("Rahul marked it as not paid");
   expect(stepText(step({ kind: "silent", by: null }), "Rahul")).toBe("No answer for 7 days, so it counts as paid");

@@ -11,7 +11,7 @@ import { Press } from "../components/motion";
 import { Page } from "../components/screen";
 import { Text, TextInput } from "../components/text";
 import { sheet, useColors } from "../components/theme";
-import { Each, useWho, Who } from "../components/who";
+import { BillOrGiven, Each, useWho, Who } from "../components/who";
 import { useDraft, type Draft } from "../lib/draft";
 import { nearDay } from "../lib/format";
 import { feel } from "../lib/haptics";
@@ -37,7 +37,7 @@ function Form({ draft, paidAt }: { draft: Draft; paidAt: Date }) {
   const { amountPaise } = draft;
   const amount = useAmount(amountPaise, (paise) => update({ amountPaise: paise }));
   const count = who.chosen.length;
-  const split = splitUnchecked(draft, count);
+  const split = splitUnchecked(draft, count, !who.given);
 
   function next() {
     if (!amountPaise) return amount.ask();
@@ -55,15 +55,21 @@ function Form({ draft, paidAt }: { draft: Draft; paidAt: Date }) {
       router.push("/split");
     });
 
-  const label = busy ? "Saving" : !amountPaise ? "Enter the amount" : !count ? (who.way === "group" ? "Choose a group" : "Choose friends") : `Split ${formatRupees(amountPaise)}`;
+  const label = busy ? "Saving" : !amountPaise ? "Enter the amount" : !count ? (who.way === "group" ? "Choose a group" : "Choose friends") : `${who.given ? "Save" : "Split"} ${formatRupees(amountPaise)}`;
   return (
     <Page
       title="New payment"
       footer={
         <>
-          {split ? <Each paise={split.friendPaise[0]!} /> : null}
+          {who.canGive && amountPaise ? <BillOrGiven given={who.given} /> : null}
+          {split ? <Each paise={split.friendPaise[0]!} givenTo={who.given ? who.chosen[0]!.name : undefined} /> : null}
           <Action label={label} disabled={busy} onPress={next} />
-          {split ? <Action variant="text" label="Different amounts" disabled={busy} onPress={change} /> : null}
+          {split ? (
+            // It keeps its place, so that the switch above does not move away from under a finger.
+            <View style={who.given && { opacity: 0 }} pointerEvents={who.given ? "none" : "auto"} importantForAccessibility={who.given ? "no-hide-descendants" : "auto"} accessibilityElementsHidden={who.given}>
+              <Action variant="text" label="Different amounts" disabled={busy} onPress={change} />
+            </View>
+          ) : null}
         </>
       }
     >

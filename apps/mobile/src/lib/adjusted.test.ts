@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { BalanceItem } from "@slashit/core";
 import { cutText, memberText, placesOf, sidesOf } from "./adjusted";
-import { paidText } from "./format";
+import { givenText, paidText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
   shareId: `${direction}${rupees}`, paymentId: "p", title: "Dinner", paidAt: "2026-12-28T10:00:00.000Z", amountPaise: rupees * 100, direction, groupId: group ? `id of ${group}` : null, group: group ?? null, cutPaise: cut * 100, settledAt: null, settledBy: null, claim: null, ...more,
@@ -35,6 +35,7 @@ test("a payment in a list", () => {
   expect(paidText(-28200, -28200, -28200, -8200)).toBe("₹82 unpaid");
   expect(paidText(28200, 0, 0, 0)).toBe("paid");
   expect(paidText(28200, 28200, 0, 0)).toBe("not confirmed");
+  expect([[1, 1, 1], [1, 1, 0.6], [1, 1, 0], [1, 0, 0], [0, 0, 0]].map(([open, rest, left]) => givenText(100000, open! * 100000, rest! * 100000, left! * 100000))).toEqual(["not used yet", "₹600 left", "used up", "not confirmed", "cleared"]);
 });
 
 test("one share", () => {
