@@ -31,8 +31,18 @@ You also need to be signed in to Neon (`bunx neon@latest auth`), Expo (`bunx eas
 ## The server
 
 1. Try it on the test server first: `bun run deploy:dev`
-2. `bun run deploy` applies new steps to the tables and puts the server online.
+2. `bun run deploy` first keeps a copy of the real database, then applies new steps to the tables and puts the server online. Without a copy it stops.
 3. If something goes wrong: `bunx neon@latest logs query --source function --since 1h`
+
+### Copies of the real database
+
+By itself, Neon's free plan can go back only 6 hours. So every `bun run deploy` keeps a full copy, with the pictures, as a branch named `backup-` and the time (UTC). `bun run backup` makes one without a release.
+
+- A copy has no compute, so it uses no hours, and nobody can connect to it.
+- The free plan has 10 branches in all. When they are used up, look at the oldest copy and delete it by its name: `bunx neon@latest branches delete backup-…`
+- To look into a copy: `bunx neon@latest branches add-compute backup-…`, then `bunx neon@latest connection-string --branch backup-…`. Delete the compute afterwards.
+- To go back to a copy: `bunx neon@latest branches restore production backup-… --preserve-under-name production-before`. Everything since that copy is then only in `production-before`.
+- The copies are in the same Neon account, so they are gone if that account is.
 
 ## An update over the internet
 
