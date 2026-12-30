@@ -152,7 +152,7 @@ export type Friend = {
   phone: string | null;
   email: string | null;
   joined: boolean;
-  /** Only people who share a payment or a group see each other's picture. */
+  /** Only friends who have each other on their lists, and people who share a payment or a group, see each other's picture. */
   photo: string | null;
   /** Above zero when they owe you, below zero when you owe them. */
   netPaise: number;

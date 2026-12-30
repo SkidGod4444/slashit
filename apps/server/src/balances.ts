@@ -5,7 +5,7 @@ import type { Db } from "./db";
 import { notFound } from "./errors";
 import { leaveNotice } from "./notices";
 import { settledBy, titleOf } from "./payments";
-import { joined, listPeople, nameOf, removeFriend, username } from "./people";
+import { joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
 import { payments, people, shares, users } from "./schema";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
@@ -87,7 +87,7 @@ const net = (items: BalanceItem[]) =>
   items.reduce((sum, i) => sum + (i.settledAt ? 0 : i.direction === "owed" ? i.amountPaise : -i.amountPaise), 0);
 
 export async function getBalances(db: Db, me: Me): Promise<Balances> {
-  const [all, people] = await Promise.all([entries(db, me), listPeople(db, me)]);
+  const [all, list, photos] = await Promise.all([entries(db, me), listPeople(db, me), db.select({ id: people.id, photo }).from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt)))]);
   const friends = [...Map.groupBy(all, (entry) => entry.key).values()].flatMap((group): Friend[] => {
     const { item, upiId, totalPaise, userId, connected, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
@@ -96,9 +96,10 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
     return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), openCount, lastPaidAt: item.paidAt }] : [];
   });
   friends.sort((a, b) => Number(b.openCount > 0) - Number(a.openCount > 0) || Math.abs(b.netPaise) - Math.abs(a.netPaise));
-  // Friends without a payment come after the others. Adding someone does not ask them, so it does not show me their picture either.
+  // Friends without a payment come after the others.
   const met = new Set(friends.map((friend) => friend.personId));
-  friends.push(...people.filter(({ id }) => !met.has(id)).map(({ id, userId, ...friend }): Friend => ({ key: `p_${id}`, personId: id, ...friend, photo: null, netPaise: 0, openCount: 0, lastPaidAt: null })));
+  const photoOf = new Map(photos.map((one) => [one.id, one.photo]));
+  friends.push(...list.filter(({ id }) => !met.has(id)).map(({ id, userId, ...friend }): Friend => ({ key: `p_${id}`, personId: id, ...friend, photo: photoOf.get(id) ?? null, netPaise: 0, openCount: 0, lastPaidAt: null })));
   const total = (sign: 1 | -1) => friends.reduce((sum, f) => sum + Math.max(0, f.netPaise * sign), 0);
   return { owedPaise: total(1), owePaise: total(-1), friends };
 }
@@ -140,10 +141,10 @@ async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: Fri
     return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), items }, userId };
   }
   if (kind === "u_") throw notFound();
-  const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
+  const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, photo, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
   if (!person) throw notFound();
   const { userId, ...friend } = person;
-  return { friend: { key, ...friend, photo: null, upiId: null, connected: true, netPaise: 0, items: [] }, userId };
+  return { friend: { key, ...friend, upiId: null, connected: true, netPaise: 0, items: [] }, userId };
 }
 
 /** Only once everything between the two is settled. */

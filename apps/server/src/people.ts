@@ -12,6 +12,10 @@ import { friendRequests, groupMembers, payments, people, shares, users } from ".
 export const joined = sql<boolean>`${people.accountId} IS NOT NULL`;
 /** Of their account, or of the one that was asked and has not said yes. */
 export const username = sql<string | null>`(SELECT u.username FROM users u WHERE u.id = COALESCE(people.account_id, (SELECT r.to_id FROM friend_requests r WHERE r.person_id = people.id)))`;
+/** Of their account, once they have me on their list too or are in a group with me. Adding someone does not ask them, so it alone does not show their picture. */
+export const photo = sql<string | null>`(SELECT u.photo FROM users u WHERE u.id = people.account_id AND (
+  EXISTS (SELECT 1 FROM people back WHERE back.owner_id = u.id AND back.account_id = people.owner_id AND back.removed_at IS NULL)
+  OR EXISTS (SELECT 1 FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id WHERE mine.user_id = people.owner_id AND theirs.user_id = u.id)))`;
 export const person = { id: people.id, userId: people.accountId, name: people.name, username, phone: people.phone, email: people.email, joined };
 
 /** What a user is called by someone who may have them on their own list. */

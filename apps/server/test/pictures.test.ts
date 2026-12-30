@@ -70,6 +70,29 @@ describe("profile pictures", () => {
     expect((await rahul.call("GET", "/balances")).body.friends[0].photo).toBe(mine);
   });
 
+  test("friends see each other's as soon as the other has said yes, without a payment", async () => {
+    const [mine, his] = (await Promise.all([asha, rahul].map((one) => one.call("PUT", "/me/photo", small)))).map((reply) => reply.body.photo);
+    await rahul.call("PUT", "/me/username", { username: "rahul_k" });
+    const { body: friend } = await asha.call("POST", "/people/by-username", { username: "rahul_k" });
+    const photos = async (one: Client) => (await one.call("GET", "/balances")).body.friends.map((each: { photo: string | null }) => each.photo);
+    expect(await photos(asha)).toEqual([null]);
+
+    const [{ requestId }] = (await rahul.call("GET", "/notices")).body.list;
+    expect((await rahul.call("POST", `/requests/${requestId}/accept`)).status).toBe(200);
+    expect(await photos(asha)).toEqual([his]);
+    expect(await photos(rahul)).toEqual([mine]);
+    expect((await asha.call("GET", `/balances/p_${friend.id}`)).body.photo).toBe(his);
+  });
+
+  test("a friend who is in one of my groups shows theirs on my list too", async () => {
+    const { body: his } = await rahul.call("PUT", "/me/photo", small);
+    await addFriend(asha, "Rahul", "9876543211");
+    const { body: group } = await asha.call("POST", "/groups", { name: "Flat" });
+    expect((await asha.call("GET", "/balances")).body.friends[0].photo).toBeNull();
+    await rahul.call("POST", `/invites/${group.code}/join`);
+    expect((await asha.call("GET", "/balances")).body.friends[0].photo).toBe(his.photo);
+  });
+
   test("so do the people in a group, but not someone who only has the invite", async () => {
     const { body: me } = await asha.call("PUT", "/me/photo", small);
     const { body: group } = await asha.call("POST", "/groups", { name: "Flat" });

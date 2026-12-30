@@ -59,7 +59,7 @@ export function PhotoPicker({ name }: { /** As it is being typed. */ name: strin
         ) : null}
       </View>
       <Text accessibilityLiveRegion={error ? "polite" : "none"} style={[styles.help, { color: error ? colors.alert : colors.soft }]}>
-        {error ?? "Only people in your groups and splits see it."}
+        {error ?? "Only friends and people in your groups and splits see it."}
       </Text>
     </View>
   );
