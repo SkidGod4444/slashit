@@ -1,12 +1,14 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readConfig } from "./config";
-import { openPostgres } from "./db";
+import { onThisComputer, openPostgres } from "./db";
 import { createApp } from "./http";
 import { openLocal, updateTables } from "./tables";
 
 // The server on this computer, for development. Friends use the one in neon.ts.
 const config = readConfig(process.env);
+// Nothing that is still being tried out may touch the money of real people.
+if (config.databaseUrl && !onThisComputer(new URL(config.databaseUrl))) throw new Error("DATABASE_URL is not on this computer. Development uses the database in Docker, see README.md");
 
 async function open() {
   if (config.databaseUrl) {

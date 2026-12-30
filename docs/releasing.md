@@ -20,7 +20,7 @@ These files are never in the repository. Each has an example or a note that says
 | `apps/server/.env.local` | The server on this computer, and the test side of Clerk |
 | `apps/server/.env.production.local` | `CLERK_SECRET_KEY` of the production side and `FIREBASE_KEY_FILE`. Only `bun run deploy` reads it |
 | `apps/mobile/.env.local` | What the real app gets: Clerk's production key, the real server and `EXPO_PUBLIC_LINK_URL` |
-| `apps/mobile/.env.development.local` | What SlashIt (Dev) gets: the test key and the test server |
+| `apps/mobile/.env.development.local` | What SlashIt (Dev) gets: the test key, and `EXPO_PUBLIC_API_URL=` and `EXPO_PUBLIC_LINK_URL=` with nothing behind them, for the server on this computer. Keep both lines: without them it takes the real addresses from `.env.local` |
 | `apps/mobile/google-services.json` | Notifications, from Firebase |
 | `~/.slashit/release.keystore` and `release.password` | The key that signs the app |
 
@@ -30,7 +30,7 @@ You also need to be signed in to Neon (`bunx neon@latest auth`), Expo (`bunx eas
 
 ## The server
 
-1. Try it on the test server first: `bun run deploy:dev`
+1. Try it on Neon's test server first: `bun run deploy:dev`. Development uses the server on this computer, but Neon runs another Postgres (18, not 17) and Node.js instead of Bun
 2. `bun run deploy` first keeps a copy of the real database, then applies new steps to the tables and puts the server online. Without a copy it stops.
 3. If something goes wrong: `bunx neon@latest logs query --source function --since 1h`
 

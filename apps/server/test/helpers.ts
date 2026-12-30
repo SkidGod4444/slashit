@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CONFIRMS, type Me, type NewPaymentInput, type Person } from "@slashit/core";
 import { Client as Postgres } from "pg";
 import type { Accounts } from "../src/auth";
-import { openPostgres, type OpenDb } from "../src/db";
+import { onThisComputer, openPostgres, type OpenDb } from "../src/db";
 import type { Files } from "../src/files";
 import { createApp } from "../src/http";
 import type { PushMessage } from "../src/notices";
@@ -13,7 +13,8 @@ import { openLocal, updateTables } from "../src/tables";
 export async function openTestDb(): Promise<OpenDb> {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) return openLocal();
-  if (!["localhost", "127.0.0.1"].includes(new URL(url).hostname)) throw new Error("TEST_DATABASE_URL has to be on this computer, because the tests delete everything in it");
+  const { pathname } = new URL(url);
+  if (!onThisComputer(new URL(url)) || pathname === "/slashit_dev") throw new Error("TEST_DATABASE_URL has to be on this computer, and not the database for development, because the tests delete everything in it");
   const client = new Postgres({ connectionString: url });
   await client.connect();
   await client.query("DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public");

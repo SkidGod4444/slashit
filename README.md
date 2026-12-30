@@ -66,8 +66,8 @@ cp apps/server/.env.example apps/server/.env.local
 cp apps/mobile/.env.example apps/mobile/.env.development.local
 ```
 
-1. Put your Clerk **secret** key in `apps/server/.env.local`, and the **publishable** key in `apps/mobile/.env.development.local`. The rest can stay empty: the server then uses a local database in `.data`, and saves no pictures.
-2. Start the server: `bun run server`
+1. Put your Clerk **secret** key in `apps/server/.env.local`, and the **publishable** key in `apps/mobile/.env.development.local`. The rest can stay as it is: the server then saves no pictures.
+2. Start the server: `bun run server`. It starts its database in [Docker](https://docs.docker.com/get-started/get-docker/), which has to be running. Without Docker, leave `DATABASE_URL` empty and use `bun run --cwd apps/server dev`: the database is then in `.data`
 3. In a second terminal, build the app and open it on a phone or an emulator: `cd apps/mobile && bun run android`
 
 From then on, `bun run mobile` is enough, unless the native part changes. The phone and the computer have to be in the same Wi-Fi.
@@ -78,7 +78,7 @@ From then on, `bun run mobile` is enough, unless the native part changes. The ph
 |---|---|
 | `bun run test` | All tests. They need no accounts and no internet |
 | `bun run typecheck` | Checks the types everywhere |
-| `bun run server` | The server on this computer |
+| `bun run server` | The server on this computer, with its database in Docker |
 | `bun run mobile` | The development server of the app |
 
 The maintainers' commands, for putting a new version online, are in [docs/releasing.md](docs/releasing.md).

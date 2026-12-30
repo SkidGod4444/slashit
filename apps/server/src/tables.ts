@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
-import type { OpenDb } from "./db";
+import { onThisComputer, type OpenDb } from "./db";
 
 // Only what runs on this computer brings tables up to date. On Neon several copies of the server start at any moment.
 const migrationsFolder = join(import.meta.dir, "../drizzle");
@@ -12,7 +12,7 @@ export async function updateTables(address: string): Promise<void> {
   const url = new URL(address);
   // That one may give every step another connection, and changing tables needs one that stays the same.
   if (url.hostname.split(".")[0]!.endsWith("-pooler")) throw new Error("DATABASE_URL is Neon's pooled address. Use the direct one, which Neon calls DATABASE_URL_UNPOOLED");
-  if (!["localhost", "127.0.0.1"].includes(url.hostname)) url.searchParams.set("sslmode", "verify-full");
+  if (!onThisComputer(url)) url.searchParams.set("sslmode", "verify-full");
   const client = new Client({ connectionString: url.href });
   await client.connect();
   try {

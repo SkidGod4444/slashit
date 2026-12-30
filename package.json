@@ -3,10 +3,10 @@
   "private": true,
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "server": "bun run --cwd apps/server dev",
+    "server": "docker compose up --detach --wait && bun run --cwd apps/server dev",
     "mobile": "bun run --cwd apps/mobile start",
     "backup": "bun apps/server/scripts/backup.ts",
-    "deploy": "bun run --cwd apps/server build && bun run backup && bun run --cwd apps/server migrate && ANDROID_APPS=com.slashit.app=F3:5F:51:59:E4:AF:1E:96:54:50:C5:17:82:EC:48:46:1F:4D:F1:1B:13:DB:1F:AE:5A:B8:55:91:01:CA:A3:A1 bunx neon@latest deploy --branch production --env apps/server/.env.production.local --no-env-pull",
+    "deploy": "bun run --cwd apps/server build && bun run backup && url=$(bunx neon@latest connection-string --branch production) && DATABASE_URL=\"$url\" bun run --cwd apps/server migrate && ANDROID_APPS=com.slashit.app=F3:5F:51:59:E4:AF:1E:96:54:50:C5:17:82:EC:48:46:1F:4D:F1:1B:13:DB:1F:AE:5A:B8:55:91:01:CA:A3:A1 bunx neon@latest deploy --branch production --env apps/server/.env.production.local --no-env-pull",
     "deploy:dev": "bun run --cwd apps/server build && url=$(bunx neon@latest connection-string --branch dev) && DATABASE_URL=\"$url\" bun run --cwd apps/server migrate && ANDROID_APPS=com.slashit.app.dev=FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C bunx neon@latest deploy --branch dev --env apps/server/.env.local --no-env-pull",
     "release": "bun run --cwd apps/mobile release",
     "update": "bun run --cwd apps/mobile update",

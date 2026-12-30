@@ -5,7 +5,7 @@ import { defineConfig } from "@neon/config/v1";
 // The file with the key for notifications. Its path starts at the server's folder, like everything in the server's .env.local.
 const keyFile = process.env.FIREBASE_KEY_FILE;
 
-/** What SlashIt uses on Neon. `bun run deploy` makes the real server match this, and `bun run deploy:dev` the one that SlashIt (Dev) uses. */
+/** What SlashIt uses on Neon. `bun run deploy` makes the real server match this, and `bun run deploy:dev` the one where a release is tried first. */
 export default defineConfig({
   auth: true,
   buckets: {
