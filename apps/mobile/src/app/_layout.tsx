@@ -116,6 +116,7 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="join" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />
           <Stack.Screen name="pay" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />
           <Stack.Screen name="handle-share" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />
+          <Stack.Screen name="new-payment" />
           <Stack.Screen name="review" />
           <Stack.Screen name="split" />
           <Stack.Screen name="add-friend" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />

@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import { api, errorText } from "./api";
 import { tell } from "./dialogs";
 import { feel } from "./haptics";
-import { ACCEPT, clearLastNotificationResponse, clearRequest, onPush, pushState, REJECT, turnOnPush, useLastNotificationResponse, type PushState } from "./push";
+import { clearAsked, clearLastNotificationResponse, NO, onPush, pushState, turnOnPush, useLastNotificationResponse, YES, type PushState } from "./push";
 import { useSession } from "./session";
 
 const EVERY = 45_000;
@@ -19,11 +19,15 @@ type NoticesState = {
   open: (notice: Notice) => void;
   reload: () => Promise<void>;
   markSeen: () => Promise<void>;
-  /** Says yes or no to a friend request, and returns the new friend, if there is one. */
-  answer: (requestId: string, yes: boolean) => Promise<Person | null>;
+  /** Goes up with every answer, so that a page with what it was about can load it again. */
+  answered: number;
+  /** Says yes or no to a friend request or a question, and returns the new friend, if there is one. */
+  answer: (notice: Asked, yes: boolean) => Promise<Person | null>;
   save: (settings: NoticeSettings) => Promise<void>;
   turnOn: () => Promise<void>;
 };
+/** What an answer needs to know. */
+type Asked = Pick<Notice, "id" | "requestId">;
 const NoticesContext = createContext<NoticesState | null>(null);
 
 /** Keeps the list of notices up to date while the app is open, and takes you to what a tapped notification is about. */
@@ -34,6 +38,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Notices>();
   const [push, setPush] = useState<PushState>();
   const [fresh, setFresh] = useState<Notice | null>(null);
+  const [answered, setAnswered] = useState(0);
   /** Everything loaded so far. Null until the first list, which is old news. */
   const known = useRef<Set<string> | null>(null);
   const dismiss = useCallback(() => setFresh(null), []);
@@ -76,14 +81,16 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const answer = useCallback(
-    async (requestId: string, yes: boolean) => {
+    async (notice: Asked, yes: boolean) => {
+      const { id, requestId } = notice;
       try {
-        const friend = yes ? await api.acceptRequest(requestId) : (await api.rejectRequest(requestId), null);
+        const friend = !requestId ? (await api.answerNotice(id, yes), null) : yes ? await api.acceptRequest(requestId) : (await api.rejectRequest(requestId), null);
         feel[yes ? "done" : "tap"]();
+        setAnswered((count) => count + 1);
         return friend;
       } finally {
-        setFresh((old) => (old?.requestId === requestId ? null : old));
-        void clearRequest(requestId).catch(() => {});
+        setFresh((old) => (old?.id === id || (requestId && old?.requestId === requestId) ? null : old));
+        void clearAsked(notice).catch(() => {});
         await reload();
       }
     },
@@ -93,16 +100,23 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const tapped = useLastNotificationResponse();
   useEffect(() => {
     if (!id || !tapped) return;
-    const { paymentId, requestId } = tapped.notification.request.content.data ?? {};
+    const { paymentId, groupId, requestId, noticeId } = tapped.notification.request.content.data ?? {};
     const action = tapped.actionIdentifier;
+    const answers = YES.includes(action) || NO.includes(action);
+    const notice = typeof requestId === "string" ? { id: "", requestId } : typeof noticeId === "string" ? { id: noticeId, requestId: null } : null;
     clearLastNotificationResponse();
-    if (typeof requestId === "string" && (action === ACCEPT || action === REJECT))
-      answer(requestId, action === ACCEPT).then(
-        (friend) => friend && router.push({ pathname: "/friend/[key]", params: { key: `p_${friend.id}` } }),
+    const open = () => {
+      if (typeof paymentId === "string") router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
+      else if (typeof groupId === "string") router.push({ pathname: "/group/[id]", params: { id: groupId } });
+      else router.push("/notices");
+    };
+    if (notice && answers)
+      answer(notice, YES.includes(action)).then(
+        // Shows what the answer did. After a "No" to a friend request there is nothing to show.
+        (friend) => (friend ? router.push({ pathname: "/friend/[key]", params: { key: `p_${friend.id}` } }) : !notice.requestId && open()),
         (problem) => tell("Your answer was not saved", errorText(problem)),
       );
-    else if (typeof paymentId === "string") router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
-    else router.push("/notices");
+    else open();
   }, [id, tapped, router, answer]);
 
   const state: NoticesState = {
@@ -110,13 +124,15 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     push,
     fresh,
     dismiss,
-    open: ({ paymentId }) => {
+    open: ({ paymentId, groupId }) => {
       setFresh(null);
       if (paymentId) router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
+      else if (groupId) router.push({ pathname: "/group/[id]", params: { id: groupId } });
       else router.push("/notices");
     },
     reload,
     markSeen,
+    answered,
     answer,
     save: async (settings) => {
       const before = data?.settings;

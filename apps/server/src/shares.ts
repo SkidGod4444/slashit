@@ -1,0 +1,170 @@
+import { formatRupees, type Claim, type Me } from "@slashit/core";
+import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import type { Db } from "./db";
+import { HttpError, notFound } from "./errors";
+import { leaveNotice } from "./notices";
+import { notices, payments, people, shares } from "./schema";
+
+const UNNAMED = "Payment";
+export const titleOf = (row: { note: string | null; payee: string | null }) => row.note ?? row.payee ?? UNNAMED;
+/** " for Dinner", or nothing when the payment has no name. */
+export const forTitle = (title: string) => (title === UNNAMED ? "" : ` for ${title}`);
+
+/** How long someone has to say that they did not pay what the other one has marked as received. */
+export const ANSWER_DAYS = 7;
+export const UNCLAIMED = { claimedAt: null, claimedBy: null, claimEnds: null };
+
+type Marks = Pick<typeof shares.$inferSelect, "settledAt" | "settledBy" | "claimedAt" | "claimedBy" | "claimEnds">;
+const said = (me: Me, by: string | null, name: string | null) => (by === me.id ? "you" : name || "your friend");
+
+/** Who marked a share as paid, as I would say it. `name` is that of whoever did it. */
+export const settledBy = (me: Me, share: Marks, name: string | null): string | null => (share.settledAt ? said(me, share.settledBy, name) : null);
+
+/** Someone says that a share is paid, and the other side has yet to confirm it. `mine` is whether I am one of the two. */
+export const claimOf = (me: Me, share: Marks, name: string | null, mine = true): Claim | null =>
+  share.settledAt || !share.claimedAt ? null : { until: share.claimEnds?.toISOString() ?? null, by: said(me, share.claimedBy, name), forMe: mine && share.claimedBy !== me.id };
+
+/** Holds these shares until the transaction is over. Always in the same order, so that two who mark the same ones do not wait for each other. */
+const hold = async (tx: Db, me: Me, ids: string[]) =>
+  (
+    await tx
+      .select({ share: shares, friendId: people.accountId, payerId: payments.payerId, note: payments.note, payee: payments.payee, paidAt: payments.paidAt })
+      .from(shares)
+      .innerJoin(payments, eq(payments.id, shares.paymentId))
+      .innerJoin(people, eq(people.id, shares.personId))
+      .where(inArray(shares.id, ids))
+      .orderBy(shares.id)
+      .for("update", { of: shares })
+  )
+    .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime())
+    .map((row) => ({ ...row, /** The account on the other side, if there is one. */ other: row.payerId === me.id ? row.friendId : row.payerId, fromOther: row.share.claimedAt !== null && row.share.claimedBy !== me.id }));
+type Held = Awaited<ReturnType<typeof hold>>[number];
+
+const idsOf = (rows: Held[]) => rows.map((row) => row.share.id);
+type Owed = Pick<Held, "share" | "payerId">;
+/** Above zero is what they had to pay `id`. */
+const between = (id: string, rows: Owed[]) => rows.reduce((total, { payerId, share }) => total + (payerId === id ? share.amountPaise : -share.amountPaise), 0);
+export const rupeesBetween = (id: string, rows: Owed[]) => formatRupees(Math.abs(between(id, rows)));
+const sum = (me: Me, rows: Held[]) => between(me.id, rows);
+const rupees = (me: Me, rows: Held[]) => rupeesBetween(me.id, rows);
+export const titles = (rows: Pick<Held, "note" | "payee">[]) => (rows.length > 3 ? `${rows.length} payments` : [...new Set(rows.map(titleOf))].join(", "));
+
+/** Tells each account in `to` about its own rows, in one notice. */
+async function tell(tx: Db, me: Me, now: Date, rows: Held[], to: (row: Held) => string | null, title: (rows: Held[]) => string, extra: { asks?: boolean; text?: (rows: Held[]) => string } = {}) {
+  for (const [userId, theirs] of Map.groupBy(rows, to))
+    await leaveNotice(
+      tx,
+      me,
+      userId,
+      "paid",
+      theirs.length === 1 ? theirs[0]!.share.paymentId : null,
+      now,
+      (name) => ({ title: `${name} ${title(theirs)}`, text: extra.text?.(theirs) ?? titles(theirs) }),
+      extra.asks ? { shareIds: idsOf(theirs) } : {},
+    );
+}
+
+type How = { /** The app knows that the other side has to confirm it. An older one does not. */ confirms: boolean; /** Added to what it was for. */ about?: string; /** It was everything between the two. */ all?: boolean };
+
+/**
+ * I say that these shares are paid. That confirms those of which the other side has said so already, and asks them about the rest.
+ * Someone who is only a name cannot be asked, so then it is paid at once.
+ */
+export async function markPaid(tx: Db, me: Me, ids: string[], now: Date, { confirms, about = "", all }: How): Promise<void> {
+  const open = (await hold(tx, me, ids)).filter((row) => !row.share.settledAt);
+  const confirmed = open.filter((row) => row.fromOther);
+  const rest = open.filter((row) => !row.fromOther);
+  const sure = rest.filter((row) => !confirms || !row.other);
+  const claims = rest.filter((row) => confirms && row.other && !row.share.claimedAt);
+  const text = (rows: Held[]) => titles(rows) + about;
+
+  if (confirmed.length) {
+    await tx.update(shares).set({ settledAt: now, settledBy: shares.claimedBy, ...UNCLAIMED, agreed: true }).where(inArray(shares.id, idsOf(confirmed)));
+    await tell(tx, me, now, confirmed, (row) => row.share.claimedBy, (rows) => `confirmed that ${rupees(me, rows)} is paid`);
+  }
+  if (sure.length) {
+    await tx.update(shares).set({ settledAt: now, settledBy: me.id, ...UNCLAIMED }).where(inArray(shares.id, idsOf(sure)));
+    const everything = (rows: Held[]) => `${rows.length === 1 ? "1 payment" : `${rows.length} payments`} between you${sum(me, rows) ? `, ${rupees(me, rows)} in all` : ""}`;
+    await tell(tx, me, now, sure, (row) => row.other, (rows) => (all ? "marked everything as paid" : `marked ${rupees(me, rows)} as paid`), { text: all ? everything : text });
+  }
+  if (claims.length) {
+    for (const [, theirs] of Map.groupBy(claims, (row) => row.other)) {
+      // Whoever gets the money can only lose by saying that it is there, so silence is a yes. Nobody gets rid of a debt that way.
+      const claimEnds = sum(me, theirs) < 0 ? null : new Date(now.getTime() + ANSWER_DAYS * 86_400_000);
+      await tx.update(shares).set({ claimedAt: now, claimedBy: me.id, claimEnds }).where(inArray(shares.id, idsOf(theirs)));
+    }
+    const words = (rows: Held[]) => (sum(me, rows) > 0 ? `says you paid them ${rupees(me, rows)}` : sum(me, rows) < 0 ? `says they paid you ${rupees(me, rows)}` : "says everything between you is paid");
+    await tell(tx, me, now, claims, (row) => row.other, words, { asks: true, text });
+  }
+  // Nobody pays a share that they think is wrong.
+  const own = rest.filter((row) => row.friendId === me.id);
+  if (own.length) await tx.update(shares).set({ agreed: true }).where(inArray(shares.id, idsOf(own)));
+}
+
+/** I say that these shares are not paid: I take back what I said, or do not confirm what the other side said. */
+export async function markUnpaid(tx: Db, me: Me, ids: string[], now: Date): Promise<void> {
+  const marked = (await hold(tx, me, ids)).filter(({ share }) => share.settledAt || share.claimedAt);
+  if (!marked.length) return;
+  await tx.update(shares).set({ settledAt: null, settledBy: null, ...UNCLAIMED }).where(inArray(shares.id, idsOf(marked)));
+  await tell(tx, me, now, marked.filter((row) => row.fromOther), (row) => row.share.claimedBy, (rows) => `says ${rupees(me, rows)} is not paid yet`);
+  await tell(tx, me, now, marked.filter((row) => !row.fromOther), (row) => row.other, (rows) => `marked ${rupees(me, rows)} as not paid`);
+}
+
+/** I say whether my own shares are right. The payer hears it when one is not, because only they can change it. */
+async function agree(tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<void> {
+  const mine = (await hold(tx, me, ids)).filter((row) => row.friendId === me.id && !row.share.settledAt && row.share.agreed !== yes);
+  if (!mine.length) return;
+  await tx.update(shares).set({ agreed: yes }).where(inArray(shares.id, idsOf(mine)));
+  // Everyone who agrees at once would only be noise.
+  for (const { share, payerId, ...payment } of mine)
+    if (!yes || share.agreed === false)
+      await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }));
+}
+
+/** Finds a share of mine, or one of a payment that I made. Returns its payment. */
+async function find(tx: Db, me: Me, shareId: string, side: "either" | "friend"): Promise<string> {
+  const [found] = await tx
+    .select({ paymentId: shares.paymentId })
+    .from(shares)
+    .innerJoin(payments, eq(payments.id, shares.paymentId))
+    .innerJoin(people, eq(people.id, shares.personId))
+    .where(and(eq(shares.id, shareId), or(eq(people.accountId, me.id), side === "either" ? eq(payments.payerId, me.id) : undefined)));
+  if (!found) throw notFound();
+  return found.paymentId;
+}
+
+/** Either side of a share can say that it is paid or not. Returns its payment. */
+export const setSettled = (db: Db, me: Me, shareId: string, settled: boolean, now: Date, confirms: boolean): Promise<string> =>
+  db.transaction(async (tx) => {
+    const paymentId = await find(tx, me, shareId, "either");
+    await (settled ? markPaid(tx, me, [shareId], now, { confirms }) : markUnpaid(tx, me, [shareId], now));
+    return paymentId;
+  });
+
+/** Only the friend can say whether their share is right. Returns its payment. */
+export const setAgreed = (db: Db, me: Me, shareId: string, yes: boolean, now: Date): Promise<string> =>
+  db.transaction(async (tx) => {
+    const paymentId = await find(tx, me, shareId, "friend");
+    await agree(tx, me, [shareId], yes, now);
+    return paymentId;
+  });
+
+/** Answers what a notice asks, for all of its shares that still wait for it. */
+export async function answerNotice(db: Db, me: Me, id: string, yes: boolean, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [notice] = await tx.select({ kind: notices.kind, shareIds: notices.shareIds }).from(notices).where(and(eq(notices.id, id), eq(notices.userId, me.id)));
+    const claimed = and(isNotNull(shares.claimedAt), or(isNull(shares.claimedBy), ne(shares.claimedBy, me.id)), or(eq(payments.payerId, me.id), eq(people.accountId, me.id)));
+    const waits = notice?.kind === "paid" ? claimed : and(isNull(shares.agreed), eq(people.accountId, me.id));
+    const open = await tx
+      .select({ id: shares.id })
+      .from(shares)
+      .innerJoin(payments, eq(payments.id, shares.paymentId))
+      .innerJoin(people, eq(people.id, shares.personId))
+      .where(and(inArray(shares.id, notice?.shareIds ?? []), isNull(shares.settledAt), waits));
+    if (!notice || !open.length) throw new HttpError(404, "no_question", "This was answered already");
+    const ids = open.map((share) => share.id);
+    if (notice.kind !== "paid") await agree(tx, me, ids, yes, now);
+    else if (yes) await markPaid(tx, me, ids, now, { confirms: true });
+    else await markUnpaid(tx, me, ids, now);
+  });
+}

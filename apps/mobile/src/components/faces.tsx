@@ -28,7 +28,7 @@ export function Face({ name, photo, size, color, letter }: Someone & { size: num
 }
 
 /** A few people, one over the other, and how many more there are. */
-export function Faces({ people, total = people.length, size = 34 }: { people: Someone[]; /** How many people there are, when not all are named. */ total?: number; size?: number }) {
+export function Faces({ people, total = people.length, size = 34, onOrange }: { people: Someone[]; /** How many people there are, when not all are named. */ total?: number; size?: number; onOrange?: boolean }) {
   const colors = useColors();
   const shown = people.slice(0, MOST);
   const more = total - shown.length;
@@ -40,7 +40,7 @@ export function Faces({ people, total = people.length, size = 34 }: { people: So
           <Face name={person.name} photo={person.photo} size={size - 2 * edge} />
         </View>
       ))}
-      {more > 0 ? <Text style={{ paddingLeft: 6, fontSize: Math.max(14, size * 0.3), color: colors.soft }}>+{more}</Text> : null}
+      {more > 0 ? <Text style={{ paddingLeft: 6, fontSize: Math.max(14, size * 0.3), color: onOrange ? colors.onAccent : colors.soft }}>+{more}</Text> : null}
     </View>
   );
 }

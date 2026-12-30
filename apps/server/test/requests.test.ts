@@ -27,7 +27,7 @@ describe("asking someone to be a friend", () => {
     expect(status).toBe(200);
     expect(friend).toEqual({ id: expect.any(String), userId: null, name: "Rahul Kumar", username: "rahul_k", phone: null, email: null, joined: false });
     expect(await people(asha)).toEqual([friend]);
-    expect((await balances(asha)).friends).toEqual([{ key: `p_${friend.id}`, personId: friend.id, name: "Rahul Kumar", username: "rahul_k", phone: null, email: null, joined: false, photo: null, netPaise: 0, openCount: 0, lastPaidAt: null }]);
+    expect((await balances(asha)).friends).toEqual([{ key: `p_${friend.id}`, personId: friend.id, name: "Rahul Kumar", username: "rahul_k", phone: null, email: null, joined: false, photo: null, netPaise: 0, restPaise: 0, openCount: 0, lastPaidAt: null }]);
     expect(await list(rahul)).toMatchObject([{ title: "Asha wants to be your friend", text: "They are @asha on SlashIt", requestId: expect.any(String), paymentId: null, seen: false }]);
     expect((await asha.call("POST", "/search", { text: "rahul" })).body).toMatchObject([{ personId: friend.id, joined: false }]);
     // Nothing is on their side yet.

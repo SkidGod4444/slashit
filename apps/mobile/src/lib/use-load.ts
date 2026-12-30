@@ -1,7 +1,8 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { errorText, RequestError } from "./api";
+import { useNotices } from "./notices";
 
 /** How long to wait before trying again without a connection. The last one is kept for as long as it takes. */
 const WAITS = [2_000, 4_000, 8_000, 15_000];
@@ -49,6 +50,11 @@ export function useLoad<T>(load: () => Promise<T>, key = "") {
       };
     }, [reload]),
   );
+  // What was answered on the banner changes the page behind it.
+  const { answered } = useNotices();
+  useEffect(() => {
+    if (answered && again.current.inView) void reload();
+  }, [answered, reload]);
   const set = useCallback((data: T) => {
     latest.current++;
     setState({ data });

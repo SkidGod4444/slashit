@@ -3,11 +3,12 @@ import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
+import { earlierSplit, payersBefore } from "./earlier";
 import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
-import { titleOf } from "./payments";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
+import { titleOf } from "./shares";
 
 const MOST = 50;
 const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS[randomInt(INVITE_LETTERS.length)]).join("");
@@ -31,7 +32,7 @@ export async function listGroups(db: Db, me: Me, only?: string): Promise<Group[]
       .leftJoin(people, and(eq(people.ownerId, me.id), eq(people.accountId, users.id), isNull(people.removedAt)))
       .where(inArray(groupMembers.groupId, ids))
       .orderBy(asc(groupMembers.joinedAt), users.id),
-    openShares(db, me, ids),
+    sharesWith(db, me, ids, "open"),
   ]);
   return found.map(({ ownerId, ...group }) => {
     const debts = open.filter((debt) => debt.groupId === group.id);
@@ -52,22 +53,23 @@ export async function listGroups(db: Db, me: Me, only?: string): Promise<Group[]
           photo: user.photo,
           isMe: user.id === me.id,
           netPaise: net(debts.filter((debt) => debt.userId === user.id)),
+          restPaise: net(debts.filter((debt) => debt.userId === user.id && !debt.claimed)),
         })),
     };
   });
 }
 
-type Debt = { groupId: string | null; paymentId: string; userId: string | null; paise: number };
+type Debt = { groupId: string | null; paymentId: string; userId: string | null; paise: number; /** One of the two says it is paid already. */ claimed: boolean; settled: boolean };
 const net = (debts: Debt[]) => debts.reduce((total, debt) => total + debt.paise, 0);
 
-/** What is still open between me and others in these groups. Below zero is what I owe. */
-async function openShares(db: Db, me: Me, groupIds: string[]): Promise<Debt[]> {
+/** What was split between me and others in these groups, or only what is still open of it. Below zero is what I owe. */
+async function sharesWith(db: Db, me: Me, groupIds: string[], which: "open" | "all"): Promise<Debt[]> {
   const rows = await db
-    .select({ groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paise: shares.amountPaise, friend: people.accountId })
+    .select({ groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paise: shares.amountPaise, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .innerJoin(people, eq(people.id, shares.personId))
-    .where(and(inArray(payments.groupId, groupIds), isNull(shares.settledAt), or(eq(payments.payerId, me.id), eq(people.accountId, me.id))));
+    .where(and(inArray(payments.groupId, groupIds), which === "open" ? isNull(shares.settledAt) : undefined, or(eq(payments.payerId, me.id), eq(people.accountId, me.id))));
   return rows.map(({ payerId, paise, friend, ...row }) => (payerId === me.id ? { ...row, userId: friend, paise } : { ...row, userId: payerId, paise: -paise }));
 }
 
@@ -75,7 +77,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
   const [group] = await listGroups(db, me, id);
   if (!group) throw notFound();
   const payer = alias(users, "payer");
-  const [[row], made, open] = await Promise.all([
+  const [[row], made, split, earlier] = await Promise.all([
     db.select({ code: groups.code }).from(groups).where(eq(groups.id, id)),
     db
       .select({ payment: payments, payer: { id: payer.id, name: payer.name, phone: payer.phone }, known: people.name })
@@ -84,21 +86,29 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
       .leftJoin(people, and(eq(people.ownerId, me.id), eq(people.accountId, payer.id)))
       .where(eq(payments.groupId, id))
       .orderBy(desc(payments.paidAt), payments.id),
-    openShares(db, me, [id]),
+    sharesWith(db, me, [id], "all"),
+    earlierSplit(db, me, id),
   ]);
   if (!row) throw notFound();
   return {
     ...group,
     code: row.code,
+    earlier,
     spentPaise: made.reduce((total, { payment }) => total + payment.amountPaise, 0),
-    payments: made.map(({ payment, payer, known }): GroupPayment => ({
-      id: payment.id,
-      title: titleOf(payment),
-      paidAt: payment.paidAt.toISOString(),
-      amountPaise: payment.amountPaise,
-      payer: { name: nameOf(known, payer), isMe: payer.id === me.id },
-      netPaise: net(open.filter((debt) => debt.paymentId === payment.id)),
-    })),
+    payments: made.map(({ payment, payer, known }): GroupPayment => {
+      const mine = split.filter((debt) => debt.paymentId === payment.id);
+      const open = mine.filter((debt) => !debt.settled);
+      return {
+        id: payment.id,
+        title: titleOf(payment),
+        paidAt: payment.paidAt.toISOString(),
+        amountPaise: payment.amountPaise,
+        payer: { name: nameOf(known, payer), isMe: payer.id === me.id },
+        netPaise: net(open),
+        restPaise: net(open.filter((debt) => !debt.claimed)),
+        sharePaise: net(mine),
+      };
+    }),
   };
 }
 
@@ -186,7 +196,9 @@ export async function joinGroup(db: Db, me: Me, text: string, now: Date): Promis
     if (await isIn(tx, me.id, group.id)) return group.id;
     if ((await tx.$count(groupMembers, eq(groupMembers.groupId, group.id))) >= MOST) throw new HttpError(409, "group_full", `This group already has ${MOST} people`);
     await tx.insert(groupMembers).values({ groupId: group.id, userId: me.id });
-    await leaveNotice(tx, me, group.owner.id, "splits", null, now, (name) => ({ title: `${name} joined ${group.name}`, text: "They used your invite" }));
+    const payers = await payersBefore(tx, group.id, me.id);
+    for (const userId of new Set([group.owner.id, ...payers]))
+      await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} joined ${group.name}`, text: payers.includes(userId) ? "Split your earlier payments with them too?" : "They used your invite" }), { groupId: group.id });
     return group.id;
   });
   return getGroup(db, me, id);

@@ -133,6 +133,39 @@ describe("screenshots", () => {
     expect(kept()).toEqual([]);
   });
 
+  test("it leaves the app 30 days after everything is paid, is kept, and can still be deleted", async () => {
+    const made = await add(asha, "9876543211");
+    const [path, start] = [`/payments/${made.id}`, t.clock.now];
+    await asha.call("PUT", `${path}/image`, small);
+    const see = async (days: number, who = asha) => {
+      t.clock.now = new Date(start.getTime() + days * 86_400_000);
+      const { image, imageKept } = (await who.call("GET", path)).body;
+      return [image !== null, imageKept];
+    };
+    const settle = (settled: boolean) => asha.call("POST", `/shares/${made.shares[0].id}/settled`, { settled });
+    try {
+      // Nothing happens to it for as long as something is open.
+      expect(await see(90)).toEqual([true, false]);
+      await settle(true);
+      expect(await see(119)).toEqual([true, false]);
+      expect(await see(120)).toEqual([false, true]);
+      expect(await see(120, rahul)).toEqual([false, false]);
+      expect(kept()).toHaveLength(1);
+      await settle(false);
+      expect(await see(121)).toEqual([true, false]);
+      await settle(true);
+      expect(await see(151)).toEqual([false, true]);
+      // An older app sees no screenshot, and offers to add one. That must not take the place of the kept one.
+      const [before] = kept();
+      expect((await asha.call("PUT", `${path}/image`, small)).status).toBe(409);
+      expect(kept()).toEqual([before!]);
+      const { body } = await asha.call("DELETE", `${path}/image`);
+      expect([body.image, body.imageKept, kept()]).toEqual([null, false, []]);
+    } finally {
+      t.clock.now = start;
+    }
+  });
+
   test("it keeps the size of a phone's screen", async () => {
     const made = await add(asha, "9876543211");
     await asha.call("PUT", `/payments/${made.id}/image`, await draw(1080, 2392).png().bytes());

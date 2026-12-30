@@ -1,25 +1,19 @@
-import { formatRupees, splitUnchecked, type Group, type Person } from "@slashit/core";
+import { formatRupees, splitUnchecked } from "@slashit/core";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { AmountGuesses } from "../components/amount-guesses";
-import { Card, ListRow } from "../components/card";
 import { Message, Page } from "../components/screen";
-import { Segments } from "../components/segments";
-import { Spinner } from "../components/spinner";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
-import { loadChoices } from "../lib/choices";
+import { Each, useWho, Who } from "../components/who";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
-import { aboutPerson, formatDay, nameList } from "../lib/format";
-import { asFriend, friendsIn } from "../lib/groups";
-import { feel } from "../lib/haptics";
+import { formatDay } from "../lib/format";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
 import { useQuickSplits } from "../lib/quick-split";
 import { useAction } from "../lib/use-action";
-import { useLoad } from "../lib/use-load";
 
 /** Opens when another app shares a screenshot. It asks who to split with, while the screenshot is being read. */
 export default function HandleShare() {
@@ -72,63 +66,43 @@ export default function HandleShare() {
   );
 }
 
-const RECENT = 5;
-const othersIn = (group: Group) => group.members.filter((member) => !member.isMe);
-
 function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft: Draft) => void; onHandOver: () => void }) {
   const router = useRouter();
   const colors = useColors();
   const { update, take } = useDraft();
   const { start } = useQuickSplits();
   const { busy, error, run } = useAction();
-  const { data, error: notLoaded, reload } = useLoad(loadChoices);
-  const [picked, setPicked] = useState<"friends" | "group" | null>(null);
-  const [groupId, setGroupId] = useState<string | null>(null);
-
-  const { people = [], groups = [] } = data ?? {};
-  const way = picked ?? (data && !people.length && groups.some((group) => othersIn(group).length) ? "group" : "friends");
-  const group = way === "group" ? (groups.find((one) => one.id === groupId) ?? null) : null;
-  const friends = draft.split.friends.map((friend) => friend.person);
-  const count = way === "group" ? (group ? othersIn(group).length : 0) : friends.length;
+  const who = useWho(draft);
+  const { group } = who;
+  const count = who.chosen.length;
   const split = splitUnchecked(draft, count);
   // Saved without another look only when the reading leaves no doubt. Before it is done, that is decided afterwards.
   const quick = draft.reading || split !== null;
-
-  const toggle = (person: Person) => {
-    feel.tick();
-    update(({ split: old }) => ({
-      split: { ...old, friends: old.friends.some((friend) => friend.person.id === person.id) ? old.friends.filter((friend) => friend.person.id !== person.id) : [...old.friends, { person, amountPaise: null }] },
-    }));
-  };
 
   function splitNow() {
     const mine = take();
     if (!mine) return;
     onLeave(mine);
+    // Who is in the group is looked up when it is saved, so nobody is left out who joins until then.
     start({ ...mine, group: group && { id: group.id, name: group.name }, split: { payerIncluded: true, custom: false, friends: group ? [] : mine.split.friends } });
     router.dismissTo("/");
   }
   const checkFirst = () =>
     run(async () => {
-      const chosen = group ? await friendsIn(group) : await Promise.all(friends.map(asFriend));
-      update({ group: group && { id: group.id, name: group.name }, split: { payerIncluded: true, custom: false, friends: chosen.map((person) => ({ person, amountPaise: null })) } });
+      update(await who.split());
       onHandOver();
       router.replace("/review");
     });
 
-  const each = split && count ? `${formatRupees(split.friendPaise[0]!)} each, with you. ` : "";
-  const row = (person: Person) => (
-    <ListRow key={person.id} title={person.name} text={aboutPerson(person)} ticked={friends.some((friend) => friend.id === person.id)} onPress={() => toggle(person)} />
-  );
-  const rest = people.slice(RECENT).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <Page
       close
       title="Split payment"
       footer={
         <>
+          {split && count ? <Each paise={split.friendPaise[0]!} /> : null}
           <Action
-            label={!count ? (way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `Split ${formatRupees(draft.amountPaise)}` : "Split"}
+            label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `Split ${formatRupees(draft.amountPaise)}` : "Split"}
             disabled={busy || !count}
             onPress={quick ? splitNow : checkFirst}
           />
@@ -141,48 +115,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
         <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>The screenshot is saved. Friends can't see it. SlashIt learns from it to read better.</Text>
       </View>
       {draft.amountGuesses.length ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
-      <Segments
-        label="Split with"
-        value={way}
-        options={[
-          { value: "friends", label: "Friends" },
-          { value: "group", label: "Group" },
-        ]}
-        onChange={setPicked}
-      />
-      {!data ? (
-        <Card error={notLoaded}>{notLoaded ? <ListRow title="Try again" color={colors.accent} onPress={() => void reload()} /> : <View style={styles.loading}><Spinner size={34} /></View>}</Card>
-      ) : way === "group" ? (
-        <Card error={error} help={groups.length ? each || "Split equally between everyone in it." : "No groups yet. Make one on Home."}>
-          {groups.map((one) => {
-            const names = othersIn(one).map((member) => member.name);
-            return (
-              <ListRow
-                key={one.id}
-                title={one.name}
-                text={names.length ? nameList(names) : "Only you so far"}
-                ticked={one === group}
-                onPress={
-                  names.length
-                    ? () => {
-                        feel.tick();
-                        setGroupId(one === group ? null : one.id);
-                      }
-                    : undefined
-                }
-              />
-            );
-          })}
-        </Card>
-      ) : (
-        <>
-          <Card title={people.length ? "Recent friends" : undefined} error={error} help={each || (people.length ? null : "Add who you split this with.")}>
-            {people.slice(0, RECENT).map(row)}
-            <ListRow title="New friend" color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { split: "yes" } })} />
-          </Card>
-          {rest.length ? <Card title="All other friends">{rest.map(row)}</Card> : null}
-        </>
-      )}
+      <Who who={who} error={error} />
     </Page>
   );
 }
@@ -218,5 +151,4 @@ const styles = StyleSheet.create({
   thumb: { width: 84, height: 112, borderRadius: 18, borderWidth: 1 },
   words: { flex: 1, gap: 4 },
   amount: { fontSize: 38, lineHeight: 46, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -0.8 },
-  loading: { alignItems: "center", paddingVertical: 24 },
 });

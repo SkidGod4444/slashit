@@ -1,16 +1,15 @@
-import { formatRupees, parseRupees } from "@slashit/core";
 import { Redirect, useRouter } from "expo-router";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { StyleSheet, View, type TextInputInstance } from "react-native";
 import { Action } from "../components/action";
+import { AmountField, useAmount } from "../components/amount-field";
 import { AmountGuesses } from "../components/amount-guesses";
 import { Card, TextRow } from "../components/card";
 import { DateRow } from "../components/date-row";
 import { Press } from "../components/motion";
 import { Page } from "../components/screen";
 import { Screenshot } from "../components/screenshot";
-import { Text, TextInput } from "../components/text";
+import { Text } from "../components/text";
 import { useColors } from "../components/theme";
 import { api } from "../lib/api";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
@@ -43,13 +42,11 @@ export default function Review() {
 function ReviewForm({ draft }: { draft: Draft }) {
   const router = useRouter();
   const { update } = useDraft();
-  const [amount, setAmount] = useState(draft.amountPaise ? formatRupees(draft.amountPaise).slice(1) : "");
+  const amount = useAmount(draft.amountPaise, (amountPaise) => update({ amountPaise }));
   const [savedAs, setSavedAs] = useState<string | null>(null);
   /** Set by the first try to go on, so that nobody is told off while still typing. */
   const [tried, setTried] = useState(false);
-  const amountBox = useRef<TextInputInstance>(null);
   const refBox = useRef<TextInputInstance>(null);
-  const shake = useSharedValue(0);
 
   const empty = { amount: draft.amountPaise === null, payee: !draft.payee, date: !draft.paidAt };
   // Fields the screenshot did not give are asked for first. The list stays the same while they are being filled in.
@@ -57,7 +54,6 @@ function ReviewForm({ draft }: { draft: Draft }) {
   const missing = asked.filter((field) => empty[field]);
   const digits = draft.upiRef.length;
   const refOk = draft.upiRef === "" || /^\d{12}$/.test(draft.upiRef);
-  const amountOk = !empty.amount;
 
   useEffect(() => {
     setSavedAs(null);
@@ -74,11 +70,11 @@ function ReviewForm({ draft }: { draft: Draft }) {
   }, [draft.upiRef, draft.id]);
 
   function next() {
-    if (!amountOk || !refOk) {
+    if (empty.amount) return amount.ask();
+    if (!refOk) {
       setTried(true);
       feel.wrong();
-      if (!amountOk) shake.set(withSequence(...[-9, 8, -6, 4, 0].map((x) => withTiming(x, { duration: 55 }))));
-      return (amountOk ? refBox : amountBox).current?.focus();
+      return refBox.current?.focus();
     }
     if (!draft.paidAt) update({ paidAt: new Date() });
     router.push("/split");
@@ -96,31 +92,8 @@ function ReviewForm({ draft }: { draft: Draft }) {
           This payment is already in SlashIt.
         </Notice>
       ) : null}
-      <AmountField
-        input={amountBox}
-        value={amount}
-        shake={shake}
-        label={!missing.includes("amount") ? "Amount" : draft.amountGuesses.length ? "Tap the right amount, or type it in" : "Amount not found, please type it in"}
-        error={amountOk || (!amount && !tried) ? null : amount ? "Enter an amount like 960 or 1,240.50" : "Enter the amount first"}
-        autoFocus={empty.amount && !draft.imageUri}
-        onChange={(text) => {
-          setAmount(text);
-          update({ amountPaise: parseRupees(text) });
-        }}
-        onDone={() => {
-          if (draft.amountPaise) setAmount(formatRupees(draft.amountPaise).slice(1));
-        }}
-      />
-      {draft.amountGuesses.length ? (
-        <AmountGuesses
-          guesses={draft.amountGuesses}
-          value={draft.amountPaise}
-          onPick={(amountPaise) => {
-            setAmount(formatRupees(amountPaise).slice(1));
-            update({ amountPaise });
-          }}
-        />
-      ) : null}
+      <AmountField amount={amount} label={!missing.includes("amount") ? "Amount" : draft.amountGuesses.length ? "Tap the right amount, or type it in" : "Amount not found, please type it in"} autoFocus={empty.amount && !draft.imageUri} />
+      {draft.amountGuesses.length ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={amount.set} /> : null}
       {draft.imageUri ? <Screenshot source={draft.imageUri} app={draft.sourceApp} text={`${missing.length ? missingText(missing, draft.readFailed) : "Check that it was read correctly."} It is saved. Friends can't see it. SlashIt learns from it to read better.`} /> : null}
       {found("payee") && found("date") ? null : (
         <Card marked title="Not found in the picture">
@@ -150,52 +123,6 @@ function ReviewForm({ draft }: { draft: Draft }) {
   );
 }
 
-/** The amount, as large as the space allows. */
-function AmountField({ value, label, error, input, shake, autoFocus, onChange, onDone }: { value: string; label: string; error: string | null; input: Ref<TextInputInstance>; shake: ReturnType<typeof useSharedValue<number>>; autoFocus: boolean; onChange: (text: string) => void; onDone: () => void }) {
-  const colors = useColors();
-  const box = useRef<TextInputInstance>(null);
-  const size = value.length <= 7 ? 58 : value.length <= 10 ? 46 : 34;
-  const figure = [styles.figure, { fontSize: size, lineHeight: size * 1.25 }];
-  const move = useAnimatedStyle(() => ({ transform: [{ translateX: shake.get() }] }));
-  return (
-    <Pressable accessible={false} onPress={() => box.current?.focus()} style={styles.amount}>
-      <Text style={{ fontSize: 15, color: colors.soft }}>{label}</Text>
-      <Animated.View style={[styles.sum, move]}>
-        <Text maxFontSizeMultiplier={1.15} style={[figure, { color: value ? colors.ink : colors.mine }]}>
-          ₹
-        </Text>
-        <View>
-          {/* Not seen. It makes the box exactly as wide as what is typed in it, so that the whole figure stays in the middle. */}
-          <Text maxFontSizeMultiplier={1.15} numberOfLines={1} accessibilityElementsHidden importantForAccessibility="no" style={[figure, styles.measure]}>
-            {value || "0"}
-          </Text>
-          <TextInput
-            ref={(it) => {
-              box.current = it;
-              if (typeof input === "function") input(it);
-              else if (input) input.current = it;
-            }}
-            accessibilityLabel="Amount in rupees"
-            maxFontSizeMultiplier={1.15}
-            value={value}
-            placeholder="0"
-            placeholderTextColor={colors.mine}
-            selectionColor={colors.bar}
-            cursorColor={colors.brand}
-            keyboardType="decimal-pad"
-            maxLength={14}
-            autoFocus={autoFocus}
-            onChangeText={onChange}
-            onBlur={onDone}
-            style={[figure, styles.typed, { color: colors.ink }]}
-          />
-        </View>
-      </Animated.View>
-      {error ? <Text style={{ fontSize: 15, color: colors.alert }}>{error}</Text> : null}
-    </Pressable>
-  );
-}
-
 /** Something about this payment that needs a second look. */
 function Notice({ children, action, onPress }: { children: ReactNode; action?: string; onPress?: () => void }) {
   const colors = useColors();
@@ -212,10 +139,5 @@ function Notice({ children, action, onPress }: { children: ReactNode; action?: s
 }
 
 const styles = StyleSheet.create({
-  amount: { alignItems: "center", gap: 2, paddingTop: 10, paddingBottom: 6 },
-  sum: { flexDirection: "row", alignItems: "center", gap: 3 },
-  figure: { fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1, includeFontPadding: false },
-  measure: { opacity: 0, paddingRight: 10 },
-  typed: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, padding: 0 },
   notice: { gap: 8, alignItems: "flex-start", paddingHorizontal: 18, paddingVertical: 14, borderRadius: 20, borderCurve: "continuous" },
 });

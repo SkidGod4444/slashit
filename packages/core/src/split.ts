@@ -1,3 +1,4 @@
+import type { EarlierPayment } from "./api";
 import type { ParsedPayment } from "./parser";
 
 /** Splits a total equally. Leftover paise go to the payer, or to the first friend if the payer is not included. */
@@ -30,4 +31,14 @@ export function splitUnchecked({ amountPaise, status }: Pick<ParsedPayment, "amo
   if (amountPaise === null || friends < 1 || (status !== null && status !== "success")) return null;
   const split = splitEqually(amountPaise, friends, true);
   return split.friendPaise.every((paise) => paise > 0) ? split : null;
+}
+
+/** What people who joined a group later take on together when earlier payments are split equally with them too, and which payments that changes. */
+export function splitEarlier(payments: EarlierPayment[], userIds: string[]) {
+  const changed = payments.flatMap(({ paymentId, amountPaise, friends, payerIncluded, missing }) => {
+    const added = missing.filter((id) => userIds.includes(id)).length;
+    // They come last, so the odd paise are never theirs.
+    return added ? [{ paymentId, paise: added * splitEqually(amountPaise, friends + added, payerIncluded).friendPaise.at(-1)! }] : [];
+  });
+  return { paymentIds: changed.map((one) => one.paymentId), paise: changed.reduce((sum, one) => sum + one.paise, 0) };
 }

@@ -1,13 +1,10 @@
 import type { Notice, Person } from "@slashit/core";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
+import { Question } from "../components/question";
 import { Loading, Message, Page } from "../components/screen";
-import { SmallButton } from "../components/small-button";
-import { Text } from "../components/text";
-import { useColors } from "../components/theme";
 import { aboutPerson, formatAgo } from "../lib/format";
 import { useNotices } from "../lib/notices";
 import { useAction } from "../lib/use-action";
@@ -51,25 +48,34 @@ export default function NoticesScreen() {
         {ask}
       </Message>
     );
-  const row = (notice: Notice) => <ListRow key={notice.id} dot={unseen.includes(notice.id)} title={notice.title} text={`${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`} opens={notice.paymentId !== null} onPress={notice.paymentId ? () => open(notice) : undefined} />;
+  const about = (notice: Notice) => `${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`;
+  const row = (notice: Notice) => <ListRow key={notice.id} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={Boolean(notice.paymentId ?? notice.groupId)} onPress={(notice.paymentId ?? notice.groupId) ? () => open(notice) : undefined} />;
   const requests = data.list.filter((notice) => notice.requestId);
-  const rest = data.list.filter((notice) => !notice.requestId);
+  const questions = data.list.filter((notice) => notice.asks);
+  const rest = data.list.filter((notice) => !notice.requestId && !notice.asks);
   const fresh = rest.filter((notice) => unseen.includes(notice.id));
   const old = rest.filter((notice) => !unseen.includes(notice.id));
-  const reply = (requestId: string, yes: boolean) =>
+  const reply = (notice: Notice, yes: boolean) =>
     run(async () => {
-      const friend = await answer(requestId, yes);
+      const friend = await answer(notice, yes);
       if (friend) setFriends((all) => [friend, ...all]);
     });
   return (
     <Page title={TITLE} footer={ask}>
-      {requests.length ? (
-        <Card title="Friend requests" error={error} help="They aren't told if you reject.">
-          {requests.map((notice) => (
-            <Request key={notice.id} notice={notice} now={now} busy={busy} onAnswer={(yes) => reply(notice.requestId!, yes)} />
+      {questions.length ? (
+        <Card title="Waiting for you" error={error}>
+          {questions.map((notice) => (
+            <Question key={notice.id} title={notice.title} text={about(notice)} yes="Yes" no="No" busy={busy} onOpen={notice.paymentId ?? notice.groupId ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />
           ))}
         </Card>
-      ) : error ? (
+      ) : null}
+      {requests.length ? (
+        <Card title="Friend requests" error={questions.length ? null : error} help="They aren't told if you reject.">
+          {requests.map((notice) => (
+            <Question key={notice.id} title={notice.title} text={about(notice)} yes="Accept" no="Reject" busy={busy} onAnswer={(yes) => reply(notice, yes)} />
+          ))}
+        </Card>
+      ) : error && !questions.length ? (
         <Card error={error} />
       ) : null}
       {friends.length ? (
@@ -84,25 +90,3 @@ export default function NoticesScreen() {
     </Page>
   );
 }
-
-/** Someone who wants to be a friend, and the two answers. */
-function Request({ notice, now, busy, onAnswer }: { notice: Notice; now: Date; busy: boolean; onAnswer: (yes: boolean) => void }) {
-  const colors = useColors();
-  return (
-    <View style={styles.request}>
-      <View style={{ gap: 1 }}>
-        <Text style={{ fontSize: 17, lineHeight: 23, fontWeight: "500", color: colors.ink }}>{notice.title}</Text>
-        <Text style={{ fontSize: 14, lineHeight: 19, color: colors.soft }}>{`${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`}</Text>
-      </View>
-      <View style={styles.answers}>
-        <SmallButton label="Accept" name={`Accept. ${notice.title}`} filled disabled={busy} onPress={() => onAnswer(true)} />
-        <SmallButton label="Reject" name={`Reject. ${notice.title}`} disabled={busy} onPress={() => onAnswer(false)} />
-      </View>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  request: { gap: 12, paddingHorizontal: 20, paddingTop: 13, paddingBottom: 16 },
-  answers: { flexDirection: "row", gap: 10 },
-});

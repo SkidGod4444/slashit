@@ -37,7 +37,7 @@ SlashIt is not in the Play Store or the App Store.
 
 You should know this before you use the app:
 
-- **Payment screenshots** that you save are kept in a private bucket, and only you see them in the app. The maintainers use them, together with the text that was read from them, to train a better reader. There is no switch for this. Deleting the payment or its picture deletes both.
+- **Payment screenshots** that you save are kept in a private bucket, and only you see them in the app. The maintainers use them, together with the text that was read from them, to train a better reader. There is no switch for this. A screenshot leaves the app 30 days after everything in its payment is paid, but the file is kept for training. Deleting the payment or its picture yourself deletes both the picture and the text for good.
 - **Details of your phone**, such as model, battery, network type and app version, are saved when you open the app, and deleted after 90 days. Crashes and start-up times go to Expo.
 - **Never read:** your location, your other apps, and your contacts, apart from the one you pick.
 

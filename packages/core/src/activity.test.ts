@@ -6,10 +6,10 @@ const any: ActivityFilter = { month: null, kind: null, friend: null, settled: nu
 const on = (year: number, month: number, day: number) => new Date(year, month - 1, day, 21, 30).toISOString();
 const dinner: Activity = {
   paymentId: "dinner", title: "Dinner", paidAt: on(2026, 12, 28), kind: "given", totalPaise: 96000, minePaise: 32000,
-  friends: [{ key: "p_r", name: "Rahul", amountPaise: 32000, settled: true }, { key: "p_p", name: "Priya", amountPaise: 32000, settled: false }],
+  friends: [{ key: "p_r", name: "Rahul", amountPaise: 32000, settled: true, claimed: false }, { key: "p_p", name: "Priya", amountPaise: 32000, settled: false, claimed: false }],
 };
-const cab: Activity = { paymentId: "cab", title: "Cab", paidAt: on(2026, 12, 1), kind: "taken", totalPaise: 50000, minePaise: 25000, friends: [{ key: "p_r", name: "Rahul", amountPaise: 25000, settled: false }] };
-const movie: Activity = { paymentId: "movie", title: "Movie", paidAt: on(2026, 10, 31), kind: "taken", totalPaise: 60000, minePaise: 30000, friends: [{ key: "p_p", name: "Priya", amountPaise: 30000, settled: true }] };
+const cab: Activity = { paymentId: "cab", title: "Cab", paidAt: on(2026, 12, 1), kind: "taken", totalPaise: 50000, minePaise: 25000, friends: [{ key: "p_r", name: "Rahul", amountPaise: 25000, settled: false, claimed: false }] };
+const movie: Activity = { paymentId: "movie", title: "Movie", paidAt: on(2026, 10, 31), kind: "taken", totalPaise: 60000, minePaise: 30000, friends: [{ key: "p_p", name: "Priya", amountPaise: 30000, settled: true, claimed: false }] };
 const all = [dinner, cab, movie];
 const ids = (filter: Partial<ActivityFilter>) => filterActivity(all, { ...any, ...filter }).map((entry) => entry.paymentId);
 

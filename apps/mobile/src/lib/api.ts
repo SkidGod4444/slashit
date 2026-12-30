@@ -1,4 +1,4 @@
-import { type Activity, type ApiError, Balances, Found, FriendDetail, FriendKey, Group, GroupDetail, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 
@@ -47,7 +47,7 @@ async function send<T>(method: string, path: string, content: { type: string; bo
   try {
     response = await fetch(BASE + path, {
       method,
-      headers: { "content-type": content.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { "content-type": content.type, [CONFIRMS]: "1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: content.body,
       signal: AbortSignal.timeout(content.wait),
     });
@@ -89,6 +89,8 @@ export const api = {
   changeGroupCode: (id: string) => call<GroupDetail>("POST", `/groups/${id}/code`),
   deleteGroup: (id: string) => call<void>("DELETE", `/groups/${id}`),
   removeFromGroup: (id: string, userId: string) => call<void>("DELETE", `/groups/${id}/members/${userId}`),
+  /** Splits payments of mine equally again, with people who joined the group later. */
+  splitEarlier: (id: string, input: EarlierInput) => call<GroupDetail>("POST", `/groups/${id}/earlier`, input),
   invite: (code: string) => call<Invite>("GET", `/invites/${code}`),
   joinGroup: (code: string) => call<GroupDetail>("POST", `/invites/${code}/join`),
   activity: () => call<Activity[]>("GET", "/activity"),
@@ -108,8 +110,14 @@ export const api = {
   deletePayment: (id: string) => call<void>("DELETE", `/payments/${id}`),
   saveScreenshot: (id: string, uri: string) => upload<Payment>(`/payments/${id}/image`, uri),
   removeScreenshot: (id: string) => call<Payment>("DELETE", `/payments/${id}/image`),
+  /** Says that a share is paid or not, or confirms what the other side says. */
   setSettled: (shareId: string, settled: boolean) => call<Payment>("POST", `/shares/${shareId}/settled`, { settled }),
+  /** Answers everything that a friend says is paid, at once. */
+  answerClaims: (key: FriendKey, yes: boolean) => call<FriendDetail>("POST", `/balances/${key}/answer`, { yes }),
+  /** Says whether my own share is right. */
+  setAgreed: (shareId: string, yes: boolean) => call<Payment>("POST", `/shares/${shareId}/agreed`, { yes }),
   notices: () => call<Notices>("GET", "/notices"),
+  answerNotice: (id: string, yes: boolean) => call<void>("POST", `/notices/${id}/answer`, { yes }),
   markSeen: () => call<void>("POST", "/notices/seen"),
   saveNoticeSettings: (settings: NoticeSettings) => call<void>("PUT", "/notices/settings", settings),
   saveDevice: (token: string) => call<void>("PUT", "/devices", { token }),

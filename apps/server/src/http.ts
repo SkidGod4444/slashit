@@ -1,9 +1,10 @@
-import { byUsernameSchema, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
-import { getActivity, getBalances, getFriend, settleAll, unfriend } from "./balances";
+import { answerClaims, getActivity, getBalances, getFriend, settleAll, unfriend } from "./balances";
 import type { Db } from "./db";
+import { splitEarlierPayments } from "./earlier";
 import { HttpError, notFound, reason } from "./errors";
 import { writeLinks, type Files } from "./files";
 import { changeCode, createGroup, deleteGroup, getGroup, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
@@ -11,8 +12,10 @@ import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
-import { changeImage, createPayment, deletePayment, findByRef, getPayment, setSettled, updatePayment } from "./payments";
+import { changeImage, createPayment, deletePayment, findByRef, getPayment, updatePayment } from "./payments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
+import { answerNotice, setAgreed, setSettled } from "./shares";
+import { endSilence } from "./silence";
 import { saveTelemetry } from "./telemetry";
 import { freeIdeas, isFree, search, setUsername, usernameHeldBy } from "./usernames";
 
@@ -31,7 +34,7 @@ export type Deps = {
   webOrigin?: string;
 };
 
-type Context = { db: Db; files?: Files; androidApps: AndroidApp[]; now: Date; params: string[]; body: <S extends z.ZodType>(schema: S, /** The most bytes. */ most?: number) => Promise<z.output<S>>; picture: () => Promise<Uint8Array> };
+type Context = { db: Db; files?: Files; androidApps: AndroidApp[]; now: Date; /** The app knows that the other side has to confirm a payment. */ confirms: boolean; params: string[]; body: <S extends z.ZodType>(schema: S, /** The most bytes. */ most?: number) => Promise<z.output<S>>; picture: () => Promise<Uint8Array> };
 type Route = { method: string; path: RegExp } & ({ open: (c: Context) => Promise<unknown> } | { run: (c: Context, me: Me, sessionId: string) => Promise<unknown> });
 
 const ID = "([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})";
@@ -61,6 +64,7 @@ const routes: Route[] = [
   { method: "PATCH", path: path("/groups/:id"), run: async (c, me) => renameGroup(c.db, me, c.params[0]!, (await c.body(groupSchema)).name) },
   { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/groups/:id/code"), run: (c, me) => changeCode(c.db, me, c.params[0]!) },
+  { method: "POST", path: path("/groups/:id/earlier"), run: async (c, me) => splitEarlierPayments(c.db, me, c.params[0]!, await c.body(earlierSchema), c.now) },
   { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!) },
   { method: "GET", path: path("/invites/([0-9A-Za-z-]{1,20})"), run: (c, me) => getInvite(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/invites/([0-9A-Za-z-]{1,20})/join"), run: (c, me) => joinGroup(c.db, me, c.params[0]!, c.now) },
@@ -76,14 +80,15 @@ const routes: Route[] = [
   { method: "GET", path: path(`/p/(${PAY_CODE})`), open: async (c) => payPage(c.params[0]!) },
   { method: "POST", path: path("/pay-links"), run: async (c, me) => createPayLink(c.db, me, (await c.body(payLinkSchema)).shareIds) },
   { method: "GET", path: path(`/pay-links/(${PAY_CODE})`), run: (c, me) => getPayRequest(c.db, me, c.params[0]!) },
-  { method: "POST", path: path(`/pay-links/(${PAY_CODE})/people/:id/paid`), run: (c, me) => payRequestPaid(c.db, me, c.params[0]!, c.params[1]!, c.now) },
+  { method: "POST", path: path(`/pay-links/(${PAY_CODE})/people/:id/paid`), run: (c, me) => payRequestPaid(c.db, me, c.params[0]!, c.params[1]!, c.now, c.confirms) },
   // Android asks for this before it opens links to this address in the app, without a question in between.
   { method: "GET", path: path("/.well-known/assetlinks.json"), open: async (c) => c.androidApps.map(({ id, print }) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: id, sha256_cert_fingerprints: [print] } })) },
   { method: "GET", path: path("/activity"), run: (c, me) => getActivity(c.db, me) },
   { method: "GET", path: path("/balances"), run: (c, me) => getBalances(c.db, me) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => getFriend(c.db, me, c.params[0]!) },
   { method: "DELETE", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => unfriend(c.db, me, c.params[0]!, c.now) },
-  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: (c, me) => settleAll(c.db, me, c.params[0]!, c.now) },
+  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: (c, me) => settleAll(c.db, me, c.params[0]!, c.now, c.confirms) },
+  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/answer"), run: async (c, me) => answerClaims(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "GET", path: path("/payments/by-ref/(\\d{12})"), run: (c, me) => findByRef(c.db, me, c.params[0]!) },
   {
     method: "POST",
@@ -94,28 +99,40 @@ const routes: Route[] = [
       return createPayment(c.db, me, id, fields, c.now, reading);
     },
   },
-  { method: "GET", path: path("/payments/:id"), run: (c, me) => getPayment(c.db, me, c.params[0]!) },
+  { method: "GET", path: path("/payments/:id"), run: (c, me) => getPayment(c.db, me, c.params[0]!, c.now) },
   { method: "PUT", path: path("/payments/:id"), run: async (c, me) => updatePayment(c.db, me, c.params[0]!, await c.body(paymentSchema), c.now) },
   { method: "DELETE", path: path("/payments/:id"), run: (c, me) => deletePayment(c.db, c.files, me, c.params[0]!, c.now) },
-  { method: "PUT", path: path("/payments/:id/image"), run: async (c, me) => changeImage(c.db, c.files, me, c.params[0]!, await c.picture()) },
-  { method: "DELETE", path: path("/payments/:id/image"), run: (c, me) => changeImage(c.db, c.files, me, c.params[0]!, null) },
-  { method: "POST", path: path("/shares/:id/settled"), run: async (c, me) => setSettled(c.db, me, c.params[0]!, (await c.body(settledSchema)).settled, c.now) },
-  { method: "GET", path: path("/notices"), run: (c, me) => listNotices(c.db, me) },
+  { method: "PUT", path: path("/payments/:id/image"), run: async (c, me) => changeImage(c.db, c.files, me, c.params[0]!, await c.picture(), c.now) },
+  { method: "DELETE", path: path("/payments/:id/image"), run: (c, me) => changeImage(c.db, c.files, me, c.params[0]!, null, c.now) },
+  { method: "POST", path: path("/shares/:id/settled"), run: async (c, me) => getPayment(c.db, me, await setSettled(c.db, me, c.params[0]!, (await c.body(settledSchema)).settled, c.now, c.confirms), c.now) },
+  { method: "POST", path: path("/shares/:id/agreed"), run: async (c, me) => getPayment(c.db, me, await setAgreed(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now), c.now) },
+  { method: "GET", path: path("/notices"), run: (c, me) => listNotices(c.db, me, c.now, c.confirms) },
   { method: "POST", path: path("/notices/seen"), run: (c, me) => markSeen(c.db, me, c.now) },
+  { method: "POST", path: path("/notices/:id/answer"), run: async (c, me) => answerNotice(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/notices/settings"), run: async (c, me) => saveNoticeSettings(c.db, me, await c.body(noticeSettingsSchema)) },
-  { method: "PUT", path: path("/devices"), run: async (c, me, sessionId) => saveDevice(c.db, me, sessionId, (await c.body(deviceSchema)).token) },
+  { method: "PUT", path: path("/devices"), run: async (c, me, sessionId) => saveDevice(c.db, me, sessionId, (await c.body(deviceSchema)).token, c.confirms) },
   // Signing out happens at Clerk. Before that the app says that this phone should not be reached any more.
   { method: "DELETE", path: path("/devices"), run: (c, _, sessionId) => forgetDevices(c.db, sessionId) },
   { method: "POST", path: path("/telemetry"), run: async (c, me) => saveTelemetry(c.db, me, await c.body(telemetrySchema), c.now) },
 ];
 
+const LOOK_EVERY = 10 * 60_000;
+
 export function createApp({ db, accounts, files, push, androidApps = [], now = () => new Date(), webOrigin }: Deps): (req: Request) => Promise<Response> {
   const headers: Record<string, string> = webOrigin
-    ? { "access-control-allow-origin": webOrigin, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" }
+    ? { "access-control-allow-origin": webOrigin, "access-control-allow-headers": `authorization, content-type, ${CONFIRMS}`, "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" }
     : {};
   const links = writeLinks(files);
   const reply = (status: number, body?: unknown) =>
     body === undefined ? new Response(null, { status, headers }) : new Response(JSON.stringify(body, links), { status, headers: { ...headers, "content-type": "application/json;charset=utf-8" } });
+
+  /** Looks now and then for questions that nobody answers. Nothing on Neon runs by itself, so the requests of others keep it going. */
+  let looked: { at: number; news: Promise<boolean> } | null = null;
+  const look = (at: Date) => {
+    if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)
+      looked = { at: at.getTime(), news: endSilence(db, at).catch((error) => (console.error("Could not look for unanswered questions:", reason(error)), false)) };
+    return looked.news;
+  };
 
   return async (req) => {
     if (webOrigin && req.method === "OPTIONS") return reply(204);
@@ -125,15 +142,16 @@ export function createApp({ db, accounts, files, push, androidApps = [], now = (
         const match = route.method === req.method ? route.path.exec(pathname) : null;
         if (!match) continue;
         const token = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-        const context: Context = { db, files, androidApps, now: now(), params: match.slice(1), body: (schema, most) => readBody(req, schema, most), picture: () => readBytes(req, MAX_PICTURE_BYTES, "This picture is too large. Choose a smaller one") };
+        const context: Context = { db, files, androidApps, now: now(), confirms: req.headers.has(CONFIRMS), params: match.slice(1), body: (schema, most) => readBody(req, schema, most), picture: () => readBytes(req, MAX_PICTURE_BYTES, "This picture is too large. Choose a smaller one") };
         let result: unknown;
         if ("open" in route) result = await route.open(context);
         else {
           const user = token ? await findUser(db, accounts, token) : null;
           if (!user) throw new HttpError(401, "signed_out", "Sign in again");
+          const news = await look(context.now);
           result = await route.run(context, user.me, user.sessionId);
           // The change is saved by now, so the answer does not wait for the notifications, or fail with them. Neon keeps running until they are sent.
-          if (push && req.method !== "GET") waitUntil(deliver(db, push, context.now).catch((error) => console.error("Could not send notifications:", reason(error))));
+          if (push && (news || req.method !== "GET")) waitUntil(deliver(db, push, context.now).catch((error) => console.error("Could not send notifications:", reason(error))));
         }
         if (result instanceof Response) return result;
         return result === undefined ? reply(204) : reply(200, result);

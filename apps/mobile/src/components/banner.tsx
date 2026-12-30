@@ -58,17 +58,17 @@ export function Banner() {
   }
   // The page with all of them shows it already.
   if (!fresh || path === "/notices") return null;
-  const { requestId } = fresh;
-  const reply = (yes: boolean) => {
+  const [yes, no] = fresh.requestId ? ["Accept", "Reject"] : ["Yes", "No"];
+  const reply = (agrees: boolean) => {
     dismiss();
-    answer(requestId!, yes).catch((problem) => tell("Your answer was not saved", errorText(problem)));
+    answer(fresh, agrees).catch((problem) => tell("Your answer was not saved", errorText(problem)));
   };
   return (
     <Pane key={fresh.id} news={fresh.id} icon={<Bell color={colors.accent} />} title={fresh.title} text={fresh.text} touch="news" onPress={() => open(fresh)} onClose={dismiss}>
-      {requestId ? (
+      {fresh.requestId || fresh.asks ? (
         <>
-          <SmallButton label="Accept" name={`Accept. ${fresh.title}`} filled onPress={() => reply(true)} />
-          <SmallButton label="Reject" name={`Reject. ${fresh.title}`} onPress={() => reply(false)} />
+          <SmallButton label={yes!} name={`${yes}. ${fresh.title}`} filled onPress={() => reply(true)} />
+          <SmallButton label={no!} name={`${no}. ${fresh.title}`} onPress={() => reply(false)} />
         </>
       ) : null}
     </Pane>

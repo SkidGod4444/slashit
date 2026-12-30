@@ -107,7 +107,7 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - Being friends again takes a new request, and the earlier payments come back with it. An email address or a shared group still connects at once.
   - If an old payment is marked as not paid after all, it is on Home again for both until it is settled.
   - A friend who is only a name is removed the same way.
-- **Adding a friend:** by searching for them, from contacts, from friends used before, or typed in. "Add friend" is on Home and wherever a payment is split. Someone found by search gets a friend request, and the app says before sending it that they will see your name, number and UPI ID once they accept. The friend is on Home at once, with "no splits yet". Someone who has split a payment with you or is in a group with you is offered too. Numbers are stored with the country code, so 98765 43210 and +91 98765 43210 are the same.
+- **Adding a friend:** by searching for them, from contacts, from friends used before, or typed in. "Add friend" is on Home and wherever a payment is split. As soon as a name is typed, it can be added as it is, also when nobody is found. Someone found by search gets a friend request, and the app says before sending it that they will see your name, number and UPI ID once they accept. The friend is on Home at once, with "no splits yet". Someone who has split a payment with you or is in a group with you is offered too. Numbers are stored with the country code, so 98765 43210 and +91 98765 43210 are the same.
 - **Matching:** a friend entry is linked to an account when that account proves the email address in it, whichever comes first, the split or the sign-up. Adding someone from a shared group, or because they paid for you, links them at once. Someone found by search is linked when they accept. A friend you only had by name is connected with "Find them on SlashIt" on their page, and sees the earlier splits too once they accept.
 - **A phone number opens nothing.** People type their own, and nobody checks it. It is there for WhatsApp. If a stranger types your friend's number into their profile, they see nothing.
 - **Name-only friends:** allowed. They match once the payer adds their email address or finds their account.
@@ -124,14 +124,24 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 - **What members see:** each other's name and number, and every payment made for the group, with names and amounts. The UPI ID of the payer shows only to those with a share, and marking as paid stays with the two people of a share. The join screen says this before joining.
 - **The maker** can rename the group, change the code, take people out and delete it. Taking someone out changes the code too. Others can leave. Payments stay as they are in every case.
 - A group has at most 50 people. Its maker hears when someone joins.
+- **Someone joins later:** whoever paid for something before that sees "Split earlier payments with them?" on the group's page, with how much it comes to. "Split equally" asks once more and then adds them to all of those payments. "Leave out" makes the question go away on that phone. It never happens by itself, because anyone with the link can join, and it changes what others owe.
+  - Only the payer can do it, for their own payments, as with any other change to a payment.
+  - It is offered for payments that everyone who was in the group then shares equally. One with typed amounts, for only some of the group, or with someone who is only a name can still be changed by hand. The name can be the very person who has now joined.
+  - A payment where someone has paid their share stays as it is, because a new amount would undo that.
+  - All of the payments change, or none. If someone pays in the meantime, the app says so and shows what is left.
+  - The server works this out each time from when people joined and when payments were saved, so nothing about it is stored (`apps/server/src/earlier.ts`).
 
 ## v1 user flow
 
 ```
 GPay / PhonePe / Paytm
-        |  Share > SlashIt      (or "Add payment" inside the app: take a photo, pick a screenshot, or enter it by hand)
+        |  Share > SlashIt      (or "Add payment" inside the app: take a photo or pick a screenshot)
         v
  Review payment  ->  Split  ->  Send  ->  Home
+
+"Add payment", type the amount
+        v
+ New payment  ->  Send  ->  Home
 ```
 
 Three kinds of image come in, and all are supported:
@@ -165,9 +175,9 @@ Three kinds of image come in, and all are supported:
 - The list can be narrowed by month, given or taken, friend, and paid or unpaid, all at once.
 - "Friends" is the balance now, whatever month is picked. Debts in both directions are combined into one figure for each person. Tapping a person lists every payment between you.
 - Home rounds to whole rupees. The friend and payment screens show the exact amount.
-- "Add payment" offers a screenshot or typing it in. It shrinks to a plus sign while the list scrolls down.
-- Swiping an unpaid payment to the left marks everything still open between the user and their friends in it as paid. Pulling the list down reloads it.
-- **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: add a payment, a friend or a group.
+- "Add payment" offers a photo, a screenshot or typing the amount, each with an icon. It shrinks to a plus sign while the list scrolls down.
+- Swiping an unpaid payment to the left says that everything still open between the user and their friends in it is paid. Pulling the list down reloads it.
+- **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: pick a screenshot, type an amount, or add a friend or a group.
 
 ### Look
 
@@ -188,15 +198,18 @@ Three kinds of image come in, and all are supported:
 | When a friend | You hear |
 |---|---|
 | sends you a friend request, or accepts yours | who, with their username |
-| adds you to a split | who, what for, your share and the total |
-| changes your share, takes you out, or deletes the payment | what it is now and what it was |
-| marks your share, or one you are owed, as paid or not paid | who, and how much |
-| marks everything between you as paid | one notice for all of it |
-| joins a group you made | who, and which group |
+| adds you to a split, or changes your share | who, what for and how much, with **"Is this right?"** |
+| adds a payment to your group without you | who, what for and how much |
+| says that your share is not right | who, and which payment |
+| takes you out, or deletes the payment | what your share was |
+| says that a share between you is paid | who and how much, with **"Is this right?"**, once for everything they marked together |
+| confirms that, says it is not paid yet, or takes it back | who, and how much |
+| joins a group you made, or one where you paid for something before | who, and which group |
+| splits earlier payments again, because someone joined later | one notice for all of it: your share now, and what it was |
 
-- The bell on Home counts what is new and opens the list, which keeps the last 50. While the app is open, a new one also slides in at the top as a banner. Friend requests stay at the top of the list until they are answered.
-- With the app closed, it comes as a notification from the phone. Tapping it opens that payment.
-- **Accept and Reject** are on the phone's notification, on the banner and in the list. Android shows the buttons of a notification only once it is unfolded, and no app can unfold it, so our own part (`modules/notices`) draws them on the folded one too (the owner's rule: unfolded when it arrives). When several SlashIt notifications wait, Android stacks them, and the stack has to be opened first.
+- The bell on Home counts what is new and opens the list, which keeps the last 50. While the app is open, a new one also slides in at the top as a banner. Friend requests and questions stay at the top of the list until they are answered.
+- With the app closed, it comes as a notification from the phone. Tapping it opens that payment, or the group, and so does answering its question. Its title alone says who and how much ("Asha says you owe ₹320 for Dinner"), because a folded notification has no room for more beside the buttons.
+- **Accept and Reject**, and **Yes and No** for a question, are on the phone's notification, on the banner and in the list. Android shows the buttons of a notification only once it is unfolded, and no app can unfold it, so our own part (`modules/notices`) draws them on the folded one too (the owner's rule: unfolded when it arrives). When several SlashIt notifications wait, Android stacks them, and the stack has to be opened first.
 - **Every notification vibrates and plays the phone's notification sound**, also when the app is open and shows its banner. The vibration is our own: two taps on the coin and one long cut. The phone's silent and vibrate modes decide as for any app. Android keeps a channel the way it was first made, so another sound or vibration needs new channel names (`channelId`).
 - **Permissions:** the first time the app opens, before signing in, one screen names what it needs and why: notifications, the camera and contacts. One tap on "Continue" brings up the phone's own questions, one after the other. Each is asked for there only once, and any answer leads on. What opened the app, such as a shared screenshot or an invite, is handled after that. Later, the camera and contacts are asked for again when they are used, and notifications through "Turn on notifications", in the list or in Settings. Sharing or picking a picture needs no permission.
 - Settings also has a switch for friend requests, one for splits and one for payments marked as paid. They only stop the phone's notifications. The list always has everything.
@@ -216,9 +229,29 @@ SlashIt is made for people who do not read screens. So whatever the app can do o
 - Without internet, a page loads by itself as soon as there is a connection again, and a quick split is saved then.
 - What stays, however short: what others can see, what is saved, and a question before anything is deleted or paid.
 
-### Marking as paid
+### Both sides agree
 
-- Tapping a share on the payment screen marks it as paid, and tapping again undoes it. Either person can do it, and the app shows who did. "Mark all as paid" on the friend screen clears the whole balance.
+**A new split** (the owner's rule: everyone in it is asked if it is real).
+
+- Everyone with a share is asked "Is this right?" when the payment is added, when their share changes, and when earlier payments are split again. The others in the group are told about the payment, so that someone who was forgotten can say so.
+- A yes is only seen on the payment. A no is told to the payer at once, and shows in red with "Change it". When they save it again, the friend is asked once more.
+- The share counts all the time, also after a no, because only the payer can change a payment. Payments from before 2026-12-30 count as agreed.
+
+**Marking as paid** (the owner's rule: it is not paid until the other one says so).
+
+- Tapping a share on the payment screen, "Mark all as paid" on the friend screen, a swipe on Home and "Yes, paid" after repaying all say that something is paid. Either person can do it. The other one is asked, and until they say yes it stays unpaid and shows "Waiting for" them. It is not offered for "Repay" meanwhile, so that nobody pays twice.
+- **No answer:** the question comes back as new after 3 days and after 6, and then once a week. What happens in the end depends on who marked it:
+  - **Whoever gets the money:** no answer for 7 days counts as yes. They can only lose by saying that it is there. So someone who was paid in cash can close it, and an open amount does not stop unfriending or a new username for ever. The question says from the start when that is, both are told when it happens, and either can still say that it is not paid.
+  - **Whoever owes it:** it waits for a yes, however long that takes. Nobody gets rid of a debt because the other one did not look.
+  - When several payments are marked together, what counts is who gets money in the end.
+  - Nothing runs by itself on the server. It looks for such questions at most every 10 minutes, when anyone uses the app (`apps/server/src/silence.ts`). A question about a new split has no limit, because the share counts anyway.
+- Marking it from the other side too is a yes. A no opens it again and tells the one who marked it. Whoever marked it can take it back by tapping it again.
+- After a yes, making it unpaid again takes one more question. The other one hears about it.
+- A friend who is only a name cannot be asked, so there it is paid at once.
+- **Older apps:** the app says in each request that it knows about confirming (`x-slashit-confirms`). What a version without it marks as paid is paid at once, as it was before, and its phone is told things without being asked. All of this is in `apps/server/src/shares.ts`.
+
+### Friend
+
 - "Send on WhatsApp" shows when they owe you. It covers the full balance (see Send). When you owe them, there is "Repay" instead.
 - Tapping a payment opens it.
 
@@ -226,10 +259,22 @@ SlashIt is made for people who do not read screens. So whatever the app can do o
 
 Shows the payment and everyone's share. Only the payer can edit or delete it.
 
-- The payer also sees the screenshot, and can make it larger, remove it or add one. Nobody else in the split sees it or learns that there is one.
+- The payer also sees the screenshot, and can make it larger, delete it or add one. It leaves the app 30 days after everything in the payment is paid (`imageEnded` in `packages/core`), and comes back if something is open again. Until then none can be added, so that an older app does not replace the one that is kept. Nobody else in the split sees it or learns that there is one.
 - Editing goes back through Review and Split, without the screenshot, which stays with the payment. If a share that was marked as paid changes, the app warns first and then marks it unpaid.
 - Messages already sent cannot be changed. After an edit, the app offers to send a new one.
 - Deleting asks for confirmation and removes the payment and its shares.
+
+### New payment
+
+For a payment without a picture, everything is on one page, in the order people think of it:
+
+1. **How much did you pay?** The keyboard is open already.
+2. **What for?** One tap on Food, Cab, Groceries, Movie or Rent, or typed. It can stay empty. The day is today, and one tap changes it.
+3. **Who was with you?** The last five friends first, or a group. In a group everyone is ticked, and whoever was not there can be left out.
+
+- The button always works, and says what is missing: "Enter the amount", "Choose friends", then "Split ₹300". What each one pays stands above it.
+- "Different amounts" leads to Split, with everything filled in.
+- A shared screenshot asks "Who was with you?" with the same part (`apps/mobile/src/components/who.tsx`).
 
 ### Review payment
 
@@ -327,10 +372,10 @@ The text reader is a local module because the existing community packages have n
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |
 | payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional) |
-| shares | id, payment_id, person_id, amount_paise, settled_at, settled_by |
+| shares | id, payment_id, person_id, amount_paise, settled_at, settled_by, claimed_at, claimed_by and claim_ends (someone says it is paid, it is not confirmed, and when no answer counts as yes), agreed (whether the friend says it is right, empty until they do) |
 | pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |
-| notices | id, user_id, kind, title, text, payment_id (optional), request_id (optional), created_at, seen_at, pushed_at |
-| devices | token (the phone's address), user_id, session_id (at Clerk) |
+| notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), created_at, seen_at, pushed_at |
+| devices | token (the phone's address), user_id, session_id (at Clerk), asks (whether its app can ask questions) |
 
 - The tables are written once, in `apps/server/src/schema.ts`. After changing them, `bun run migration --name <name>` in `apps/server` writes the next step into `drizzle/`. `bun run deploy` applies new steps before it changes the server on Neon, and a server on this computer applies them when it starts. A step that has been applied anywhere is never edited.
 - **Neon** holds the database and two private buckets: `pfp` for profile pictures and `images` for payment screenshots. New steps are applied through the direct address of the database, and requests on Neon use the pooled one. On this computer, without a `DATABASE_URL`, the server uses a local database in `.data`, and without the storage settings it saves no pictures. `bun run copy-data` moves the local database into an empty Postgres database.
@@ -378,7 +423,8 @@ The text reader is a local module because the existing community packages have n
 - **What one example has:** the picture in the bucket `images`, and one row in the table `readings` with every line the phone's text reader gave and where it stood, what the app understood, what was saved, which reader and phone and app version it was, and whether someone checked the details by hand. Only checked ones are safe as the right answer. A quick split saves what the app found by itself.
 - Who a payment was split with is in `shares` and `groups`, so a model that suggests friends can learn from those.
 - **Not kept:** pictures of splits that were never saved, and what the phone reads in a picture that is added to a payment later. That one can still be read again from the picture.
-- **Deleting wins.** Removing the picture from a payment, or deleting the payment, deletes the picture and the row. Nobody gets the row through the app. It never goes to Expo.
+- **Leaving the app is not deleting.** 30 days after everything is paid, the payer does not see the screenshot any more. The file and the row stay for training, and nothing removes them by itself. The app, the website and the README say so. The owner decided that on 2026-12-30.
+- **Deleting wins.** Deleting the picture of a payment, also one that has left the app, or deleting the payment, deletes the picture and the row. Nobody gets the row through the app. It never goes to Expo.
 - The app says this where a picture is shared, checked and shown, and in Settings under "Payment pictures".
 - **Before a store release:** pictures hold names, UPI IDs and parts of account numbers, also of people who do not use SlashIt. Using them for training has to be in the privacy policy and the store forms, and India's data protection law may ask for a clear yes from each person. Get advice on that first.
 
@@ -413,7 +459,7 @@ The text reader is a local module because the existing community packages have n
 2. **Sharing on iOS.** The share extension opens the main app, which Apple does not officially support and Expo marks as experimental. "Add payment" inside the app covers the same job if it stops working.
 3. **Phone numbers.** A contact may have several numbers or no country code. The app asks which to use, and assumes India (+91) for 10-digit numbers.
 4. **Clerk has two sides with separate keys and separate people.** The real server, SlashIt and SlashIt (Preview) use the production side, on `clerk.slashit.saidev.codes`. SlashIt (Dev) uses the test side, which sends 100 emails a month. The production side works only while its DNS records at Namecheap stand. People are signed out after 7 days on both, and longer sessions cost money there.
-5. **Wrong debts.** Anyone who knows your email address can add a share for you. Either side can mark it as paid. Blocking people is left for later.
+5. **Wrong debts.** Anyone who knows your email address can add a share for you. You are asked about each one and can say no, but it counts until the payer changes it. Blocking people is left for later.
 6. **Invite links that travel.** Anyone who gets a group's link can join and see its members' numbers. The maker is told about each new member, and can take them out and change the code.
 
 ## Build order

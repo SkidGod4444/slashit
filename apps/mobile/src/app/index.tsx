@@ -20,7 +20,7 @@ import { useColors } from "../components/theme";
 import { useBarHeight } from "../components/title-bar";
 import { api, errorText } from "../lib/api";
 import { tell } from "../lib/dialogs";
-import { monthName, nameList, roundRupees, shortMonth } from "../lib/format";
+import { monthName, nameList, paidText, roundRupees, shortMonth } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { clearCode } from "../lib/pay";
 import { hasSharedImage } from "../lib/incoming-share";
@@ -185,7 +185,7 @@ function Link({ label, onPress }: { label: string; onPress: () => void }) {
 /** Marks everything still open between you and your friends in one payment as paid. */
 async function settle(paymentId: string) {
   const { payer, shares } = await api.payment(paymentId);
-  for (const share of shares) if (!share.settledAt && (payer.isMe || share.isMe)) await api.setSettled(share.id, true);
+  for (const share of shares) if (!share.settledAt && share.claim?.by !== "you" && (payer.isMe || share.isMe)) await api.setSettled(share.id, true);
 }
 
 /** One payment. Swipe it left to mark it as paid, or to repay it. */
@@ -198,9 +198,11 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
   const date = new Date(entry.paidAt);
   const paise = entry.friends.reduce((sum, friend) => sum + friend.amountPaise, 0);
   const open = entry.friends.reduce((sum, friend) => sum + (friend.settled ? 0 : friend.amountPaise), 0);
+  /** Nobody says yet that this part is paid. */
+  const unpaid = entry.friends.reduce((sum, friend) => sum + (friend.settled || friend.claimed ? 0 : friend.amountPaise), 0);
   const names = nameList(entry.friends.map((friend) => friend.name));
   const who = given ? `You paid for ${names}` : `${names} paid for you`;
-  const status = !open ? "paid" : open === paise ? "unpaid" : `${roundRupees(open)} unpaid`;
+  const status = paidText(paise, open, unpaid);
 
   const show = () => router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
   const repay = () => {
@@ -230,7 +232,7 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
         onSwipeableWillOpen={feel.tap}
         renderRightActions={() => (
           <View style={{ flexDirection: "row" }}>
-            {given ? null : (
+            {given || !unpaid ? null : (
               <Press accessibilityLabel={`Repay ${title}`} onPress={repay} style={[styles.side, { backgroundColor: colors.brand }]}>
                 <Text style={{ fontSize: 19, fontWeight: "700", color: colors.onAccent }}>Repay</Text>
               </Press>

@@ -1,17 +1,16 @@
-import { formatRupees, parseRupees, splitCustom, splitEqually, type Group, type Payment, type Person } from "@slashit/core";
+import { formatRupees, parseRupees, splitCustom, splitEqually, type Group, type Person } from "@slashit/core";
 import { Redirect, useRouter } from "expo-router";
 import { Action } from "../components/action";
 import { Card, ListRow, TextRow, ToggleRow } from "../components/card";
 import { Loading, Page } from "../components/screen";
 import { SplitBar } from "../components/split-bar";
 import { useColors } from "../components/theme";
-import { api, errorText, RequestError } from "../lib/api";
-import { ask, tell } from "../lib/dialogs";
 import { loadChoices, type Choices } from "../lib/choices";
-import { useDraft, toPayment, toReading, type Draft } from "../lib/draft";
+import { useDraft, type Draft } from "../lib/draft";
 import { aboutPerson, nameList } from "../lib/format";
 import { asFriend, friendsIn } from "../lib/groups";
 import { feel } from "../lib/haptics";
+import { useSaveSplit } from "../lib/save-split";
 import { useAction } from "../lib/use-action";
 import { useLoad } from "../lib/use-load";
 
@@ -27,6 +26,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
   const router = useRouter();
   const colors = useColors();
   const { update } = useDraft();
+  const saveSplit = useSaveSplit();
   const { busy, error, run } = useAction();
   const { friends, payerIncluded, custom } = draft.split;
 
@@ -61,36 +61,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
     addAll(added);
   }
 
-  async function save() {
-    const shares = friends.map((friend, i) => ({ personId: friend.person.id, amountPaise: amounts[i]! }));
-    const changed = draft.paid.filter((old) => shares.find((share) => share.personId === old.personId)?.amountPaise !== old.amountPaise);
-    if (changed.length) {
-      const names = changed.map((share) => share.name).join(", ");
-      if (!(await ask("Change a paid share?", `${names} already paid. The new amount will show as not paid.`, "Change it"))) return;
-    }
-    const fields = toPayment({ ...draft, amountPaise: total, paidAt }, group?.id ?? null, shares);
-    let saved: Payment;
-    try {
-      saved = draft.editing ? await api.updatePayment(draft.id, fields) : await api.createPayment({ id: draft.id, reading: toReading(draft, true), ...fields });
-    } catch (problem) {
-      if (problem instanceof RequestError && problem.code === "duplicate" && problem.paymentId) {
-        const { paymentId } = problem;
-        if (await ask("Already saved", "A payment with this UPI reference is already in SlashIt.", "Open it")) {
-          router.dismissTo("/");
-          router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
-        }
-        return;
-      }
-      throw problem;
-    }
-    // The split is saved by now, so a picture that does not get through stops nobody.
-    if (draft.imageUri) await api.saveScreenshot(draft.id, draft.imageUri).catch((problem) => tell("Picture not saved", `${errorText(problem)}. The split itself is saved, and you can add the picture to it later.`));
-    feel.done();
-    router.dismissTo("/");
-    // Friends on SlashIt are told by it. The others need a message.
-    const told = saved.shares.every((share) => share.joined || share.settledAt);
-    router.push({ pathname: told ? "/payment/[id]" : "/send/[id]", params: { id: draft.id } });
-  }
+  const save = () => saveSplit({ ...draft, amountPaise: total, paidAt, group: group && { id: group.id, name: group.name } }, friends.map((friend, i) => ({ personId: friend.person.id, amountPaise: amounts[i]! })));
 
   const others = people.filter((person) => !friends.some((friend) => friend.person.id === person.id || (person.userId && friend.person.userId === person.userId)));
   const pieces = [

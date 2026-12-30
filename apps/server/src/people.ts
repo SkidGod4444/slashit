@@ -147,8 +147,8 @@ export async function checkPeople(tx: Db, me: Me, wanted: { personId: string; am
   if (past) throw new HttpError(409, "not_friends", `You and ${past.name} are not friends any more. Add them again to split with them`);
 }
 
-/** One change to a list at a time, so that adding someone twice at once finds them the second time. Always in the same order, so that two people never wait for each other. */
-export const holdLists = (tx: Db, ...userIds: string[]) => tx.select({ id: users.id }).from(users).where(inArray(users.id, userIds)).orderBy(users.id).for("update");
+/** One change to a list at a time, so that adding someone twice at once finds them the second time. Always in the same order, so that two people never wait for each other, and without holding up notices to them. */
+export const holdLists = (tx: Db, ...userIds: string[]) => tx.select({ id: users.id }).from(users).where(inArray(users.id, userIds)).orderBy(users.id).for("no key update");
 
 async function accountWith(tx: Db, email: string | null): Promise<string | null> {
   const [account] = email ? await tx.select({ id: users.id }).from(users).where(eq(users.email, email)) : [];

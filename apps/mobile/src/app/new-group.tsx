@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Action } from "../components/action";
-import { GroupName } from "../components/group-look";
+import { GroupName } from "../components/group-name";
 import { Page } from "../components/screen";
 import { Text } from "../components/text";
 import { useColors } from "../components/theme";

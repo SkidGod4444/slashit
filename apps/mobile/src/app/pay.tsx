@@ -65,12 +65,14 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
   const { netPaise, items, taken } = person;
   const open = items.filter((item) => !item.settledAt);
   const done = items.filter((item) => item.settledAt);
+  const unpaid = open.filter((item) => !item.claimed);
+  const waits = open.length > unpaid.length;
   const owes = to.isMe || taken ? `${person.name} owes ${to.isMe ? "you" : to.name}` : `You owe ${to.name}`;
   const row = (item: (typeof items)[number]) => (
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}${item.settledAt ? ", paid" : item.direction === "owed" ? ", taken off" : ""}`}
+      text={`${formatDay(new Date(item.paidAt))}${item.settledAt ? ", paid" : item.claimed ? ", not confirmed yet" : item.direction === "owed" ? ", taken off" : ""}`}
       value={item.direction === "owed" ? `-${formatRupees(item.amountPaise)}` : formatRupees(item.amountPaise)}
       valueColor={item.settledAt || item.direction === "owed" ? colors.soft : colors.owe}
     />
@@ -84,7 +86,7 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
           <Repay
             to={{ name: to.name, upiId: to.upiId }}
             paise={netPaise}
-            titles={open.filter((item) => item.direction === "owe").map((item) => item.title)}
+            titles={unpaid.filter((item) => item.direction === "owe").map((item) => item.title)}
             onPaid={async () => {
               onChange(await api.payRequestPaid(code, person.personId));
               feel.done();
@@ -96,7 +98,7 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
       }
     >
       <View accessible style={styles.header}>
-        <Text style={{ fontSize: 17, color: colors.soft }}>{netPaise > 0 ? owes : "All paid"}</Text>
+        <Text style={{ fontSize: 17, color: colors.soft }}>{netPaise > 0 ? owes : waits ? `Waiting for ${to.isMe ? "you" : to.name} to confirm` : "All paid"}</Text>
         {netPaise > 0 ? <Text style={[styles.figure, { color: colors.owe }]}>{formatRupees(netPaise)}</Text> : null}
       </View>
       {open.length ? (

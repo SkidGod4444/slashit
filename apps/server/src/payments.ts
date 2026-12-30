@@ -1,4 +1,4 @@
-import { formatRupees, type Me, type Payment, type Reading } from "@slashit/core";
+import { formatRupees, IMAGE_DAYS, imageEnded, type Me, type Payment, type Reading } from "@slashit/core";
 import { and, eq, exists, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
@@ -8,6 +8,7 @@ import { groupFor } from "./groups";
 import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
 import { groupMembers, groups, payments, people, readings, shares, users } from "./schema";
+import { claimOf, settledBy, forTitle, titleOf } from "./shares";
 
 export type PaymentFields = {
   amountPaise: number;
@@ -22,8 +23,6 @@ export type PaymentFields = {
 
 const columns = ({ amountPaise, payee, note, paidAt, upiRef, sourceApp }: PaymentFields) => ({ amountPaise, payee, note, paidAt: new Date(paidAt), upiRef, sourceApp });
 
-export const titleOf = (row: { note: string | null; payee: string | null }) => row.note ?? row.payee ?? "Payment";
-
 export async function createPayment(db: Db, me: Me, id: string, input: PaymentFields, now: Date, reading?: Reading): Promise<Payment> {
   await db.transaction(async (tx) => {
     await checkPeople(tx, me, input.shares, null);
@@ -33,19 +32,21 @@ export async function createPayment(db: Db, me: Me, id: string, input: PaymentFi
       await saveShares(tx, id, input);
       const { amountPaise, payee, paidAt, upiRef, sourceApp } = input;
       if (reading) await tx.insert(readings).values({ paymentId: id, ...reading, saved: { amountPaise, payee, paidAt, upiRef, sourceApp } });
-      return tellFriends(tx, me, id, input, new Map(), now);
+      await tellFriends(tx, me, id, input, new Map(), now);
+      return groupId ? tellOthers(tx, me, id, input, groupId, now) : undefined;
     }
     // The same id again means the phone is retrying a save that already worked.
     const [same] = await tx.select({ payerId: payments.payerId }).from(payments).where(eq(payments.id, id));
     if (same?.payerId === me.id) return;
     throw same ? new HttpError(409, "conflict", "Could not save this payment. Try again") : await duplicate(tx, me, input.upiRef);
   });
-  return getPayment(db, me, id);
+  return getPayment(db, me, id, now);
 }
 
 export async function updatePayment(db: Db, me: Me, id: string, input: PaymentFields, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
-    const [current] = await tx.select({ groupId: payments.groupId }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("update");
+    // Not a full lock: a friend who marks a share as paid right now holds that share and leaves a notice about this payment, and the two would wait for each other.
+    const [current] = await tx.select({ groupId: payments.groupId }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
     if (!current) throw notFound();
     await checkPeople(tx, me, input.shares, id);
     const groupId = await groupFor(tx, me, input.groupId, current.groupId);
@@ -58,13 +59,16 @@ export async function updatePayment(db: Db, me: Me, id: string, input: PaymentFi
     await saveShares(tx, id, input);
     await tellFriends(tx, me, id, input, before, now);
   });
-  return getPayment(db, me, id);
+  return getPayment(db, me, id, now);
 }
 
 /** Only the payer can add a screenshot, or take it away by giving no bytes. */
-export async function changeImage(db: Db, files: Files | undefined, me: Me, id: string, bytes: Uint8Array | null): Promise<Payment> {
+export async function changeImage(db: Db, files: Files | undefined, me: Me, id: string, bytes: Uint8Array | null, now: Date): Promise<Payment> {
   const mine = and(eq(payments.id, id), eq(payments.payerId, me.id));
   if (!(await db.$count(payments, mine))) throw notFound();
+  // A new one would take the place of the one that is kept, which an older app does not know about.
+  if (bytes && imageEnded(await db.select({ settledAt: shares.settledAt }).from(shares).where(eq(shares.paymentId, id)), now))
+    throw new HttpError(409, "image_ended", `This was all paid over ${IMAGE_DAYS} days ago, so a picture can't be added`);
   await replacePicture(files, "image", bytes, (image) =>
     db.transaction(async (tx) => {
       const [old] = await tx.select({ image: payments.image }).from(payments).where(mine).for("update");
@@ -74,7 +78,7 @@ export async function changeImage(db: Db, files: Files | undefined, me: Me, id: 
       return old.image;
     }),
   );
-  return getPayment(db, me, id);
+  return getPayment(db, me, id, now);
 }
 
 export async function deletePayment(db: Db, files: Files | undefined, me: Me, id: string, now: Date): Promise<void> {
@@ -89,29 +93,40 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
   await removePicture(files, "image", image);
 }
 
-type Shares = Map<string, { userId: string | null; paise: number }>;
+type Shares = Map<string, { id: string; userId: string | null; paise: number; agreed: boolean | null }>;
 
 /** By person. */
 async function sharesOf(tx: Db, paymentId: string): Promise<Shares> {
   const rows = await tx
-    .select({ person: shares.personId, userId: people.accountId, paise: shares.amountPaise })
+    .select({ person: shares.personId, id: shares.id, userId: people.accountId, paise: shares.amountPaise, agreed: shares.agreed })
     .from(shares)
     .innerJoin(people, eq(people.id, shares.personId))
     .where(eq(shares.paymentId, paymentId));
   return new Map(rows.map(({ person, ...share }) => [person, share]));
 }
 
-/** Tells each friend whose own share is new, different or gone. Someone whose share stayed the same hears nothing. */
+/** Tells each friend whose own share is new, different or gone, and asks if it is right. The title says how much, because a folded notification shows nothing else beside its buttons. Someone whose share stayed the same hears nothing, unless they said that it was wrong. */
 async function tellFriends(tx: Db, me: Me, id: string, input: PaymentFields, before: Shares, now: Date) {
   const title = titleOf(input);
   const after = await sharesOf(tx, id);
-  for (const [person, { userId, paise }] of after) {
-    const old = before.get(person)?.paise;
-    if (old === undefined) await leaveNotice(tx, me, userId, "splits", id, now, (name) => ({ title: `${name} added you to a split`, text: `${title}. Your share is ${formatRupees(paise)} of ${formatRupees(input.amountPaise)}` }));
-    else if (old !== paise) await leaveNotice(tx, me, userId, "splits", id, now, (name) => ({ title: `${name} changed your share`, text: `${title}. It is now ${formatRupees(paise)}, and was ${formatRupees(old)}` }));
+  for (const [person, { id: shareId, userId, paise }] of after) {
+    const old = before.get(person);
+    const ask = (words: string, text: string) => leaveNotice(tx, me, userId, "splits", id, now, (name) => ({ title: `${name} ${words}`, text }), { shareIds: [shareId] });
+    if (!old) await ask(`says you owe ${formatRupees(paise)}${forTitle(title)}`, `Your share of ${formatRupees(input.amountPaise)}`);
+    else if (old.paise !== paise) await ask(`changed your share to ${formatRupees(paise)}`, `${title}. It was ${formatRupees(old.paise)}`);
+    else if (old.agreed === false) await ask(`says you still owe ${formatRupees(paise)}${forTitle(title)}`, "They checked your share again");
   }
   for (const [person, { userId, paise }] of before)
     if (!after.has(person)) await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} took you out of a split`, text: `${title}. Your share was ${formatRupees(paise)}` }));
+}
+
+/** Everyone else in the group hears about a new payment too, and can say so if they were forgotten. */
+async function tellOthers(tx: Db, me: Me, id: string, input: PaymentFields, groupId: string, now: Date) {
+  const [group] = await tx.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId));
+  const members = await tx.select({ userId: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, groupId)).orderBy(groupMembers.userId);
+  const inIt = new Set([...(await sharesOf(tx, id)).values()].map((share) => share.userId));
+  for (const { userId } of members)
+    if (!inIt.has(userId)) await leaveNotice(tx, me, userId, "splits", id, now, (name) => ({ title: `${name} added a payment to ${group!.name}`, text: `${titleOf(input)}, ${formatRupees(input.amountPaise)}. You are not in it` }));
 }
 
 export async function findByRef(db: Db, me: Me, upiRef: string): Promise<{ paymentId: string | null }> {
@@ -120,7 +135,7 @@ export async function findByRef(db: Db, me: Me, upiRef: string): Promise<{ payme
 }
 
 /** The payer sees everything. A friend with a share sees names and amounts, but no numbers, no UPI reference and no screenshot. So does everyone in its group. */
-export async function getPayment(db: Db, me: Me, id: string): Promise<Payment> {
+export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise<Payment> {
   const myShare = db.select({ id: shares.id }).from(shares).innerJoin(people, eq(people.id, shares.personId)).where(and(eq(shares.paymentId, payments.id), eq(people.accountId, me.id)));
   const [found] = await db
     .select({ payment: payments, payer: { name: users.name, phone: users.phone, upiId: users.upiId }, group: { id: groups.id, name: groups.name } })
@@ -137,10 +152,11 @@ export async function getPayment(db: Db, me: Me, id: string): Promise<Payment> {
     .select({ share: shares, name: people.name, phone: people.phone, userId: people.accountId, joined, settlerName: settler.name })
     .from(shares)
     .innerJoin(people, eq(people.id, shares.personId))
-    .leftJoin(settler, eq(settler.id, shares.settledBy))
+    .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
     .where(eq(shares.paymentId, id))
     .orderBy(shares.position);
   const owes = rows.some((row) => row.userId === me.id);
+  const ended = imageEnded(rows.map(({ share }) => share), now);
   return {
     id: payment.id,
     title: titleOf(payment),
@@ -150,7 +166,8 @@ export async function getPayment(db: Db, me: Me, id: string): Promise<Payment> {
     paidAt: payment.paidAt.toISOString(),
     upiRef: mine ? payment.upiRef : null,
     sourceApp: payment.sourceApp,
-    image: mine ? payment.image : null,
+    image: mine && !ended ? payment.image : null,
+    imageKept: mine && ended && payment.image !== null,
     payer: { name: nameOf(null, payer), upiId: mine || owes ? payer.upiId : null, isMe: mine },
     group,
     payerPaise: payment.amountPaise - rows.reduce((sum, { share }) => sum + share.amountPaise, 0),
@@ -165,40 +182,16 @@ export async function getPayment(db: Db, me: Me, id: string): Promise<Payment> {
       amountPaise: share.amountPaise,
       settledAt: share.settledAt?.toISOString() ?? null,
       settledBy: settledBy(me, share, settlerName),
+      claim: claimOf(me, share, settlerName, mine || userId === me.id),
+      agreed: share.agreed,
     })),
   };
 }
 
-/** Either side of a share can mark it as paid, or undo that. The other side hears about it. */
-export async function setSettled(db: Db, me: Me, shareId: string, settled: boolean, now: Date): Promise<Payment> {
-  const paymentId = await db.transaction(async (tx) => {
-    const [found] = await tx
-      .select({ share: shares, friendId: people.accountId, payment: { payerId: payments.payerId, note: payments.note, payee: payments.payee } })
-      .from(shares)
-      .innerJoin(payments, eq(payments.id, shares.paymentId))
-      .innerJoin(people, eq(people.id, shares.personId))
-      .where(and(eq(shares.id, shareId), or(eq(payments.payerId, me.id), eq(people.accountId, me.id))))
-      .for("update", { of: shares });
-    if (!found) throw notFound();
-    const { share, friendId, payment } = found;
-    if ((share.settledAt !== null) !== settled) {
-      await tx.update(shares).set({ settledAt: settled ? now : null, settledBy: settled ? me.id : null }).where(eq(shares.id, shareId));
-      const other = payment.payerId === me.id ? friendId : payment.payerId;
-      await leaveNotice(tx, me, other, "paid", share.paymentId, now, (name) => ({ title: `${name} marked ${formatRupees(share.amountPaise)} as ${settled ? "paid" : "not paid"}`, text: titleOf(payment) }));
-    }
-    return share.paymentId;
-  });
-  return getPayment(db, me, paymentId);
-}
+const personIds = (input: Pick<PaymentFields, "shares">) => input.shares.map((share) => share.personId);
 
-/** Who marked a share as paid, as I would say it. */
-export const settledBy = (me: Me, share: { settledAt: Date | null; settledBy: string | null }, name: string | null): string | null =>
-  !share.settledAt ? null : share.settledBy === me.id ? "you" : name || "your friend";
-
-const personIds = (input: PaymentFields) => input.shares.map((share) => share.personId);
-
-/** Writes the split. A share that was paid stays paid only if its amount has not changed. */
-async function saveShares(tx: Db, paymentId: string, input: PaymentFields) {
+/** Writes the split. What was said about a share, such as that it is paid, stays only if its amount has not changed. Someone who said that it is wrong is asked again. */
+export async function saveShares(tx: Db, paymentId: string, input: Pick<PaymentFields, "shares">) {
   await tx.delete(shares).where(and(eq(shares.paymentId, paymentId), notInArray(shares.personId, personIds(input))));
   const same = sql`${shares.amountPaise} = excluded.amount_paise`;
   await tx
@@ -211,6 +204,10 @@ async function saveShares(tx: Db, paymentId: string, input: PaymentFields) {
         amountPaise: sql`excluded.amount_paise`,
         settledAt: sql`CASE WHEN ${same} THEN ${shares.settledAt} END`,
         settledBy: sql`CASE WHEN ${same} THEN ${shares.settledBy} END`,
+        claimedAt: sql`CASE WHEN ${same} THEN ${shares.claimedAt} END`,
+        claimedBy: sql`CASE WHEN ${same} THEN ${shares.claimedBy} END`,
+        claimEnds: sql`CASE WHEN ${same} THEN ${shares.claimEnds} END`,
+        agreed: sql`CASE WHEN ${same} THEN NULLIF(${shares.agreed}, false) END`,
       },
     });
 }

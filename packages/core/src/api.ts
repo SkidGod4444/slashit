@@ -35,6 +35,8 @@ export const SEARCH_MIN = 2;
 export const SEARCH_MOST = 10;
 export const searchSchema = z.object({ text: z.string().trim().min(SEARCH_MIN, `Type at least ${SEARCH_MIN} letters`).max(100) });
 export const groupSchema = z.object({ name });
+/** Payments of mine to split again, with people who joined their group later. */
+export const earlierSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(50), paymentIds: z.array(z.uuid()).min(1).max(500) });
 export const paymentSchema = z
   .object({
     amountPaise: paise,
@@ -61,6 +63,10 @@ export const newPaymentSchema = z
   .and(paymentSchema);
 export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });
 export const settledSchema = z.object({ settled: z.boolean() });
+/** Whether a share is right, or was really paid. */
+export const answerSchema = z.object({ yes: z.boolean() });
+/** An app that sends this knows that the other side has to confirm a payment. For an older one a share is paid as soon as someone says so, as it was before. */
+export const CONFIRMS = "x-slashit-confirms";
 export const noticeSettingsSchema = z.object({ splits: z.boolean(), paid: z.boolean(), friends: z.boolean().default(true) });
 export const deviceSchema = z.object({ token: z.string().min(20).max(4096) });
 /** What kind of phone the app runs on, and how it is doing. The app decides what is in it, so that something new needs no change to the server. */
@@ -78,6 +84,7 @@ export type ProfileInput = z.input<typeof profileSchema>;
 export type PersonInput = z.input<typeof personSchema>;
 export type NewPersonInput = z.input<typeof newPersonSchema>;
 export type GroupInput = z.input<typeof groupSchema>;
+export type EarlierInput = z.input<typeof earlierSchema>;
 export type PaymentInput = z.input<typeof paymentSchema>;
 export type NewPaymentInput = z.input<typeof newPaymentSchema>;
 export type Telemetry = z.input<typeof telemetrySchema>;
@@ -122,11 +129,24 @@ export type GroupMember = Person & {
   isMe: boolean;
   /** Above zero when they owe you for payments of this group, below zero when you owe them. */
   netPaise: number;
+  /** The same without what one of you says is paid already. */
+  restPaise: number;
 };
 /** People who split together. Everyone in it sees who the others are, and every payment made for it. */
 export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; members: GroupMember[] };
-export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number };
-export type GroupDetail = Group & { /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[] };
+export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
+export type GroupDetail = Group & { /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
+/** Payments of yours from before someone joined, which can be split equally with them too. `paid` counts those that stay as they are, because someone has paid their share. */
+export type EarlierSplit = { payments: EarlierPayment[]; paid: number };
+export type EarlierPayment = {
+  paymentId: string;
+  amountPaise: number;
+  /** How many friends share it now. */
+  friends: number;
+  payerIncluded: boolean;
+  /** The accounts of those who joined later and are not in it. */
+  missing: string[];
+};
 /** What someone sees before they join. */
 export type Invite = {
   groupId: string;
@@ -157,6 +177,8 @@ export type Friend = {
   /** Above zero when they owe you, below zero when you owe them. */
   netPaise: number;
   openCount: number;
+  /** The same without what one of you says is paid already, so that nobody pays twice while the other has not confirmed it. */
+  restPaise: number;
   /** Null when there is no payment between you yet. */
   lastPaidAt: string | null;
 };
@@ -170,7 +192,10 @@ export type BalanceItem = {
   direction: "owed" | "owe";
   settledAt: string | null;
   settledBy: string | null;
+  claim: Claim | null;
 };
+/** Someone says that a share is paid, and the other side has not confirmed it yet. */
+export type Claim = { /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
 export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[] };
 
 /** What keeps me from changing my username. */
@@ -189,10 +214,10 @@ export type PayRequestPerson = {
   isMe: boolean;
   /** Someone else's account. Only they can say that they have paid. */
   taken: boolean;
-  /** Still to pay. Below zero when they are the one to get money. */
+  /** Still to pay, without what they say is paid already. Below zero when they are the one to get money. */
   netPaise: number;
   /** "owe" is what they owe, "owed" is what they paid for whoever sent the link. */
-  items: { shareId: string; title: string; paidAt: string; amountPaise: number; direction: "owe" | "owed"; settledAt: string | null }[];
+  items: { shareId: string; title: string; paidAt: string; amountPaise: number; direction: "owe" | "owed"; settledAt: string | null; /** They say it is paid, and the other side has not confirmed it yet. */ claimed: boolean }[];
 };
 
 /** A payment you are part of, as Home counts it. */
@@ -206,7 +231,7 @@ export type Activity = {
   /** Your own part of the bill, whoever paid it. */
   minePaise: number;
   /** Who owes you and how much, or the one friend you owe. */
-  friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean }[];
+  friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean; /** One of you says it is paid, and the other has not confirmed it yet. */ claimed: boolean }[];
 };
 
 export type PaymentShare = {
@@ -221,7 +246,17 @@ export type PaymentShare = {
   amountPaise: number;
   settledAt: string | null;
   settledBy: string | null;
+  claim: Claim | null;
+  /** Whether this friend says that their share is right. Null as long as they have not said. */
+  agreed: boolean | null;
 };
+/** A screenshot leaves the app this long after everything in its payment is paid. SlashIt keeps the file, because its reader learns from it. */
+export const IMAGE_DAYS = 30;
+export function imageEnded(shares: { settledAt: Date | string | null }[], now: Date): boolean {
+  const last = Math.max(...shares.map(({ settledAt }) => (settledAt ? new Date(settledAt).getTime() : Infinity)));
+  return shares.length > 0 && now.getTime() - last >= IMAGE_DAYS * 86_400_000;
+}
+
 export type Payment = {
   id: string;
   title: string;
@@ -233,6 +268,8 @@ export type Payment = {
   sourceApp: "gpay" | "phonepe" | "paytm" | null;
   /** The screenshot. Only the payer gets it, because it shows more than the split does. */
   image: string | null;
+  /** There is a screenshot that is not shown any more. The payer can still delete it. */
+  imageKept: boolean;
   payer: { name: string; upiId: string | null; isMe: boolean };
   /** Only for someone who is in it. */
   group: { id: string; name: string } | null;
@@ -240,7 +277,7 @@ export type Payment = {
   shares: PaymentShare[];
 };
 /** Something a friend did to a split you are in, or someone who wants to be your friend. */
-export type Notice = { id: string; title: string; text: string; /** What to open. */ paymentId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; createdAt: string; seen: boolean };
+export type Notice = { id: string; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; createdAt: string; seen: boolean };
 /** Which notices may also be sent to the phone. */
 export type NoticeSettings = z.infer<typeof noticeSettingsSchema>;
 export type Notices = { list: Notice[]; settings: NoticeSettings };

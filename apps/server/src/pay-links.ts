@@ -1,12 +1,11 @@
-import { formatRupees, PAY_LENGTH, PAY_LETTERS, type Me, type PayRequest, type PayRequestPerson } from "@slashit/core";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { PAY_LENGTH, PAY_LETTERS, type Me, type PayRequest, type PayRequestPerson } from "@slashit/core";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
-import { leaveNotice } from "./notices";
-import { titleOf } from "./payments";
 import { nameOf } from "./people";
 import { payLinks, payments, people, shares, users } from "./schema";
+import { markPaid, titleOf } from "./shares";
 
 /** The shares between this account and anyone else, out of these. */
 const sharesOf = (db: Db, ownerId: string, ids: string[]) =>
@@ -34,7 +33,7 @@ export async function createPayLink(db: Db, me: Me, wanted: string[]): Promise<{
   return { code };
 }
 
-async function open(db: Db, me: Me, code: string) {
+async function open(db: Db, me: Me, code: string): Promise<PayRequest> {
   const [link] = await db
     .select({ ownerId: payLinks.ownerId, shareIds: payLinks.shareIds, owner: { name: users.name, phone: users.phone, upiId: users.upiId } })
     .from(payLinks)
@@ -54,36 +53,30 @@ async function open(db: Db, me: Me, code: string) {
       amountPaise: share.amountPaise,
       direction: payment.payerId === link.ownerId ? ("owe" as const) : ("owed" as const),
       settledAt: share.settledAt?.toISOString() ?? null,
+      claimed: share.claimedAt !== null,
     }));
     items.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
-    const netPaise = items.reduce((sum, item) => sum + (item.settledAt ? 0 : item.direction === "owe" ? item.amountPaise : -item.amountPaise), 0);
+    const netPaise = items.reduce((sum, item) => sum + (item.settledAt || item.claimed ? 0 : item.direction === "owe" ? item.amountPaise : -item.amountPaise), 0);
     return { personId: person.id, name: person.name, isMe: person.accountId === me.id, taken: person.accountId !== null && person.accountId !== me.id, netPaise, items };
   });
   const request: PayRequest = {
     to: { name: nameOf(null, link.owner), upiId: everyone.some((one) => one.netPaise > 0) ? link.owner.upiId : null, isMe: link.ownerId === me.id },
     people: everyone,
   };
-  return { ownerId: link.ownerId, request };
+  return request;
 }
 
-export const getPayRequest = async (db: Db, me: Me, code: string): Promise<PayRequest> => (await open(db, me, code)).request;
+export const getPayRequest = open;
 
-/** Marks everything in the link that is open for one person as paid. The one who sent it is told, and can undo it. */
-export async function payRequestPaid(db: Db, me: Me, code: string, personId: string, now: Date): Promise<PayRequest> {
-  const { ownerId, request } = await open(db, me, code);
+/** Says that everything in the link that is open for one person is paid. The one who sent it is asked to confirm it. */
+export async function payRequestPaid(db: Db, me: Me, code: string, personId: string, now: Date, confirms: boolean): Promise<PayRequest> {
+  const request = await open(db, me, code);
   const person = request.people.find((one) => one.personId === personId);
   if (!person) throw notFound();
   if (person.taken && !request.to.isMe) throw new HttpError(403, "not_yours", `Only ${person.name} can mark this as paid`);
-  const ids = person.items.filter((item) => !item.settledAt).map((item) => item.shareId);
-  await db.transaction(async (tx) => {
-    const paid = await tx.update(shares).set({ settledAt: now, settledBy: me.id }).where(and(isNull(shares.settledAt), inArray(shares.id, ids))).returning({ id: shares.id, paymentId: shares.paymentId });
-    if (!paid.length) return;
-    const titles = [...new Set(person.items.filter((item) => paid.some(({ id }) => id === item.shareId)).map((item) => item.title))].join(", ");
-    await leaveNotice(tx, me, ownerId, "paid", paid.length === 1 ? paid[0]!.paymentId : null, now, (name) => ({
-      title: `${name} marked ${formatRupees(Math.abs(person.netPaise))} as paid`,
-      // Someone who opened the link without being on the list can have another name there.
-      text: person.isMe || person.name === name ? titles : `${titles}, for ${person.name}`,
-    }));
-  });
+  const ids = person.items.filter((item) => !item.settledAt && !item.claimed).map((item) => item.shareId);
+  // Someone who opened the link without being on the list can have another name there.
+  const about = person.isMe || person.name === me.name ? "" : `, for ${person.name}`;
+  await db.transaction((tx) => markPaid(tx, me, ids, now, { confirms, about }));
   return getPayRequest(db, me, code);
 }

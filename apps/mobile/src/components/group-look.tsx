@@ -1,10 +1,9 @@
 import { groupIcon, type GroupIcon } from "@slashit/core";
-import { useRef, type ReactNode } from "react";
-import { Image, Pressable, StyleSheet, View, type ImageRequireSource, type TextInputInstance } from "react-native";
+import type { ReactNode } from "react";
+import { Image, StyleSheet, View, type ImageRequireSource } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { BOUNCE } from "./motion";
-import { Text, TextInput } from "./text";
-import { sheet, useColors } from "./theme";
+import { useColors } from "./theme";
 
 /** Drawn for SlashIt and sliced like its coin. They come from assets/logo/groups. */
 const ICONS: Record<GroupIcon, ImageRequireSource> = {
@@ -54,49 +53,6 @@ export function GroupCover({ children }: { children: ReactNode }) {
   );
 }
 
-const IDEAS = ["Goa trip", "Flat", "Party", "Food", "Office"];
-
-/** A group's name in large letters, with its icon above it, and a few names to start from. */
-export function GroupName({ value, onChange, onDone, autoFocus, ideas }: { value: string; onChange: (name: string) => void; onDone: () => void; autoFocus?: boolean; ideas?: boolean }) {
-  const colors = useColors();
-  const input = useRef<TextInputInstance>(null);
-  return (
-    <View style={styles.form}>
-      <GroupBadge name={value} size={112} />
-      <Pressable accessible={false} onPress={() => input.current?.focus()} style={styles.field}>
-        <TextInput
-          ref={input}
-          accessibilityLabel="Group name"
-          value={value}
-          onChangeText={onChange}
-          onSubmitEditing={onDone}
-          placeholder="Name it"
-          // It would stand in the middle of the placeholder.
-          caretHidden={!value}
-          placeholderTextColor={colors.mine}
-          selectionColor={colors.bar}
-          cursorColor={colors.brand}
-          autoFocus={autoFocus}
-          autoCapitalize="sentences"
-          maxLength={60}
-          returnKeyType="done"
-          style={[styles.name, { color: colors.ink }]}
-        />
-      </Pressable>
-      {ideas ? (
-        <View style={styles.ideas}>
-          {IDEAS.map((idea) => (
-            <Pressable key={idea} accessibilityRole="button" onPress={() => onChange(idea)} style={({ pressed }) => [sheet, styles.idea, (pressed || value === idea) && { backgroundColor: colors.accentSoft }]}>
-              <GroupBadge name={idea} size={30} />
-              <Text style={{ fontSize: 16, fontWeight: "600", color: colors.ink }}>{idea}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   badge: { alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
   orange: { backgroundImage: "linear-gradient(160deg, #FF9A45, #F4640F 55%, #DC4600)", boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(190, 70, 0, 0.22)" },
@@ -104,9 +60,4 @@ const styles = StyleSheet.create({
   cover: { gap: 18, padding: 22, borderRadius: 32, borderCurve: "continuous", overflow: "hidden", boxShadow: "0 12px 28px rgba(200, 70, 0, 0.26)" },
   // The same slant as on Home and in the logo.
   slash: { position: "absolute", top: -60, bottom: -60, right: -70, width: 210, backgroundColor: "rgba(255, 255, 255, 0.13)", transform: [{ rotate: "20deg" }] },
-  form: { alignItems: "center", gap: 14, paddingTop: 14 },
-  field: { alignSelf: "stretch" },
-  name: { minHeight: 56, padding: 0, fontSize: 36, fontWeight: "700", letterSpacing: -0.7, textAlign: "center" },
-  ideas: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
-  idea: { height: 46, flexDirection: "row", alignItems: "center", gap: 9, paddingLeft: 8, paddingRight: 16, borderRadius: 23 },
 });

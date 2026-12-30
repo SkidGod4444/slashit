@@ -48,7 +48,7 @@ export async function askByUsername(db: Db, me: Me, { username, personId }: { us
     const asksMe = await tx.$count(friendRequests, and(eq(friendRequests.fromId, account.id), eq(friendRequests.toId, me.id), isNotNull(friendRequests.personId)));
     if (asksMe) return befriend(tx, me, account, now);
     if ((await tx.$count(people, and(eq(people.ownerId, account.id), eq(people.accountId, me.id), isNull(people.removedAt)))) || (await isAround(tx, me, account.id))) return keepPerson(tx, me, named(account), account.id);
-    if (!earlier) await leaveNotice(tx, me, account.id, "friends", null, now, (name) => ({ title: `${name} wants to be your friend`, text: me.username ? `They are @${me.username} on SlashIt` : "On SlashIt" }), request!.id);
+    if (!earlier) await leaveNotice(tx, me, account.id, "friends", null, now, (name) => ({ title: `${name} wants to be your friend`, text: me.username ? `They are @${me.username} on SlashIt` : "On SlashIt" }), { requestId: request!.id });
     const [asked] = await tx.select(person).from(people).where(eq(people.id, id));
     return asked!;
   });

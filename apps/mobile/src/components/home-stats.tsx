@@ -154,7 +154,7 @@ export function YouOwe({ friends }: { friends: Friend[] }) {
     <View style={styles.owed}>
       <Card title="You owe">
         {owed.map((friend) => (
-          <ListRow key={friend.key} title={friend.name} face={friend} text={roundRupees(-friend.netPaise)} button="Repay" onPress={() => router.push({ pathname: "/friend/[key]", params: { key: friend.key } })} />
+          <ListRow key={friend.key} title={friend.name} face={friend} text={friend.restPaise < 0 ? roundRupees(-friend.restPaise) : `${roundRupees(-friend.netPaise)}, not confirmed yet`} button={friend.restPaise < 0 ? "Repay" : undefined} onPress={() => router.push({ pathname: "/friend/[key]", params: { key: friend.key } })} />
         ))}
       </Card>
     </View>

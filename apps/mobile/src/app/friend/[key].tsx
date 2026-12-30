@@ -4,13 +4,14 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
+import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
 import { api } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
-import { formatDay } from "../../lib/format";
+import { silenceText, formatDay } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { useMe } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
@@ -31,30 +32,42 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
   const { askToPay, picture } = useAskToPay();
   const [opened, setOpened] = useState(false);
 
-  const { name, netPaise, items } = friend;
+  const { name, netPaise, restPaise, items } = friend;
   const open = items.filter((item) => !item.settledAt);
   const closed = items.filter((item) => item.settledAt);
+  /** Nobody says yet that these are paid. */
+  const unpaid = open.filter((item) => !item.claim);
+  /** They say that these are paid, and I have not confirmed it. */
+  const asked = open.filter((item) => item.claim?.forMe);
+  const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
   const headline = !items.length ? `No splits with ${name} yet` : netPaise > 0 ? `${name} owes you` : netPaise < 0 ? `You owe ${name}` : `You and ${name} are settled`;
 
   const remind = () =>
     run(async () => {
-      const rows = open.map((item) => ({ title: item.title, text: `${formatDay(new Date(item.paidAt))}${item.direction === "owe" ? ", taken off" : ""}`, paise: item.direction === "owed" ? item.amountPaise : -item.amountPaise }));
+      const rows = unpaid.map((item) => ({ title: item.title, text: `${formatDay(new Date(item.paidAt))}${item.direction === "owe" ? ", taken off" : ""}`, paise: item.direction === "owed" ? item.amountPaise : -item.amountPaise }));
       const sent = await askToPay({
-        shareIds: open.map((item) => item.shareId),
-        owed: { heading: `You owe ${me.name}`, paise: netPaise, rows },
-        text: (link) => askMessage({ name: me.name, paise: netPaise }, link),
+        shareIds: unpaid.map((item) => item.shareId),
+        owed: { heading: `You owe ${me.name}`, paise: restPaise, rows },
+        text: (link) => askMessage({ name: me.name, paise: restPaise }, link),
         phone: friend.phone,
       });
       if (sent) setOpened(true);
     });
   async function settle() {
     const count = open.length === 1 ? "1 payment" : `${open.length} payments`;
-    if (await ask("Mark everything as paid?", `This marks ${count} between you and ${name} as paid.`, "Mark as paid"))
+    if (await ask("Mark everything as paid?", `This marks ${count} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
       await run(async () => {
         onChange(await api.settleAll(friend.key));
         feel.done();
       });
   }
+
+  const answer = (yes: boolean) =>
+    run(async () => {
+      onChange(await api.answerClaims(friend.key, yes));
+      if (yes) feel.done();
+      else feel.tick();
+    });
 
   async function unfriend() {
     if (open.length) return tell("Settle up first", `${open.length === 1 ? "1 payment is" : `${open.length} payments are`} still unpaid.`);
@@ -70,7 +83,7 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}, ${item.settledAt ? `paid${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.direction === "owed" ? "owes you" : "you owe"}`}
+      text={`${formatDay(new Date(item.paidAt))}, ${item.settledAt ? `paid${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's paid` : `waiting for ${name} to confirm`) : item.direction === "owed" ? "owes you" : "you owe"}`}
       value={formatRupees(item.amountPaise)}
       valueColor={item.settledAt ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
       onPress={() => router.push({ pathname: "/payment/[id]", params: { id: item.paymentId } })}
@@ -81,14 +94,14 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
     <Page
       title={name}
       footer={
-        open.length ? (
+        unpaid.length ? (
           <>
-            {netPaise > 0 ? <Action label={opened ? "Opened in WhatsApp" : "Send on WhatsApp"} disabled={busy} onPress={remind} /> : null}
-            {netPaise < 0 ? (
+            {restPaise > 0 ? <Action label={opened ? "Opened in WhatsApp" : "Send on WhatsApp"} disabled={busy} onPress={remind} /> : null}
+            {restPaise < 0 ? (
               <Repay
                 to={{ name, upiId: friend.upiId }}
-                paise={-netPaise}
-                titles={open.filter((item) => item.direction === "owe").map((item) => item.title)}
+                paise={-restPaise}
+                titles={unpaid.filter((item) => item.direction === "owe").map((item) => item.title)}
                 onPaid={async () => {
                   onChange(await api.settleAll(friend.key));
                   feel.done();
@@ -105,6 +118,18 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
         <Text style={{ fontSize: 17, color: colors.soft }}>{headline}</Text>
         {netPaise ? <Text style={[styles.figure, { color: netPaise > 0 ? colors.brand : colors.owe }]}>{formatRupees(Math.abs(netPaise))}</Text> : null}
       </View>
+      {asked.length ? (
+        <Card marked title="Is this right?">
+          <Question
+            title={askedPaise ? `${name} says ${askedPaise > 0 ? "they paid you" : "you paid them"} ${formatRupees(Math.abs(askedPaise))}` : `${name} says everything between you is paid`}
+            text={silenceText(asked.flatMap((item) => item.claim!.until ?? []).sort()[0])}
+            yes="Yes"
+            no="No"
+            busy={busy}
+            onAnswer={answer}
+          />
+        </Card>
+      ) : null}
       {open.length ? (
         <Card title="To pay" error={error}>
           {open.map(row)}

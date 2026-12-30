@@ -79,6 +79,20 @@ export default function AddFriend() {
     });
   }
 
+  /** Someone who is only a name for now. Nothing else is needed to split with them. */
+  const byName = () =>
+    run(async () => {
+      const same = (await api.people()).find((person) => person.name.trim().toLowerCase() === text.toLowerCase());
+      if (same && !(await ask(`You already have ${same.name}`, "Is it the same person? If not, add a second name.", "Same person"))) return;
+      const person = same ?? (await api.addPerson({ name: text, phone: null, email: null }));
+      feel.done();
+      if (!split) return router.replace({ pathname: "/friend/[key]", params: { key: `p_${person.id}` } });
+      intoSplit(person);
+      router.back();
+    });
+  // An @ is only in usernames and UPI IDs, and a number is not a name.
+  const isName = /\p{L}/u.test(text) && !text.includes("@") && text.length <= 60;
+
   const note = !enough || shown?.text === text ? (shown?.error ?? null) : null;
   return (
     <Page close title={personId ? `Find ${name}` : "Add friend"}>
@@ -95,7 +109,7 @@ export default function AddFriend() {
         }}
         start={<Search color={colors.brand} />}
         end={busy || (enough && shown?.text !== text) ? <Spinner size={22} /> : null}
-        note={error ?? note ?? (enough ? (shown?.found && !found.length ? `Nobody found for “${shown.text}”` : null) : "Or their full UPI ID")}
+        note={error ?? note ?? (enough ? (shown?.found && !found.length ? personId ? `Nobody found for “${shown.text}”` : "Not on SlashIt yet. You can still add them." : null) : "Or their full UPI ID")}
         alert={Boolean(error ?? note)}
       />
       {found.length ? (
@@ -119,7 +133,8 @@ export default function AddFriend() {
       {personId ? null : (
         <>
           <Card title="Not on SlashIt yet?">
-            <ListRow title="Add them by name" text="Just a name is enough" opens onPress={() => router.replace("/person")} />
+            {isName ? <ListRow title={`Add “${text}”`} text="Just a name is enough" face={{ name: text }} color={colors.accent} onPress={() => void byName()} /> : null}
+            <ListRow title="Pick from contacts" text="Or type their number" opens onPress={() => router.replace({ pathname: "/person", params: isName ? { name: text } : {} })} />
           </Card>
           {me.username ? (
             <Card title="Let friends find you">

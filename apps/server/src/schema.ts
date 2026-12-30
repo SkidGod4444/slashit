@@ -140,6 +140,13 @@ export const shares = pgTable(
     amountPaise: integer("amount_paise").notNull(),
     settledAt: time("settled_at"),
     settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
+    /** One side says that it is paid, and the other has not confirmed it yet. Until then it still counts as open. */
+    claimedAt: time("claimed_at"),
+    claimedBy: uuid("claimed_by").references(() => users.id, { onDelete: "set null" }),
+    /** When it counts as paid without an answer. Empty when it waits for one, however long that takes. */
+    claimEnds: time("claim_ends"),
+    /** What the friend says about their share: that it is right, or that it is not. Null as long as they have not said. */
+    agreed: boolean("agreed"),
   },
   (t) => [check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
 ).enableRLS();
@@ -170,8 +177,12 @@ export const notices = pgTable(
     title: text("title").notNull(),
     text: text("text").notNull(),
     paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    /** What to open when it is about no single payment. */
+    groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
     /** It shows only as long as the request waits for an answer. */
     requestId: uuid("request_id").references(() => friendRequests.id, { onDelete: "cascade" }),
+    /** It asks whether these shares are right, or are really paid. The buttons show only as long as one of them waits for an answer. */
+    shareIds: uuid("share_ids").array(),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
@@ -183,6 +194,7 @@ export const notices = pgTable(
     index("notices_to_push").on(t.createdAt).where(sql`${t.pushedAt} IS NULL`),
     index("notices_payment").on(t.paymentId),
     index("notices_request").on(t.requestId),
+    index("notices_group").on(t.groupId),
   ],
 ).enableRLS();
 
@@ -194,6 +206,8 @@ export const devices = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     /** The session at Clerk in which the phone was last seen. */
     sessionId: text("session_id").notNull(),
+    /** Whether its app can ask a question and take the answer. */
+    asks: boolean("asks").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("devices_user").on(t.userId), index("devices_session").on(t.sessionId)],

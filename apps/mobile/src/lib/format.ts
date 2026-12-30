@@ -6,6 +6,16 @@ const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", y
 export const formatDateTime = (date: Date) => full.format(date);
 export const formatDay = (date: Date) => day.format(date);
 
+/** "Today", "Yesterday", or the day. */
+export function nearDay(date: Date, now: Date): string {
+  const start = (of: Date) => new Date(of.getFullYear(), of.getMonth(), of.getDate()).getTime();
+  const days = Math.round((start(now) - start(date)) / 86_400_000);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : formatDay(date);
+}
+
+/** Says what happens when nobody answers a question about a payment, if anything does. */
+export const silenceText = (until: string | null | undefined) => until ? `If you don't answer, it counts as paid on ${formatDay(new Date(until))}.` : undefined;
+
 /** "Just now", "5 min ago", "3 h ago", and the day once it is older than that. */
 export function formatAgo(date: Date, now: Date): string {
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
@@ -23,6 +33,9 @@ export function monthName(month: string): string {
   return start.getFullYear() === new Date().getFullYear() ? monthLong.format(start) : `${monthLong.format(start)} ${start.getFullYear()}`;
 }
 export const shortMonth = (date: Date) => monthShort.format(date).slice(0, 3);
+
+/** Whether what was split in a payment is paid: all of it, what is still open, and what nobody says is paid yet. */
+export const paidText = (paise: number, open: number, rest: number) => (!open ? "paid" : !rest ? "not confirmed" : open === paise ? "unpaid" : `${roundRupees(Math.abs(open))} unpaid`);
 
 /** For totals and lists, where paise only get in the way. Anything under a rupee is still shown as it is. */
 export const roundRupees = (paise: number) => formatRupees(Math.abs(paise) < 100 ? paise : Math.round(paise / 100) * 100);

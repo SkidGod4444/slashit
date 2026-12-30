@@ -32,8 +32,10 @@ export type Draft = {
   upiRef: string;
   /** The group it is for. */
   group: { id: string; name: string } | null;
+  /** The accounts of those in the group who have no share in it. */
+  leftOut: string[];
   split: { payerIncluded: boolean; custom: boolean; friends: { person: Person; amountPaise: number | null }[] };
-  /** Shares already marked as paid before this edit. Changing one makes it unpaid again. */
+  /** Shares already marked as paid before this edit, confirmed or not. Changing one makes it unpaid again. */
   paid: { personId: string; name: string; amountPaise: number }[];
 };
 
@@ -53,11 +55,12 @@ const empty = (): Draft => ({
   paidAt: null,
   upiRef: "",
   group: null,
+  leftOut: [],
   split: { payerIncluded: true, custom: false, friends: [] },
   paid: [],
 });
 
-/** A payment for a group starts with everyone in it. */
+/** A payment for a group starts with these people in it. */
 export type ForGroup = { group: Group; friends: Person[] };
 const startFor = (its?: ForGroup): Partial<Draft> =>
   its ? { group: { id: its.group.id, name: its.group.name }, split: { payerIncluded: true, custom: false, friends: its.friends.map((person) => ({ person, amountPaise: null })) } } : {};
@@ -176,7 +179,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
           })),
         },
         paid: payment.shares
-          .filter((share) => share.settledAt)
+          .filter((share) => share.settledAt || share.claim)
           .map((share) => ({ personId: share.personId!, name: share.name, amountPaise: share.amountPaise })),
       });
     },

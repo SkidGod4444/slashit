@@ -1,15 +1,14 @@
-import { formatRupees, type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me } from "@slashit/core";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me } from "@slashit/core";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
 import { notFound } from "./errors";
-import { leaveNotice } from "./notices";
-import { settledBy, titleOf } from "./payments";
 import { joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
 import { payments, people, shares, users } from "./schema";
+import { claimOf, markPaid, markUnpaid, settledBy, titleOf } from "./shares";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
-type Entry = Omit<Friend, "netPaise" | "openCount" | "lastPaidAt"> & { connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; item: BalanceItem };
+type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; item: BalanceItem };
 
 const settler = alias(users, "settler");
 const payer = alias(users, "payer");
@@ -27,7 +26,7 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       .innerJoin(shares, eq(shares.paymentId, payments.id))
       .innerJoin(people, eq(people.id, shares.personId))
       .leftJoin(account, eq(account.id, people.accountId))
-      .leftJoin(settler, eq(settler.id, shares.settledBy))
+      .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
       .where(eq(payments.payerId, me.id)),
     db
       .select({ ...share, payer: { id: payer.id, name: payer.name, username: payer.username, phone: payer.phone, upiId: payer.upiId, photo: payer.photo }, known: { id: known.id, name: known.name, phone: known.phone, email: known.email, removedAt: known.removedAt }, removedAt: people.removedAt })
@@ -36,7 +35,7 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       .innerJoin(payments, eq(payments.id, shares.paymentId))
       .innerJoin(payer, eq(payer.id, payments.payerId))
       .leftJoin(known, and(eq(known.ownerId, me.id), eq(known.accountId, payer.id)))
-      .leftJoin(settler, eq(settler.id, shares.settledBy))
+      .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
       .where(and(eq(people.accountId, me.id), ne(payments.payerId, me.id))),
   ]);
   const item = (direction: "owed" | "owe", { share, payment, settlerName }: (typeof given)[number] | (typeof taken)[number]): BalanceItem => ({
@@ -48,6 +47,7 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
     direction,
     settledAt: share.settledAt?.toISOString() ?? null,
     settledBy: settledBy(me, share, settlerName),
+    claim: claimOf(me, share, settlerName),
   });
   return [
     ...given.map((row): Entry => ({
@@ -86,6 +86,9 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
 const net = (items: BalanceItem[]) =>
   items.reduce((sum, i) => sum + (i.settledAt ? 0 : i.direction === "owed" ? i.amountPaise : -i.amountPaise), 0);
 
+/** The same without what one of the two says is paid already. */
+const rest = (items: BalanceItem[]) => net(items.filter((item) => !item.claim));
+
 export async function getBalances(db: Db, me: Me): Promise<Balances> {
   const [all, list, photos] = await Promise.all([entries(db, me), listPeople(db, me), db.select({ id: people.id, photo }).from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt)))]);
   const friends = [...Map.groupBy(all, (entry) => entry.key).values()].flatMap((group): Friend[] => {
@@ -93,13 +96,13 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
     const items = group.map((entry) => entry.item);
     const openCount = items.filter((i) => !i.settledAt).length;
     // Someone who is no friend any more comes back only if a payment with them is marked as not paid after all.
-    return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), openCount, lastPaidAt: item.paidAt }] : [];
+    return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), restPaise: rest(items), openCount, lastPaidAt: item.paidAt }] : [];
   });
   friends.sort((a, b) => Number(b.openCount > 0) - Number(a.openCount > 0) || Math.abs(b.netPaise) - Math.abs(a.netPaise));
   // Friends without a payment come after the others.
   const met = new Set(friends.map((friend) => friend.personId));
   const photoOf = new Map(photos.map((one) => [one.id, one.photo]));
-  friends.push(...list.filter(({ id }) => !met.has(id)).map(({ id, userId, ...friend }): Friend => ({ key: `p_${id}`, personId: id, ...friend, photo: photoOf.get(id) ?? null, netPaise: 0, openCount: 0, lastPaidAt: null })));
+  friends.push(...list.filter(({ id }) => !met.has(id)).map(({ id, userId, ...friend }): Friend => ({ key: `p_${id}`, personId: id, ...friend, photo: photoOf.get(id) ?? null, netPaise: 0, restPaise: 0, openCount: 0, lastPaidAt: null })));
   const total = (sign: 1 | -1) => friends.reduce((sum, f) => sum + Math.max(0, f.netPaise * sign), 0);
   return { owedPaise: total(1), owePaise: total(-1), friends };
 }
@@ -117,7 +120,7 @@ export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
       kind: given ? "given" : "taken",
       totalPaise,
       minePaise: given ? totalPaise - shared : shared,
-      friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null })),
+      friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null, claimed: entry.item.claim !== null })),
     };
   });
 }
@@ -138,13 +141,13 @@ async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: Fri
     const { item, upiId, totalPaise, userId, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
     // Their UPI ID is only needed, and only shown, when there is something to pay them for.
-    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), items }, userId };
+    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), items }, userId };
   }
   if (kind === "u_") throw notFound();
   const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, photo, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
   if (!person) throw notFound();
   const { userId, ...friend } = person;
-  return { friend: { key, ...friend, upiId: null, connected: true, netPaise: 0, items: [] }, userId };
+  return { friend: { key, ...friend, upiId: null, connected: true, netPaise: 0, restPaise: 0, items: [] }, userId };
 }
 
 /** Only once everything between the two is settled. */
@@ -154,15 +157,18 @@ export async function unfriend(db: Db, me: Me, key: FriendKey, now: Date): Promi
   await removeFriend(db, me, key.startsWith("p_") ? key.slice(2) : friend.personId, userId, now);
 }
 
-export async function settleAll(db: Db, me: Me, key: FriendKey, now: Date): Promise<FriendDetail> {
-  const { friend, userId } = await findFriend(db, me, key);
+/** I say that everything between us is paid. */
+export async function settleAll(db: Db, me: Me, key: FriendKey, now: Date, confirms: boolean): Promise<FriendDetail> {
+  const { friend } = await findFriend(db, me, key);
   const open = friend.items.filter((item) => !item.settledAt).map((item) => item.shareId);
-  await db.transaction(async (tx) => {
-    const paid = await tx.update(shares).set({ settledAt: now, settledBy: me.id }).where(and(isNull(shares.settledAt), inArray(shares.id, open))).returning({ paymentId: shares.paymentId });
-    if (!paid.length) return;
-    const count = paid.length === 1 ? "1 payment" : `${paid.length} payments`;
-    const balance = friend.netPaise ? `, ${formatRupees(Math.abs(friend.netPaise))} in all` : "";
-    await leaveNotice(tx, me, userId, "paid", paid.length === 1 ? paid[0]!.paymentId : null, now, (name) => ({ title: `${name} marked everything as paid`, text: `${count} between you${balance}` }));
-  });
+  await db.transaction((tx) => markPaid(tx, me, open, now, { confirms, all: true }));
+  return getFriend(db, me, key);
+}
+
+/** Answers everything that this friend says is paid, at once. */
+export async function answerClaims(db: Db, me: Me, key: FriendKey, yes: boolean, now: Date): Promise<FriendDetail> {
+  const { friend } = await findFriend(db, me, key);
+  const claimed = friend.items.filter((item) => item.claim?.forMe).map((item) => item.shareId);
+  await db.transaction((tx) => (yes ? markPaid(tx, me, claimed, now, { confirms: true }) : markUnpaid(tx, me, claimed, now)));
   return getFriend(db, me, key);
 }

@@ -82,6 +82,8 @@ type ListRowProps = {
   text?: string;
   value?: string;
   valueColor?: string;
+  /** In small letters under the value. */
+  state?: string;
   /** For something that is done here, not opened. */
   color?: string;
   /** Whose row it is. */
@@ -100,7 +102,7 @@ type ListRowProps = {
 };
 
 /** One thing in a card, with an amount or an arrow at its end. */
-export function ListRow({ title, text, value, valueColor, color, face, start, ticked, opens, dot, button, onPress }: ListRowProps) {
+export function ListRow({ title, text, value, valueColor, state, color, face, start, ticked, opens, dot, button, onPress }: ListRowProps) {
   const colors = useColors();
   return (
     <Pressable
@@ -118,7 +120,12 @@ export function ListRow({ title, text, value, valueColor, color, face, start, ti
         <Text style={{ fontSize: 17, lineHeight: 23, fontWeight: "500", color: color ?? colors.ink }}>{title}</Text>
         {text ? <Text style={{ fontSize: 14, lineHeight: 19, color: colors.soft }}>{text}</Text> : null}
       </View>
-      {value ? <Text style={{ fontSize: 17, fontWeight: "700", fontVariant: ["tabular-nums"], color: valueColor ?? colors.ink }}>{value}</Text> : null}
+      {value ? (
+        <View style={{ alignItems: "flex-end", gap: 2 }}>
+          <Text style={{ fontSize: 17, fontWeight: "700", fontVariant: ["tabular-nums"], color: valueColor ?? colors.ink }}>{value}</Text>
+          {state ? <Text style={{ fontSize: 13, color: colors.soft }}>{state}</Text> : null}
+        </View>
+      ) : null}
       {dot ? <View accessibilityLabel="New" style={[styles.dot, { backgroundColor: colors.brand }]} /> : null}
       {button && onPress ? <SmallButton filled label={button} onPress={onPress} /> : null}
       {opens ? <Forward color={colors.mine} /> : null}

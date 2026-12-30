@@ -44,14 +44,23 @@ describe("the list", () => {
   test("a friend hears about a new split once, even when the phone saves it twice", async () => {
     const { id, fields } = await split();
     await asha.call("POST", "/payments", { id, ...fields });
-    expect(await list(rahul)).toMatchObject([{ title: "Asha added you to a split", text: "Dinner. Your share is ₹320 of ₹960", paymentId: id, seen: false }]);
+    expect(await list(rahul)).toMatchObject([{ title: "Asha says you owe ₹320 for Dinner", text: "Your share of ₹960", asks: true, paymentId: id, seen: false }]);
     expect(await list(asha)).toEqual([]);
   });
 
   test("it uses the name you gave your friend", async () => {
     await addFriend(rahul, "Asha from work", "9876543210");
     await split();
-    expect((await list(rahul))[0]!.title).toBe("Asha from work added you to a split");
+    expect((await list(rahul))[0]!.title).toBe("Asha from work says you owe ₹320 for Dinner");
+  });
+
+  test("a payment without a name is asked about by its amount alone", async () => {
+    const friend = await addFriend(asha, "Rahul", "9876543211");
+    for (const note of [null, "", "  "]) {
+      const { status } = await asha.call("POST", "/payments", payment([[friend, 32000]], { note, payee: null }));
+      if (status < 300) expect((await list(rahul))[0]).toMatchObject({ title: "Asha says you owe ₹320", text: "Your share of ₹960" });
+      else expect([note, status]).toEqual([note, 400]);
+    }
   });
 
   test("a changed share is news, and a changed note is not", async () => {
@@ -59,7 +68,7 @@ describe("the list", () => {
     await asha.call("PUT", `/payments/${id}`, { ...fields, note: "Supper" });
     expect(await list(rahul)).toHaveLength(1);
     await asha.call("PUT", `/payments/${id}`, { ...fields, shares: [{ personId: friend.id, amountPaise: 30000 }] });
-    expect(await words(rahul)).toContain("Asha changed your share | Dinner. It is now ₹300, and was ₹320");
+    expect(await words(rahul)).toContain("Asha changed your share to ₹300 | Dinner. It was ₹320");
   });
 
   test("being taken out, and a deleted payment, link to nothing", async () => {
@@ -112,7 +121,7 @@ describe("the list", () => {
     const friend = await addFriend(nameless, "Rahul", "9876543211");
     await nameless.call("POST", "/payments", payment([[friend, 100]], { upiRef: "451234567890" }));
     const text = JSON.stringify(await list(rahul));
-    expect(text).toContain("A friend added you");
+    expect(text).toContain("A friend says you owe");
     expect(text).not.toContain("98765");
     expect(text).not.toContain("451234567890");
   });
@@ -123,7 +132,7 @@ describe("sending to phones", () => {
     await rahul.call("PUT", "/devices", { token: PHONE });
     const { id } = await split();
     await asha.call("POST", "/notices/seen");
-    expect(await sent()).toMatchObject([{ to: PHONE, title: "Asha added you to a split", channel: "splits", paymentId: id }]);
+    expect(await sent()).toMatchObject([{ to: PHONE, title: "Asha says you owe ₹320 for Dinner", channel: "splits", paymentId: id }]);
   });
 
   test("signing out stops them on that phone", async () => {
@@ -180,7 +189,7 @@ test("Firebase gets a signed sign-in once, and the shape the app reads", async (
     if (url.includes("oauth2")) return Response.json({ access_token: "pass", expires_in: 3600 });
     return String(init.body).includes("gone") ? new Response('{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}', { status: 404 }) : Response.json({});
   });
-  const message = { title: "Asha added you to a split", text: "Dinner", tag: "n1", channel: "splits" as const, paymentId: "p1", requestId: null };
+  const message = { title: "Asha added you to a split", text: "Dinner", tag: "n1", channel: "splits" as const, paymentId: "p1", groupId: null, requestId: null, asks: false };
   expect(await push([{ ...message, to: "here" }, { ...message, to: "gone" }])).toEqual(["gone"]);
   await push([{ ...message, to: "here" }]);
   expect(calls.filter((call) => call.url.includes("oauth2"))).toHaveLength(1);
@@ -188,6 +197,9 @@ test("Firebase gets a signed sign-in once, and the shape the app reads", async (
   expect(first.message.data.categoryId).toBeUndefined();
   // A friend request brings its two buttons.
   await push([{ ...message, to: "here", channel: "friends", paymentId: null, requestId: "r1" }]);
-  expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ channelId: "friends_3", categoryId: "request", body: '{"paymentId":null,"requestId":"r1"}' });
-  expect(first.message).toMatchObject({ token: "here", data: { title: message.title, message: "Dinner", channelId: "splits_3", body: '{"paymentId":"p1","requestId":null}' }, android: { priority: "HIGH" } });
+  expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ channelId: "friends_3", categoryId: "request", body: '{"paymentId":null,"groupId":null,"requestId":"r1"}' });
+  // So does a question, and it says which one is answered.
+  await push([{ ...message, to: "here", asks: true }]);
+  expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ categoryId: "question", body: '{"paymentId":"p1","groupId":null,"requestId":null,"noticeId":"n1"}' });
+  expect(first.message).toMatchObject({ token: "here", data: { title: message.title, message: "Dinner", channelId: "splits_3", body: '{"paymentId":"p1","groupId":null,"requestId":null}' }, android: { priority: "HIGH" } });
 });

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { Image, StyleSheet, View } from "react-native";
-import { usePictureStart } from "./add-payment";
+import { usePictureStart, useTypedStart } from "./add-payment";
 import { GroupBadge, GroupCover } from "./group-look";
 import { Press } from "./motion";
 import { Text } from "./text";
@@ -13,6 +13,7 @@ export function FirstHome({ alone }: { /** No friends and no groups yet, so thei
   const router = useRouter();
   const colors = useColors();
   const { reading, fromScreenshot } = usePictureStart();
+  const typeIn = useTypedStart();
   return (
     <View style={styles.page}>
       <Press accessibilityLabel="Pick a screenshot to split your first bill" disabled={reading} onPress={fromScreenshot}>
@@ -31,13 +32,16 @@ export function FirstHome({ alone }: { /** No friends and no groups yet, so thei
           </View>
         </GroupCover>
       </Press>
+      <Press hitSlop={8} disabled={reading} onPress={typeIn} style={styles.link}>
+        <Text style={{ fontSize: 17, fontWeight: "700", color: colors.accent }}>No screenshot? Type the amount</Text>
+      </Press>
       {alone ? (
         <>
           <View style={styles.tiles}>
             <Tile icon="Friends" label="Add a friend" onPress={() => router.push("/add-friend")} />
             <Tile icon="Trip" label="Make a group" onPress={() => router.push("/new-group")} />
           </View>
-          <Press hitSlop={8} onPress={() => router.push("/join")} style={styles.join}>
+          <Press hitSlop={8} onPress={() => router.push("/join")} style={styles.link}>
             <Text style={{ fontSize: 16, fontWeight: "600", color: colors.accent }}>Got a group code?</Text>
           </Press>
         </>
@@ -67,5 +71,5 @@ const styles = StyleSheet.create({
   button: { height: 56, alignItems: "center", justifyContent: "center", borderRadius: 28, backgroundColor: "#FFFDF9" },
   tiles: { flexDirection: "row", gap: 12 },
   tile: { gap: 14, padding: 18, borderRadius: 28 },
-  join: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
+  link: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
 });

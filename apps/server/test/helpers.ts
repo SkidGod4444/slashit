@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Me, NewPaymentInput, Person } from "@slashit/core";
+import { CONFIRMS, type Me, type NewPaymentInput, type Person } from "@slashit/core";
 import { Client as Postgres } from "pg";
 import type { Accounts } from "../src/auth";
 import { openPostgres, type OpenDb } from "../src/db";
@@ -23,7 +23,8 @@ export async function openTestDb(): Promise<OpenDb> {
 }
 
 export type Reply = { status: number; body: any };
-export type Client = { me: Me; call: (method: string, path: string, body?: unknown) => Promise<Reply> };
+type Call = (method: string, path: string, body?: unknown) => Promise<Reply>;
+export type Client = { me: Me; /** As the first version of the app does it. */ call: Call; /** As an app does it that knows that payments are confirmed. */ callNew: Call };
 
 /** Everyone in the tests has an address that goes with their number. */
 export const mail = (phone: string) => `n${phone.replace(/\D/g, "").slice(-10)}@example.com`;
@@ -85,11 +86,11 @@ export async function setup() {
   };
   const app = createApp({ db, push, now: () => clock.now, accounts: clerk.accounts, files: storage.files });
 
-  const call = async (method: string, path: string, body?: unknown, token?: string): Promise<Reply> => {
+  const call = async (method: string, path: string, body?: unknown, token?: string, confirms = false): Promise<Reply> => {
     const res = await app(
       new Request(`http://test${path}`, {
         method,
-        headers: { "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        headers: { "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(confirms ? { [CONFIRMS]: "1" } : {}) },
         body: body === undefined || body instanceof Uint8Array ? body : JSON.stringify(body),
       }),
     );
@@ -99,7 +100,7 @@ export async function setup() {
   const signUp = async (phone: string, name: string, upiId = `${name.toLowerCase().replace(/\W/g, "")}@bank`): Promise<Client> => {
     const token = clerk.enter(mail(phone));
     const { body: me } = await call("PATCH", "/me", { name, phone, upiId }, token);
-    return { me, call: (method, path, data) => call(method, path, data, token) };
+    return { me, call: (method, path, data) => call(method, path, data, token), callNew: (method, path, data) => call(method, path, data, token, true) };
   };
   const reset = async () => {
     Object.assign(phones, { sent: [], gone: [], down: false });

@@ -1,8 +1,9 @@
-import { formatRupees, type Payment, type PaymentShare } from "@slashit/core";
+import { formatRupees, IMAGE_DAYS, imageEnded, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { View } from "react-native";
 import { Card, ListRow } from "../../components/card";
 import { Intro } from "../../components/intro";
+import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Screenshot } from "../../components/screenshot";
@@ -12,7 +13,7 @@ import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { useDraft } from "../../lib/draft";
 import { removeCopy } from "../../lib/files";
-import { amountFor, formatDateTime } from "../../lib/format";
+import { formatDay, silenceText, amountFor, formatDateTime } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { pickPicture } from "../../lib/pick";
 import { fromLink } from "../../lib/picture";
@@ -29,16 +30,31 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
   const router = useRouter();
   const colors = useColors();
   const { startFromPayment } = useDraft();
-  const { error, run } = useAction();
+  const { busy, error, run } = useAction();
   const picture = useAction();
   const { payer, image } = payment;
 
-  const toggle = (share: PaymentShare) =>
+  const setPaid = (share: PaymentShare, paid: boolean) =>
     run(async () => {
-      onChange(await api.setSettled(share.id, !share.settledAt));
-      if (share.settledAt) feel.tick();
-      else feel.done();
+      onChange(await api.setSettled(share.id, paid));
+      if (paid) feel.done();
+      else feel.tick();
     });
+  async function toggle(share: PaymentShare) {
+    // Both have agreed on it by now, so a slip of the finger must not undo it.
+    if (share.settledAt && !(await ask("Not paid after all?", `This opens ${formatRupees(share.amountPaise)} again for both of you.`, "Not paid"))) return;
+    await setPaid(share, !share.settledAt && share.claim?.by !== "you");
+  }
+  const setAgreed = (share: PaymentShare, yes: boolean) =>
+    run(async () => {
+      onChange(await api.setAgreed(share.id, yes));
+      if (yes) feel.done();
+      else feel.tick();
+    });
+  const edit = () => {
+    startFromPayment(payment);
+    router.push("/review");
+  };
   const myShare = payer.isMe ? undefined : payment.shares.find((share) => share.isMe);
   const canMark = (share: PaymentShare) => payer.isMe || share.isMe;
   const remove = async () => {
@@ -57,14 +73,28 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
       feel.done();
     });
   const removeImage = async () => {
-    if (await ask("Remove the picture?", "The split stays.", "Remove", { danger: true })) await picture.run(async () => onChange(await api.removeScreenshot(payment.id)));
+    if (await ask("Delete the picture?", "It's gone for good. The split stays.", "Delete", { danger: true })) await picture.run(async () => onChange(await api.removeScreenshot(payment.id)));
   };
 
+  const status = (share: PaymentShare) => {
+    const { settledAt, settledBy, claim, agreed, isMe } = share;
+    if (settledAt) return settledBy ? `Paid, marked by ${settledBy}` : "Paid";
+    if (claim) return claim.by === "you" ? `Waiting for ${payer.isMe ? share.name : payer.name} to confirm${claim.until ? `, until ${formatDay(new Date(claim.until))}` : ""}` : claim.by === share.name ? "Says it's paid" : `${claim.by} says it's paid`;
+    if (agreed === false) return isMe ? "You said this is not right" : "Says this is not right";
+    return payer.isMe && share.joined && agreed === null ? "Not paid, split not confirmed" : "Not paid";
+  };
+  const rupees = (share: PaymentShare) => formatRupees(share.amountPaise);
+  /** What a friend says, and waits for me to answer. */
+  const questions = [
+    ...payment.shares.filter((share) => share.claim?.forMe).map((share) => <Question key={share.id} title={payer.isMe ? `${share.name} says they paid you ${rupees(share)}` : `${payer.name} says you paid them ${rupees(share)}`} text={silenceText(share.claim!.until)} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setPaid(share, yes)} />),
+    ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={`Your share is ${rupees(myShare)}`} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
+  ];
+  const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];
   return (
     <Page
       title="Payment"
       footer={
-        myShare && !myShare.settledAt ? (
+        myShare && !myShare.settledAt && !myShare.claim ? (
           <Repay to={{ name: payer.name, upiId: payer.upiId }} paise={myShare.amountPaise} titles={[payment.title]} onPaid={async () => (onChange(await api.setSettled(myShare.id, true)), feel.done())} />
         ) : null
       }
@@ -73,13 +103,30 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
         <Intro title={amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} paid on ${formatDateTime(new Date(payment.paidAt))}`} />
         <SplitBar pieces={piecesOf(payment)} />
       </View>
+      {questions.length ? (
+        <Card marked title="Is this right?">
+          {questions}
+        </Card>
+      ) : null}
+      {wrong.length ? (
+        <Card marked>
+          {wrong.map((share) => (
+            <Question key={share.id} title={`${share.name} says ${rupees(share)} is not right`} yes="Change it" busy={busy} onAnswer={edit} />
+          ))}
+        </Card>
+      ) : null}
+      {myShare?.agreed === false && !myShare.settledAt ? (
+        <Card marked>
+          <Question title="You said this is not right" text={`${payer.name} can change it.`} yes="It is right" busy={busy} onAnswer={() => setAgreed(myShare, true)} />
+        </Card>
+      ) : null}
       <Card title="Shares" error={error} help={payment.shares.some(canMark) ? "Tap to mark as paid, or to undo." : null}>
         {payment.payerPaise > 0 ? <ListRow title={payer.isMe ? "You" : payer.name} text="Paid the bill" value={formatRupees(payment.payerPaise)} valueColor={colors.soft} /> : null}
         {payment.shares.map((share) => (
           <ListRow
             key={share.id}
             title={share.isMe ? "You" : share.name}
-            text={!share.settledAt ? "Not paid" : share.settledBy ? `Paid, marked by ${share.settledBy}` : "Paid"}
+            text={status(share)}
             ticked={share.settledAt !== null}
             onPress={canMark(share) ? () => toggle(share) : undefined}
             value={formatRupees(share.amountPaise)}
@@ -101,12 +148,15 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
           <ListRow
             title="Edit"
             opens
-            onPress={() => {
-              startFromPayment(payment);
-              router.push("/review");
-            }}
+            onPress={edit}
           />
-          {image ? <ListRow title="Remove picture" onPress={removeImage} /> : <ListRow title={picture.busy ? "Saving the picture" : "Add a picture"} onPress={addImage} />}
+          {image ? (
+            <ListRow title="Delete picture" onPress={removeImage} />
+          ) : payment.imageKept ? (
+            <ListRow title="Delete old picture" text={`Hidden ${IMAGE_DAYS} days after it was all paid. SlashIt still learns from it.`} onPress={removeImage} />
+          ) : imageEnded(payment.shares, new Date()) ? null : (
+            <ListRow title={picture.busy ? "Saving the picture" : "Add a picture"} onPress={addImage} />
+          )}
           <ListRow title="Delete" color={colors.alert} onPress={remove} />
         </Card>
       ) : null}

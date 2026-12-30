@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatRupees, normalizePhone, parseRupees, splitCustom, splitEqually, splitUnchecked } from "./index";
+import { formatRupees, normalizePhone, parseRupees, splitCustom, splitEarlier, splitEqually, splitUnchecked } from "./index";
 
 test("rupees are shown with Indian grouping", () => {
   expect(formatRupees(124000)).toBe("₹1,240");
@@ -32,6 +32,17 @@ test("only a payment that was read for certain is split without a check", () => 
   expect(splitUnchecked({ amountPaise: 96000, status: "success" }, 0)).toBeNull();
   // Two paise between three people would leave someone with nothing to pay.
   expect(splitUnchecked({ amountPaise: 2, status: "success" }, 2)).toBeNull();
+});
+
+describe("earlier payments with someone who joined later", () => {
+  const dinner = { paymentId: "dinner", amountPaise: 96000, friends: 1, payerIncluded: true, missing: ["kabir"] };
+  const cab = { paymentId: "cab", amountPaise: 10000, friends: 2, payerIncluded: false, missing: ["kabir", "priya"] };
+  test("adds up what they take on, only where they were missing", () => {
+    expect(splitEarlier([dinner, cab], ["kabir"])).toEqual({ paymentIds: ["dinner", "cab"], paise: 32000 + 3333 });
+    expect(splitEarlier([dinner, cab], ["priya"])).toEqual({ paymentIds: ["cab"], paise: 3333 });
+    expect(splitEarlier([dinner, cab], ["kabir", "priya"])).toEqual({ paymentIds: ["dinner", "cab"], paise: 32000 + 2 * 2500 });
+    expect(splitEarlier([dinner, cab], [])).toEqual({ paymentIds: [], paise: 0 });
+  });
 });
 
 describe("equal split", () => {

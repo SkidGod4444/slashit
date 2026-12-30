@@ -23,12 +23,12 @@ describe("activity for the home screen", () => {
     const mine = (await asha.call("GET", "/activity")).body;
     expect(mine).toMatchObject([{ paymentId: dinner.id, title: "Dinner", kind: "given", totalPaise: 96000, minePaise: 34000 }]);
     expect(mine[0].friends).toHaveLength(2);
-    expect(mine[0].friends).toContainEqual({ key: `p_${toRahul.id}`, name: "Rahul", amountPaise: 32000, settled: false });
-    expect(mine[0].friends).toContainEqual({ key: `p_${priya.id}`, name: "Priya", amountPaise: 30000, settled: true });
+    expect(mine[0].friends).toContainEqual({ key: `p_${toRahul.id}`, name: "Rahul", amountPaise: 32000, settled: false, claimed: false });
+    expect(mine[0].friends).toContainEqual({ key: `p_${priya.id}`, name: "Priya", amountPaise: 30000, settled: true, claimed: false });
     const his = (await rahul.call("GET", "/activity")).body;
     expect(his).toMatchObject([{ kind: "taken", totalPaise: 96000, minePaise: 32000 }]);
     // Rahul sees who paid, and nothing about Priya.
-    expect(his[0].friends).toEqual([{ key: `u_${asha.me.id}`, name: "Asha", amountPaise: 32000, settled: false }]);
+    expect(his[0].friends).toEqual([{ key: `u_${asha.me.id}`, name: "Asha", amountPaise: 32000, settled: false, claimed: false }]);
   });
 
   test("newest first, and nothing for a stranger", async () => {

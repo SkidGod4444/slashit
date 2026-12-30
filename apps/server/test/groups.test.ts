@@ -28,7 +28,8 @@ describe("joining", () => {
       netPaise: 0,
       spentPaise: 0,
       payments: [],
-      members: [{ id: `u_${asha.me.id}`, userId: asha.me.id, name: "Asha", username: null, phone: "+919876543210", email: null, joined: true, photo: null, isMe: true, netPaise: 0 }],
+      earlier: { payments: [], paid: 0 },
+      members: [{ id: `u_${asha.me.id}`, userId: asha.me.id, name: "Asha", username: null, phone: "+919876543210", email: null, joined: true, photo: null, isMe: true, netPaise: 0, restPaise: 0 }],
     });
     expect((await make("Flat")).code).not.toBe(group.code);
   });
@@ -144,11 +145,29 @@ describe("payments", () => {
     expect(a.members.map((one) => [one.name, one.netPaise])).toEqual([["Asha", 0], ["Rahul", 22000], ["Priya", 32000]]);
     expect(r.members.map((one) => [one.name, one.netPaise])).toEqual([["Asha didi", -22000], ["Rahul K", 0], ["Priya", 0]]);
     expect(r.payments).toEqual([
-      { id: expect.any(String), title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: { name: "Rahul K", isMe: true }, netPaise: 10000 },
-      { id: saved.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: { name: "Asha didi", isMe: false }, netPaise: -32000 },
+      { id: expect.any(String), title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: { name: "Rahul K", isMe: true }, netPaise: 10000, restPaise: 10000, sharePaise: 10000 },
+      { id: saved.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: { name: "Asha didi", isMe: false }, netPaise: -32000, restPaise: -32000, sharePaise: -32000 },
     ]);
     expect(p.payments.map((one) => one.netPaise)).toEqual([0, -32000]);
     expect((await asha.call("GET", "/groups")).body[0].netPaise).toBe(54000);
+  });
+
+  test("a payment that is paid stays in the list, and says so", async () => {
+    const { id, dinner: saved } = await dinner();
+    const side = async (who: Client) => {
+      const { netPaise, restPaise, sharePaise } = (await who.call("GET", `/groups/${id}`)).body.payments[0];
+      return [sharePaise, netPaise, restPaise];
+    };
+    const mark = (who: Client, i: number) => who.callNew("POST", `/shares/${saved.shares[i].id}/settled`, { settled: true });
+    // Rahul says that he has paid. It is open until Asha says so too.
+    await mark(rahul, 0);
+    expect([await side(asha), await side(rahul), await side(priya)]).toEqual([[64000, 64000, 32000], [-32000, -32000, 0], [-32000, -32000, -32000]]);
+    await mark(asha, 0);
+    expect([await side(asha), await side(rahul)]).toEqual([[64000, 32000, 32000], [-32000, 0, 0]]);
+    await mark(priya, 1);
+    await mark(asha, 1);
+    expect(await side(asha)).toEqual([64000, 0, 0]);
+    expect((await asha.call("GET", `/groups/${id}`)).body.netPaise).toBe(0);
   });
 
   test("someone in the group who is not in a payment can look at it, and no more", async () => {

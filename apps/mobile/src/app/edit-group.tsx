@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
-import { GroupName } from "../components/group-look";
+import { GroupName } from "../components/group-name";
 import { Loading, Page } from "../components/screen";
 import { useColors } from "../components/theme";
 import { api } from "../lib/api";

@@ -1,4 +1,4 @@
-import { channelId } from "@slashit/core";
+import { channelId, type Notice } from "@slashit/core";
 import Constants from "expo-constants";
 import {
   addNotificationReceivedListener,
@@ -32,9 +32,9 @@ const REACHABLE = Platform.OS === "android" && Constants.expoConfig?.extra?.push
 // While the app is open it shows its own banner, so the phone does not need to show one too. It still plays its sound.
 setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: false, shouldPlaySound: true, shouldSetBadge: false }) });
 
-/** The buttons under a friend request. */
-export const ACCEPT = "accept";
-export const REJECT = "reject";
+/** The buttons under a friend request, and under a question. */
+export const YES = ["accept", "yes"];
+export const NO = ["reject", "no"];
 
 /** What Android's settings list for SlashIt. They have to exist before Android asks for permission, and before anything arrives. */
 async function makeChannels() {
@@ -47,10 +47,10 @@ async function makeChannels() {
   const ours = ["splits", "paid", "friends"] as const;
   for (const { id } of await getNotificationChannelsAsync()) if (ours.some((kind) => id.startsWith(kind) && id !== channelId(kind))) await deleteNotificationChannelAsync(id);
   // Both open the app, because Android would not run its code otherwise when it is closed.
-  await setNotificationCategoryAsync("request", [
-    { identifier: ACCEPT, buttonTitle: "Accept", options: { opensAppToForeground: true } },
-    { identifier: REJECT, buttonTitle: "Reject", options: { opensAppToForeground: true } },
-  ]);
+  const buttons = (category: string, titles: [string, string]) =>
+    setNotificationCategoryAsync(category, titles.map((buttonTitle) => ({ identifier: buttonTitle.toLowerCase(), buttonTitle, options: { opensAppToForeground: true } })));
+  await buttons("request", ["Accept", "Reject"]);
+  await buttons("question", ["Yes", "No"]);
 }
 
 /** Tells the server where to reach this phone. It has to be done again after every sign-in. */
@@ -87,10 +87,10 @@ export async function turnOnPush(): Promise<PushState> {
   return granted ? connect() : canAskAgain ? "off" : "blocked";
 }
 
-/** Takes a friend request that has been answered off the phone's list. */
-export async function clearRequest(requestId: string) {
+/** Takes a friend request or a question that has been answered off the phone's list. */
+export async function clearAsked({ id, requestId }: Pick<Notice, "id" | "requestId">) {
   if (Platform.OS === "web") return;
-  for (const { request } of await getPresentedNotificationsAsync()) if (request.content.data?.requestId === requestId) await dismissNotificationAsync(request.identifier);
+  for (const { request } of await getPresentedNotificationsAsync()) if (requestId ? request.content.data?.requestId === requestId : request.content.data?.noticeId === id) await dismissNotificationAsync(request.identifier);
 }
 
 /** Runs when a notification comes in while the app is open. */

@@ -7,6 +7,7 @@ import { Action } from "../../components/action";
 import { AddPayment } from "../../components/add-payment";
 import { Card, ListRow } from "../../components/card";
 import { DateTile } from "../../components/date-tile";
+import { EarlierCard } from "../../components/earlier";
 import { Faces } from "../../components/faces";
 import { GroupBadge, GroupCover } from "../../components/group-look";
 import { Press } from "../../components/motion";
@@ -16,7 +17,7 @@ import { Text } from "../../components/text";
 import { sheet, useColors } from "../../components/theme";
 import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
-import { formatDay } from "../../lib/format";
+import { paidText } from "../../lib/format";
 import { friendKey, invitation } from "../../lib/groups";
 import { feel } from "../../lib/haptics";
 import { useMe } from "../../lib/session";
@@ -26,11 +27,11 @@ import { openWhatsApp } from "../../lib/whatsapp";
 
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data, error, reload } = useLoad(() => api.group(id), id);
-  return data ? <Details group={data} /> : <Loading error={error} retry={reload} />;
+  const { data, error, reload, set } = useLoad(() => api.group(id), id);
+  return data ? <Details group={data} onChange={set} reload={reload} /> : <Loading error={error} retry={reload} />;
 }
 
-function Details({ group }: { group: GroupDetail }) {
+function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (group: GroupDetail) => void; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
   const me = useMe();
@@ -54,7 +55,9 @@ function Details({ group }: { group: GroupDetail }) {
       title={one.title}
       text={`${one.payer.isMe ? "You" : one.payer.name} paid ${formatRupees(one.amountPaise)}`}
       start={<DateTile date={new Date(one.paidAt)} />}
-      {...side(one.netPaise)}
+      {...side(one.sharePaise)}
+      {...(one.netPaise ? {} : { valueColor: colors.soft })}
+      state={paidText(one.sharePaise, one.netPaise, one.restPaise)}
       onPress={() => router.push({ pathname: "/payment/[id]", params: { id: one.id } })}
     />
   );
@@ -74,14 +77,14 @@ function Details({ group }: { group: GroupDetail }) {
         {alone ? null : (
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Faces people={members} size={42} />
+              <Faces onOrange people={members} size={42} />
             </View>
             <SmallButton label={inviting ? "Close" : "Invite"} name={inviting ? "Close the invite" : "Invite friends"} onPress={() => setInviting(!inviting)} />
           </View>
         )}
       </GroupCover>
       {inviting && !alone ? <InviteCard group={group} /> : null}
-      {alone ? <InviteCard group={group} /> : null}
+      {alone ? <InviteCard group={group} /> : <EarlierCard group={group} onChange={onChange} reload={reload} />}
       {alone ? null : (
         <Card title={`People (${members.length})`}>
           {members.map((member) => (
@@ -89,9 +92,9 @@ function Details({ group }: { group: GroupDetail }) {
               key={member.userId}
               title={member.isMe ? "You" : member.name}
               face={member}
-              text={member.netPaise > 0 ? "Owes you" : member.netPaise < 0 ? "You owe them" : undefined}
+              text={member.netPaise && !member.restPaise ? "Paid, not confirmed yet" : member.netPaise > 0 ? "Owes you" : member.netPaise < 0 ? "You owe them" : undefined}
               {...side(member.netPaise)}
-              button={member.netPaise < 0 ? "Repay" : undefined}
+              button={member.restPaise < 0 ? "Repay" : undefined}
               onPress={member.netPaise ? () => router.push({ pathname: "/friend/[key]", params: { key: friendKey(member) } }) : undefined}
             />
           ))}

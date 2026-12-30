@@ -40,7 +40,7 @@ async function work({ draft: given, made }: QuickSplit): Promise<Result | null> 
   let draft = given;
   try {
     if (draft.reading) draft = { ...draft, ...(await readScreenshot(draft.imageUri!)) };
-    const people = draft.group ? await friendsIn(await api.group(draft.group.id)) : await Promise.all(draft.split.friends.map((friend) => asFriend(friend.person)));
+    const people = draft.group ? await friendsIn(await api.group(draft.group.id), draft.leftOut) : await Promise.all(draft.split.friends.map((friend) => asFriend(friend.person)));
     draft = { ...draft, split: { payerIncluded: true, custom: false, friends: people.map((person) => ({ person, amountPaise: null })) } };
     const split = splitUnchecked(draft, people.length);
     const { amountPaise } = draft;
@@ -78,14 +78,14 @@ async function sendScreenshot(draft: Draft): Promise<Result | null> {
 function whyCheck({ amountPaise, status, split }: Draft): string {
   if (amountPaise === null) return "The amount could not be read. Tap to type it in.";
   if (status && STATUS_WARNINGS[status]) return `${STATUS_WARNINGS[status]} Tap to check it.`;
-  return split.friends.length ? "The amount is too small to split equally. Tap to check it." : "Nobody else is in this group now. Tap to choose who to split with.";
+  return split.friends.length ? "The amount is too small to split equally. Tap to check it." : "Nobody you picked is in this group now. Tap to choose who to split with.";
 }
 
 /** What was not finished when the app was last closed. */
 function loadWaiting(): QuickSplit[] {
   try {
     const list: QuickSplit[] = JSON.parse(readWaiting() ?? "[]");
-    return list.map((one) => ({ ...one, hidden: false, draft: { ...one.draft, paidAt: one.draft.paidAt && new Date(one.draft.paidAt) } }));
+    return list.map((one) => ({ ...one, hidden: false, draft: { ...one.draft, leftOut: one.draft.leftOut ?? [], paidAt: one.draft.paidAt && new Date(one.draft.paidAt) } }));
   } catch {
     return [];
   }
