@@ -2,6 +2,7 @@ import { formatRupees, type Claim, type Me } from "@slashit/core";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
+import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { notices, payments, people, shares } from "./schema";
 
@@ -70,56 +71,59 @@ type How = { /** The app knows that the other side has to confirm it. An older o
  * I say that these shares are paid. That confirms those of which the other side has said so already, and asks them about the rest.
  * Someone who is only a name cannot be asked, so then it is paid at once.
  */
-export async function markPaid(tx: Db, me: Me, ids: string[], now: Date, { confirms, about = "", all }: How): Promise<void> {
-  const open = (await hold(tx, me, ids)).filter((row) => !row.share.settledAt);
-  const confirmed = open.filter((row) => row.fromOther);
-  const rest = open.filter((row) => !row.fromOther);
-  const sure = rest.filter((row) => !confirms || !row.other);
-  const claims = rest.filter((row) => confirms && row.other && !row.share.claimedAt);
-  const text = (rows: Held[]) => titles(rows) + about;
+export const markPaid = (tx: Db, me: Me, ids: string[], now: Date, { confirms, about = "", all }: How): Promise<void> =>
+  logged(tx, me.id, now, inArray(shares.id, ids), async () => {
+    const open = (await hold(tx, me, ids)).filter((row) => !row.share.settledAt);
+    const confirmed = open.filter((row) => row.fromOther);
+    const rest = open.filter((row) => !row.fromOther);
+    const sure = rest.filter((row) => !confirms || !row.other);
+    const claims = rest.filter((row) => confirms && row.other && !row.share.claimedAt);
+    const text = (rows: Held[]) => titles(rows) + about;
 
-  if (confirmed.length) {
-    await tx.update(shares).set({ settledAt: now, settledBy: shares.claimedBy, ...UNCLAIMED, agreed: true }).where(inArray(shares.id, idsOf(confirmed)));
-    await tell(tx, me, now, confirmed, (row) => row.share.claimedBy, (rows) => `confirmed that ${rupees(me, rows)} is paid`);
-  }
-  if (sure.length) {
-    await tx.update(shares).set({ settledAt: now, settledBy: me.id, ...UNCLAIMED }).where(inArray(shares.id, idsOf(sure)));
-    const everything = (rows: Held[]) => `${rows.length === 1 ? "1 payment" : `${rows.length} payments`} between you${sum(me, rows) ? `, ${rupees(me, rows)} in all` : ""}`;
-    await tell(tx, me, now, sure, (row) => row.other, (rows) => (all ? "marked everything as paid" : `marked ${rupees(me, rows)} as paid`), { text: all ? everything : text });
-  }
-  if (claims.length) {
-    for (const [, theirs] of Map.groupBy(claims, (row) => row.other)) {
-      // Whoever gets the money can only lose by saying that it is there, so silence is a yes. Nobody gets rid of a debt that way.
-      const claimEnds = sum(me, theirs) < 0 ? null : new Date(now.getTime() + ANSWER_DAYS * 86_400_000);
-      await tx.update(shares).set({ claimedAt: now, claimedBy: me.id, claimEnds }).where(inArray(shares.id, idsOf(theirs)));
+    if (confirmed.length) {
+      await tx.update(shares).set({ settledAt: now, settledBy: shares.claimedBy, ...UNCLAIMED, agreed: true }).where(inArray(shares.id, idsOf(confirmed)));
+      await tell(tx, me, now, confirmed, (row) => row.share.claimedBy, (rows) => `confirmed that ${rupees(me, rows)} is paid`);
     }
-    const words = (rows: Held[]) => (sum(me, rows) > 0 ? `says you paid them ${rupees(me, rows)}` : sum(me, rows) < 0 ? `says they paid you ${rupees(me, rows)}` : "says everything between you is paid");
-    await tell(tx, me, now, claims, (row) => row.other, words, { asks: true, text });
-  }
-  // Nobody pays a share that they think is wrong.
-  const own = rest.filter((row) => row.friendId === me.id);
-  if (own.length) await tx.update(shares).set({ agreed: true }).where(inArray(shares.id, idsOf(own)));
-}
+    if (sure.length) {
+      await tx.update(shares).set({ settledAt: now, settledBy: me.id, ...UNCLAIMED }).where(inArray(shares.id, idsOf(sure)));
+      const everything = (rows: Held[]) => `${rows.length === 1 ? "1 payment" : `${rows.length} payments`} between you${sum(me, rows) ? `, ${rupees(me, rows)} in all` : ""}`;
+      await tell(tx, me, now, sure, (row) => row.other, (rows) => (all ? "marked everything as paid" : `marked ${rupees(me, rows)} as paid`), { text: all ? everything : text });
+    }
+    if (claims.length) {
+      for (const [, theirs] of Map.groupBy(claims, (row) => row.other)) {
+        // Whoever gets the money can only lose by saying that it is there, so silence is a yes. Nobody gets rid of a debt that way.
+        const claimEnds = sum(me, theirs) < 0 ? null : new Date(now.getTime() + ANSWER_DAYS * 86_400_000);
+        await tx.update(shares).set({ claimedAt: now, claimedBy: me.id, claimEnds }).where(inArray(shares.id, idsOf(theirs)));
+      }
+      const words = (rows: Held[]) => (sum(me, rows) > 0 ? `says you paid them ${rupees(me, rows)}` : sum(me, rows) < 0 ? `says they paid you ${rupees(me, rows)}` : "says everything between you is paid");
+      await tell(tx, me, now, claims, (row) => row.other, words, { asks: true, text });
+    }
+    // Nobody pays a share that they think is wrong.
+    const own = rest.filter((row) => row.friendId === me.id);
+    if (own.length) await tx.update(shares).set({ agreed: true }).where(inArray(shares.id, idsOf(own)));
+  });
 
 /** I say that these shares are not paid: I take back what I said, or do not confirm what the other side said. */
-export async function markUnpaid(tx: Db, me: Me, ids: string[], now: Date): Promise<void> {
-  const marked = (await hold(tx, me, ids)).filter(({ share }) => share.settledAt || share.claimedAt);
-  if (!marked.length) return;
-  await tx.update(shares).set({ settledAt: null, settledBy: null, ...UNCLAIMED }).where(inArray(shares.id, idsOf(marked)));
-  await tell(tx, me, now, marked.filter((row) => row.fromOther), (row) => row.share.claimedBy, (rows) => `says ${rupees(me, rows)} is not paid yet`);
-  await tell(tx, me, now, marked.filter((row) => !row.fromOther), (row) => row.other, (rows) => `marked ${rupees(me, rows)} as not paid`);
-}
+export const markUnpaid = (tx: Db, me: Me, ids: string[], now: Date): Promise<void> =>
+  logged(tx, me.id, now, inArray(shares.id, ids), async () => {
+    const marked = (await hold(tx, me, ids)).filter(({ share }) => share.settledAt || share.claimedAt);
+    if (!marked.length) return;
+    await tx.update(shares).set({ settledAt: null, settledBy: null, ...UNCLAIMED }).where(inArray(shares.id, idsOf(marked)));
+    await tell(tx, me, now, marked.filter((row) => row.fromOther), (row) => row.share.claimedBy, (rows) => `says ${rupees(me, rows)} is not paid yet`);
+    await tell(tx, me, now, marked.filter((row) => !row.fromOther), (row) => row.other, (rows) => `marked ${rupees(me, rows)} as not paid`);
+  });
 
 /** I say whether my own shares are right. The payer hears it when one is not, because only they can change it. */
-async function agree(tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<void> {
-  const mine = (await hold(tx, me, ids)).filter((row) => row.friendId === me.id && !row.share.settledAt && row.share.agreed !== yes);
-  if (!mine.length) return;
-  await tx.update(shares).set({ agreed: yes }).where(inArray(shares.id, idsOf(mine)));
-  // Everyone who agrees at once would only be noise.
-  for (const { share, payerId, ...payment } of mine)
-    if (!yes || share.agreed === false)
-      await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }));
-}
+const agree = (tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<void> =>
+  logged(tx, me.id, now, inArray(shares.id, ids), async () => {
+    const mine = (await hold(tx, me, ids)).filter((row) => row.friendId === me.id && !row.share.settledAt && row.share.agreed !== yes);
+    if (!mine.length) return;
+    await tx.update(shares).set({ agreed: yes }).where(inArray(shares.id, idsOf(mine)));
+    // Everyone who agrees at once would only be noise.
+    for (const { share, payerId, ...payment } of mine)
+      if (!yes || share.agreed === false)
+        await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }));
+  });
 
 /** Finds a share of mine, or one of a payment that I made. Returns its payment. */
 async function find(tx: Db, me: Me, shareId: string, side: "either" | "friend"): Promise<string> {

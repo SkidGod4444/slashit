@@ -3,7 +3,7 @@ import { and, desc, eq, exists, inArray, isNotNull, isNull, max, ne, notExists, 
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
-import { friendRequests, groupMembers, payments, people, shares, users } from "./schema";
+import { friendRequests, groupMembers, history, payments, people, shares, users } from "./schema";
 
 // A friend is linked to an account by its proved email address, because that account said yes to a friend request, or because
 // the two people share a group or a payment. Numbers are only what people say they are, so an equal number never links anyone.
@@ -70,6 +70,8 @@ async function link(tx: Db, ownerId: string, id: string, accountId: string): Pro
   const [before] = await tx.select({ id: people.id }).from(people).where(and(eq(people.ownerId, ownerId), eq(people.accountId, accountId), isNotNull(people.removedAt)));
   if (before) {
     const both = tx.select({ id: shares.paymentId }).from(shares).where(eq(shares.personId, id));
+    // What happened to them comes along, also in payments that are deleted by now.
+    await tx.update(history).set({ personId: id }).where(and(eq(history.personId, before.id), notInArray(history.paymentId, both)));
     await tx.update(shares).set({ personId: id }).where(and(eq(shares.personId, before.id), notInArray(shares.paymentId, both)));
     // Someone can be in one payment twice, as who they were and who they are now. Then the first of the two stays, as a name.
     await tx.update(people).set({ accountId: null }).where(eq(people.id, before.id));

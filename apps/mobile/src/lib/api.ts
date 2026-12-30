@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 
@@ -96,6 +96,7 @@ export const api = {
   activity: () => call<Activity[]>("GET", "/activity"),
   balances: () => call<Balances>("GET", "/balances"),
   friend: (key: FriendKey) => call<FriendDetail>("GET", `/balances/${key}`),
+  history: (key: FriendKey) => call<History>("GET", `/balances/${key}/history`),
   /** Makes a link for what a friend owes, and gives the same one for the same shares. */
   payLink: (shareIds: string[]) => call<{ code: string }>("POST", "/pay-links", { shareIds }),
   payRequest: (code: string) => call<PayRequest>("GET", `/pay-links/${code}`),

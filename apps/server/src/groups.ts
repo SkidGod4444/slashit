@@ -1,7 +1,8 @@
 import { INVITE_LENGTH, INVITE_LETTERS, readInvite, type Group, type GroupDetail, type GroupMember, type GroupPayment, type Invite, type Me } from "@slashit/core";
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { cutsOf, leftOf, sharesWith, type Debt } from "./cut";
 import type { Db } from "./db";
 import { earlierSplit, payersBefore } from "./earlier";
 import { HttpError, notFound } from "./errors";
@@ -15,14 +16,16 @@ const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS
 const isIn = (db: Db, userId: string, groupId: string) => db.$count(groupMembers, and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
 
 /** The groups I am in, the one I joined last first. */
-export async function listGroups(db: Db, me: Me, only?: string): Promise<Group[]> {
+export const listGroups = async (db: Db, me: Me): Promise<Group[]> => (await readGroups(db, me)).list;
+
+async function readGroups(db: Db, me: Me, only?: string): Promise<{ list: Group[]; cuts: Map<string, number> }> {
   const found = await db
     .select({ id: groups.id, name: groups.name, ownerId: groups.ownerId })
     .from(groupMembers)
     .innerJoin(groups, eq(groups.id, groupMembers.groupId))
     .where(and(eq(groupMembers.userId, me.id), only ? eq(groups.id, only) : undefined))
     .orderBy(desc(groupMembers.joinedAt), groups.id);
-  if (!found.length) return [];
+  if (!found.length) return { list: [], cuts: new Map() };
   const ids = found.map((group) => group.id);
   const [members, open] = await Promise.all([
     db
@@ -32,14 +35,16 @@ export async function listGroups(db: Db, me: Me, only?: string): Promise<Group[]
       .leftJoin(people, and(eq(people.ownerId, me.id), eq(people.accountId, users.id), isNull(people.removedAt)))
       .where(inArray(groupMembers.groupId, ids))
       .orderBy(asc(groupMembers.joinedAt), users.id),
-    sharesWith(db, me, ids, "open"),
+    sharesWith(db, me, null, "open"),
   ]);
-  return found.map(({ ownerId, ...group }) => {
+  const cuts = cutsOf(open);
+  const list = found.map(({ ownerId, ...group }) => {
     const debts = open.filter((debt) => debt.groupId === group.id);
     return {
       ...group,
       mine: ownerId === me.id,
       netPaise: net(debts),
+      leftPaise: left(cuts, debts),
       members: members
         .filter((row) => row.groupId === group.id)
         .map(({ user, known }): GroupMember => ({
@@ -54,27 +59,21 @@ export async function listGroups(db: Db, me: Me, only?: string): Promise<Group[]
           isMe: user.id === me.id,
           netPaise: net(debts.filter((debt) => debt.userId === user.id)),
           restPaise: net(debts.filter((debt) => debt.userId === user.id && !debt.claimed)),
+          leftPaise: left(cuts, debts.filter((debt) => debt.userId === user.id)),
         })),
     };
   });
+  return { list, cuts };
 }
 
-type Debt = { groupId: string | null; paymentId: string; userId: string | null; paise: number; /** One of the two says it is paid already. */ claimed: boolean; settled: boolean };
-const net = (debts: Debt[]) => debts.reduce((total, debt) => total + debt.paise, 0);
-
-/** What was split between me and others in these groups, or only what is still open of it. Below zero is what I owe. */
-async function sharesWith(db: Db, me: Me, groupIds: string[], which: "open" | "all"): Promise<Debt[]> {
-  const rows = await db
-    .select({ groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paise: shares.amountPaise, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
-    .from(shares)
-    .innerJoin(payments, eq(payments.id, shares.paymentId))
-    .innerJoin(people, eq(people.id, shares.personId))
-    .where(and(inArray(payments.groupId, groupIds), which === "open" ? isNull(shares.settledAt) : undefined, or(eq(payments.payerId, me.id), eq(people.accountId, me.id))));
-  return rows.map(({ payerId, paise, friend, ...row }) => (payerId === me.id ? { ...row, userId: friend, paise } : { ...row, userId: payerId, paise: -paise }));
-}
+const net = (debts: { paise: number }[]) => debts.reduce((total, debt) => total + debt.paise, 0);
+const left = (cuts: Map<string, number>, debts: Pick<Debt, "shareId" | "paise">[]) => debts.reduce((total, debt) => total + leftOf(cuts, debt), 0);
 
 export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail> {
-  const [group] = await listGroups(db, me, id);
+  const {
+    list: [group],
+    cuts,
+  } = await readGroups(db, me, id);
   if (!group) throw notFound();
   const payer = alias(users, "payer");
   const [[row], made, split, earlier] = await Promise.all([
@@ -105,6 +104,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
         amountPaise: payment.amountPaise,
         payer: { name: nameOf(known, payer), isMe: payer.id === me.id },
         netPaise: net(open),
+        leftPaise: left(cuts, open),
         restPaise: net(open.filter((debt) => !debt.claimed)),
         sharePaise: net(mine),
       };

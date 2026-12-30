@@ -82,7 +82,9 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
       close
       title="Repay"
       footer={
-        netPaise > 0 && !to.isMe && !taken ? (
+        netPaise > 0 && person.isMe && to.key ? (
+          <Action label="See what's left to pay" onPress={() => router.replace({ pathname: "/adjusted/[key]", params: { key: to.key! } })} />
+        ) : netPaise > 0 && !to.isMe && !taken ? (
           <Repay
             to={{ name: to.name, upiId: to.upiId }}
             paise={netPaise}
@@ -102,7 +104,7 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
         {netPaise > 0 ? <Text style={[styles.figure, { color: colors.owe }]}>{formatRupees(netPaise)}</Text> : null}
       </View>
       {open.length ? (
-        <Card title="What it is for" help={to.isMe ? "This is what your friend sees." : taken ? `${person.name} has SlashIt too, and can repay this there.` : null}>
+        <Card title="What it is for" help={to.key ? `${to.name} owes you too, so less may be left to pay.` : to.isMe ? "This is what your friend sees." : taken ? `${person.name} has SlashIt too, and can repay this there.` : null}>
           {open.map(row)}
         </Card>
       ) : null}

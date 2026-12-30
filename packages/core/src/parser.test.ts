@@ -79,6 +79,12 @@ test("rupees in words", () => {
 describe("payee", () => {
   const payee = (...rows: Parameters<typeof screen>) => parse(...rows).payee;
   test("on the line below the label", () => expect(payee("Paid to", "Sharma Sweets")).toBe("Sharma Sweets"));
+  test("a capital I that was read as a small L", () => {
+    expect(payee("Paid to", "MR ANUP CHATTERJl")).toBe("MR ANUP CHATTERJI");
+    expect(payee("Paid to", "lNDlA STORES")).toBe("INDIA STORES");
+    expect(payee("Paid to", "Rahul Lal")).toBe("Rahul Lal");
+    expect(payee("Paid to", "McDonald's Noida")).toBe("McDonald's Noida");
+  });
   test("a UPI ID or account number is not a name", () => {
     expect(payee("To: shop@upi")).toBeNull();
     expect(payee("Paid to", "XXXXXX1234")).toBeNull();

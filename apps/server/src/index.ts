@@ -19,5 +19,5 @@ async function open() {
 }
 
 const { db } = await open();
-const server = Bun.serve({ port: config.port, fetch: createApp({ db, ...config }) });
+const server = Bun.serve({ port: config.port, fetch: createApp({ db, note: (line) => console.warn(line), ...config }) });
 console.log(`SlashIt server on ${server.url} using ${config.databaseUrl ? "Postgres" : "a local database in .data"}, ${config.files ? "with" : "without"} pictures, ${config.push ? "with" : "without"} notifications to phones`);

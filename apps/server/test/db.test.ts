@@ -73,6 +73,10 @@ test("everything can be copied into an empty database, and only into an empty on
   expect(await all(copy.db)).toEqual(before);
   await expect(copyData(t.db, copy.db)).rejects.toThrow("already accounts");
   expect(await all(copy.db)).toEqual(before);
+  // What happens next gets a number of its own.
+  const [last] = before[tables.indexOf(schema.history)]!.slice(-1) as [typeof schema.history.$inferSelect];
+  const { id, ...step } = last;
+  expect((await copy.db.insert(schema.history).values(step).returning({ id: schema.history.id }))[0]!.id).toBeGreaterThan(id);
   await copy.close();
 });
 

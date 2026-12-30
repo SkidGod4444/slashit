@@ -7,4 +7,4 @@ import { createApp } from "./http";
 const { databaseUrl, ...config } = readConfig(process.env);
 if (!databaseUrl) throw new Error("Neon gave no DATABASE_URL");
 
-export default { fetch: createApp({ db: openPostgres(databaseUrl).db, ...config }) };
+export default { fetch: createApp({ db: openPostgres(databaseUrl).db, note: (line) => console.warn(line), ...config }) };

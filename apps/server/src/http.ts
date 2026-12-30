@@ -8,6 +8,7 @@ import { splitEarlierPayments } from "./earlier";
 import { HttpError, notFound, reason } from "./errors";
 import { writeLinks, type Files } from "./files";
 import { changeCode, createGroup, deleteGroup, getGroup, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
+import { getHistory } from "./history";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
@@ -29,6 +30,8 @@ export type Deps = {
   androidApps?: AndroidApp[];
   /** Sends notices to phones. Without it they are only in the app's list. */
   push?: Push;
+  /** Writes down each request that was refused. */
+  note?: (line: string) => void;
   now?: () => Date;
   /** Lets a browser call the API. Only for trying the app on the web. */
   webOrigin?: string;
@@ -38,7 +41,13 @@ type Context = { db: Db; files?: Files; androidApps: AndroidApp[]; now: Date; /*
 type Route = { method: string; path: RegExp } & ({ open: (c: Context) => Promise<unknown> } | { run: (c: Context, me: Me, sessionId: string) => Promise<unknown> });
 
 const ID = "([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})";
-const path = (text: string) => new RegExp(`^${text.replaceAll(":id", ID)}$`);
+/** What each address is called in the log, such as "/invites/:x/join". */
+const names = new Map<RegExp, string>();
+function path(text: string): RegExp {
+  const made = new RegExp(`^${text.replaceAll(":id", ID)}$`);
+  names.set(made, text.replace(/\([^)]*\)|:id/g, ":x"));
+  return made;
+}
 
 const routes: Route[] = [
   { method: "GET", path: path("/health"), open: async ({ db }) => (await db.execute("SELECT 1"), { ok: true }) },
@@ -86,6 +95,7 @@ const routes: Route[] = [
   { method: "GET", path: path("/activity"), run: (c, me) => getActivity(c.db, me) },
   { method: "GET", path: path("/balances"), run: (c, me) => getBalances(c.db, me) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => getFriend(c.db, me, c.params[0]!) },
+  { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/history"), run: (c, me) => getHistory(c.db, me, c.params[0]!) },
   { method: "DELETE", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => unfriend(c.db, me, c.params[0]!, c.now) },
   { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: (c, me) => settleAll(c.db, me, c.params[0]!, c.now, c.confirms) },
   { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/answer"), run: async (c, me) => answerClaims(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
@@ -118,7 +128,7 @@ const routes: Route[] = [
 
 const LOOK_EVERY = 10 * 60_000;
 
-export function createApp({ db, accounts, files, push, androidApps = [], now = () => new Date(), webOrigin }: Deps): (req: Request) => Promise<Response> {
+export function createApp({ db, accounts, files, push, androidApps = [], note = () => {}, now = () => new Date(), webOrigin }: Deps): (req: Request) => Promise<Response> {
   const headers: Record<string, string> = webOrigin
     ? { "access-control-allow-origin": webOrigin, "access-control-allow-headers": `authorization, content-type, ${CONFIRMS}`, "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" }
     : {};
@@ -136,11 +146,13 @@ export function createApp({ db, accounts, files, push, androidApps = [], now = (
 
   return async (req) => {
     if (webOrigin && req.method === "OPTIONS") return reply(204);
+    let asked = "an unknown address";
     try {
       const { pathname } = new URL(req.url);
       for (const route of routes) {
         const match = route.method === req.method ? route.path.exec(pathname) : null;
         if (!match) continue;
+        asked = names.get(route.path)!;
         const token = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
         const context: Context = { db, files, androidApps, now: now(), confirms: req.headers.has(CONFIRMS), params: match.slice(1), body: (schema, most) => readBody(req, schema, most), picture: () => readBytes(req, MAX_PICTURE_BYTES, "This picture is too large. Choose a smaller one") };
         let result: unknown;
@@ -158,7 +170,11 @@ export function createApp({ db, accounts, files, push, androidApps = [], now = (
       }
       throw notFound();
     } catch (error) {
-      if (error instanceof HttpError) return reply(error.status, { error: error.code, message: error.message, ...error.extra });
+      if (error instanceof HttpError) {
+        // Only which kind of request it was and why it was refused. The address itself can hold names and codes.
+        note(`Refused ${req.method} ${asked}: ${error.status} ${error.code}`);
+        return reply(error.status, { error: error.code, message: error.message, ...error.extra });
+      }
       console.error(reason(error));
       return reply(500, { error: "server_error", message: "Something went wrong. Try again" });
     }

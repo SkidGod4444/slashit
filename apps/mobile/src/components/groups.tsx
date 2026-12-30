@@ -35,7 +35,7 @@ export function Groups({ groups }: { groups: Group[] }) {
   );
 }
 
-function GroupCard({ group: { name, members, netPaise }, onPress }: { group: Group; onPress: () => void }) {
+function GroupCard({ group: { name, members, netPaise: all, leftPaise: netPaise = all }, onPress }: { group: Group; onPress: () => void }) {
   const colors = useColors();
   const others = members.filter((member) => !member.isMe);
   const state = netPaise > 0 ? `you get ${roundRupees(netPaise)}` : netPaise < 0 ? `you owe ${roundRupees(-netPaise)}` : others.length ? "settled" : "only you so far";

@@ -2,15 +2,16 @@ import { useObserve } from "expo-observe";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
 import { Image, StyleSheet, useWindowDimensions, View, type ImageSourcePropType } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue, withDelay, withRepeat, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useFirstScreen } from "../lib/first-screen";
 import { feel } from "../lib/haptics";
 import { WINTER } from "../lib/season";
 import { BOUNCE } from "./motion";
+import { Text } from "./text";
 import { useColors } from "./theme";
 
-const COIN = require("../../assets/images/opening/coin.png");
+export const COIN = require("../../assets/images/opening/coin.png");
 const HALVES = [require("../../assets/images/opening/half-top.png"), require("../../assets/images/opening/half-bottom.png")];
 const SNOW = WINTER ? [require("../../assets/images/opening/snow-top.png"), require("../../assets/images/opening/snow-bottom.png")] : [];
 const PICTURES = 1 + HALVES.length + SNOW.length;
@@ -37,7 +38,7 @@ const MOST_FRAMES = 45;
 const LONGEST_WAIT = 2500;
 
 /** The first thing you see: the coin from the splash screen is sliced, and the orange behind it parts along the same line to show the app. */
-export function Opening({ ready }: { /** Whether the app behind it can be shown. */ ready: boolean }) {
+export function Opening({ ready, updating }: { /** Whether the app behind it can be shown. */ ready: boolean; /** Whether that is because a new version is on its way. */ updating: boolean }) {
   const colors = useColors();
   const still = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -96,7 +97,15 @@ export function Opening({ ready }: { /** Whether the app behind it can be shown.
     };
   }, [start, still, blade, apart, fallen, gone]);
 
-  const whole = useAnimatedStyle(() => ({ opacity: apart.get() > 0 ? 0 : 1 }));
+  // The coin spins while a new version is on its way, as it does wherever something loads, and faces you again before it is cut.
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (!updating || still) return;
+    turn.set(withRepeat(withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.quad) }), -1));
+    return () => turn.set(withTiming(turn.get() < 0.5 ? 0 : 1, { duration: 200 }));
+  }, [updating, still, turn]);
+
+  const whole = useAnimatedStyle(() => ({ opacity: apart.get() > 0 ? 0 : 1, transform: [{ scaleX: Math.cos(2 * Math.PI * turn.get()) }] }));
   const halves = useAnimatedStyle(() => ({ opacity: apart.get() > 0 ? 1 : 0 }));
   const streak = useAnimatedStyle(() => ({
     opacity: Math.sin(Math.PI * blade.get()),
@@ -106,7 +115,7 @@ export function Opening({ ready }: { /** Whether the app behind it can be shown.
   if (over) return null;
   const count = () => setDrawn((n) => n + 1);
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.middle]}>
+    <View accessibilityElementsHidden={!updating} importantForAccessibility={updating ? "auto" : "no-hide-descendants"} style={[StyleSheet.absoluteFill, styles.middle]}>
       {[-1, 1].map((side) => (
         <Sheet key={side} side={side} far={far} gone={gone} color={colors.brand} />
       ))}
@@ -126,6 +135,13 @@ export function Opening({ ready }: { /** Whether the app behind it can be shown.
         ))}
       </Animated.View>
       <Animated.View style={[styles.streak, streak]} />
+      {updating ? (
+        <Animated.View entering={FadeIn.duration(250)} exiting={FadeOut.duration(150)} style={styles.updating}>
+          <Text accessibilityLiveRegion="polite" style={styles.words}>
+            Updating SlashIt
+          </Text>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
@@ -162,5 +178,7 @@ function Picture({ source, onDrawn }: { source: ImageSourcePropType; onDrawn: ()
 const styles = StyleSheet.create({
   middle: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   picture: { position: "absolute", width: SIZE, height: SIZE },
+  updating: { position: "absolute", top: "50%", marginTop: SIZE / 2 + 26 },
+  words: { fontSize: 19, lineHeight: 26, fontWeight: "600", color: "#FFFFFF" },
   streak: { position: "absolute", width: 5, height: SIZE * 1.3, borderRadius: 3, backgroundImage: "linear-gradient(to bottom, #FFFFFF00, #FFFFFF 50%, #FFFFFF00)" },
 });

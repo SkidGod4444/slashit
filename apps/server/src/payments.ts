@@ -1,10 +1,12 @@
 import { formatRupees, IMAGE_DAYS, imageEnded, type Me, type Payment, type Reading } from "@slashit/core";
 import { and, eq, exists, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { cutsWith } from "./cut";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { removePicture, replacePicture, type Files } from "./files";
 import { groupFor } from "./groups";
+import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
 import { groupMembers, groups, payments, people, readings, shares, users } from "./schema";
@@ -29,7 +31,7 @@ export async function createPayment(db: Db, me: Me, id: string, input: PaymentFi
     const groupId = await groupFor(tx, me, input.groupId, null);
     const added = await tx.insert(payments).values({ id, payerId: me.id, groupId, ...columns(input) }).onConflictDoNothing().returning({ id: payments.id });
     if (added.length) {
-      await saveShares(tx, id, input);
+      await saveShares(tx, me, id, input, now);
       const { amountPaise, payee, paidAt, upiRef, sourceApp } = input;
       if (reading) await tx.insert(readings).values({ paymentId: id, ...reading, saved: { amountPaise, payee, paidAt, upiRef, sourceApp } });
       await tellFriends(tx, me, id, input, new Map(), now);
@@ -56,7 +58,7 @@ export async function updatePayment(db: Db, me: Me, id: string, input: PaymentFi
     }
     await tx.update(payments).set({ groupId, ...columns(input), updatedAt: sql`now()` }).where(eq(payments.id, id));
     const before = await sharesOf(tx, id);
-    await saveShares(tx, id, input);
+    await saveShares(tx, me, id, input, now);
     await tellFriends(tx, me, id, input, before, now);
   });
   return getPayment(db, me, id, now);
@@ -83,9 +85,12 @@ export async function changeImage(db: Db, files: Files | undefined, me: Me, id: 
 
 export async function deletePayment(db: Db, files: Files | undefined, me: Me, id: string, now: Date): Promise<void> {
   const image = await db.transaction(async (tx) => {
-    const split = await sharesOf(tx, id);
-    const [gone] = await tx.delete(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ note: payments.note, payee: payments.payee, image: payments.image });
+    const mine = and(eq(payments.id, id), eq(payments.payerId, me.id));
+    // As when it is changed: whoever is marking a share as paid right now goes first.
+    const [gone] = await tx.select({ note: payments.note, payee: payments.payee, image: payments.image }).from(payments).where(mine).for("no key update");
     if (!gone) throw notFound();
+    const split = await sharesOf(tx, id);
+    await logged(tx, me.id, now, eq(shares.paymentId, id), () => tx.delete(payments).where(mine), { deleted: true });
     for (const { userId, paise } of split.values())
       await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} deleted a payment`, text: `${titleOf(gone)}. Your share was ${formatRupees(paise)}` }));
     return gone.image;
@@ -156,6 +161,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
     .where(eq(shares.paymentId, id))
     .orderBy(shares.position);
   const owes = rows.some((row) => row.userId === me.id);
+  const cuts = mine || owes ? await cutsWith(db, me) : new Map<string, number>();
   const ended = imageEnded(rows.map(({ share }) => share), now);
   return {
     id: payment.id,
@@ -168,7 +174,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
     sourceApp: payment.sourceApp,
     image: mine && !ended ? payment.image : null,
     imageKept: mine && ended && payment.image !== null,
-    payer: { name: nameOf(null, payer), upiId: mine || owes ? payer.upiId : null, isMe: mine },
+    payer: { name: nameOf(null, payer), upiId: mine || owes ? payer.upiId : null, isMe: mine, ...(owes && !mine ? { key: `u_${payment.payerId}` } : {}) },
     group,
     payerPaise: payment.amountPaise - rows.reduce((sum, { share }) => sum + share.amountPaise, 0),
     shares: rows.map(({ share, name, phone, userId, joined, settlerName }) => ({
@@ -184,6 +190,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
       settledBy: settledBy(me, share, settlerName),
       claim: claimOf(me, share, settlerName, mine || userId === me.id),
       agreed: share.agreed,
+      cutPaise: cuts.get(share.id) ?? 0,
     })),
   };
 }
@@ -191,26 +198,27 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
 const personIds = (input: Pick<PaymentFields, "shares">) => input.shares.map((share) => share.personId);
 
 /** Writes the split. What was said about a share, such as that it is paid, stays only if its amount has not changed. Someone who said that it is wrong is asked again. */
-export async function saveShares(tx: Db, paymentId: string, input: Pick<PaymentFields, "shares">) {
-  await tx.delete(shares).where(and(eq(shares.paymentId, paymentId), notInArray(shares.personId, personIds(input))));
-  const same = sql`${shares.amountPaise} = excluded.amount_paise`;
-  await tx
-    .insert(shares)
-    .values(input.shares.map((share, position) => ({ paymentId, position, ...share })))
-    .onConflictDoUpdate({
-      target: [shares.paymentId, shares.personId],
-      set: {
-        position: sql`excluded.position`,
-        amountPaise: sql`excluded.amount_paise`,
-        settledAt: sql`CASE WHEN ${same} THEN ${shares.settledAt} END`,
-        settledBy: sql`CASE WHEN ${same} THEN ${shares.settledBy} END`,
-        claimedAt: sql`CASE WHEN ${same} THEN ${shares.claimedAt} END`,
-        claimedBy: sql`CASE WHEN ${same} THEN ${shares.claimedBy} END`,
-        claimEnds: sql`CASE WHEN ${same} THEN ${shares.claimEnds} END`,
-        agreed: sql`CASE WHEN ${same} THEN NULLIF(${shares.agreed}, false) END`,
-      },
-    });
-}
+export const saveShares = (tx: Db, me: Me, paymentId: string, input: Pick<PaymentFields, "shares">, now: Date): Promise<void> =>
+  logged(tx, me.id, now, eq(shares.paymentId, paymentId), async () => {
+    await tx.delete(shares).where(and(eq(shares.paymentId, paymentId), notInArray(shares.personId, personIds(input))));
+    const same = sql`${shares.amountPaise} = excluded.amount_paise`;
+    await tx
+      .insert(shares)
+      .values(input.shares.map((share, position) => ({ paymentId, position, ...share })))
+      .onConflictDoUpdate({
+        target: [shares.paymentId, shares.personId],
+        set: {
+          position: sql`excluded.position`,
+          amountPaise: sql`excluded.amount_paise`,
+          settledAt: sql`CASE WHEN ${same} THEN ${shares.settledAt} END`,
+          settledBy: sql`CASE WHEN ${same} THEN ${shares.settledBy} END`,
+          claimedAt: sql`CASE WHEN ${same} THEN ${shares.claimedAt} END`,
+          claimedBy: sql`CASE WHEN ${same} THEN ${shares.claimedBy} END`,
+          claimEnds: sql`CASE WHEN ${same} THEN ${shares.claimEnds} END`,
+          agreed: sql`CASE WHEN ${same} THEN NULLIF(${shares.agreed}, false) END`,
+        },
+      });
+  });
 
 async function duplicate(tx: Db, me: Me, upiRef: string | null) {
   const paymentId = upiRef ? (await findByRef(tx, me, upiRef)).paymentId : null;

@@ -11,12 +11,13 @@
     },
     "apps/mobile": {
       "name": "@slashit/mobile",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@clerk/expo": "4.18.11",
         "@slashit/core": "workspace:*",
         "expo": "~58.1.5",
         "expo-application": "~58.1.2",
+        "expo-asset": "~58.0.21",
         "expo-battery": "~58.0.4",
         "expo-clipboard": "~58.0.4",
         "expo-constants": "~58.0.16",

@@ -34,8 +34,9 @@ export function monthName(month: string): string {
 }
 export const shortMonth = (date: Date) => monthShort.format(date).slice(0, 3);
 
-/** Whether what was split in a payment is paid: all of it, what is still open, and what nobody says is paid yet. */
-export const paidText = (paise: number, open: number, rest: number) => (!open ? "paid" : !rest ? "not confirmed" : open === paise ? "unpaid" : `${roundRupees(Math.abs(open))} unpaid`);
+/** Whether what was split in a payment is paid: all of it, what is still open, what nobody says is paid yet, and what is left once the rest is adjusted. */
+export const paidText = (paise: number, open: number, rest: number, left = open) =>
+  !open ? "paid" : !rest ? "not confirmed" : !left ? "adjusted" : left === paise ? "unpaid" : `${roundRupees(Math.abs(left))} unpaid`;
 
 /** For totals and lists, where paise only get in the way. Anything under a rupee is still shown as it is. */
 export const roundRupees = (paise: number) => formatRupees(Math.abs(paise) < 100 ? paise : Math.round(paise / 100) * 100);

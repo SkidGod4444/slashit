@@ -124,6 +124,7 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 - **What members see:** each other's name and number, and every payment made for the group, with names and amounts. The UPI ID of the payer shows only to those with a share, and marking as paid stays with the two people of a share. The join screen says this before joining.
 - **The maker** can rename the group, change the code, take people out and delete it. Taking someone out changes the code too. Others can leave. Payments stay as they are in every case.
 - A group has at most 50 people. Its maker hears when someone joins.
+- **Next to each member** is what is left between you in this group, after what you two owe each other elsewhere is adjusted (see below). It says so: "₹783 adjusted with what you owe them". Tapping it opens "How it adds up". The orange cover, the group on Home and each payment show what is left too. "Repay" shows only when you owe them something here.
 - **Someone joins later:** whoever paid for something before that sees "Split earlier payments with them?" on the group's page, with how much it comes to. "Split equally" asks once more and then adds them to all of those payments. "Leave out" makes the question go away on that phone. It never happens by itself, because anyone with the link can join, and it changes what others owe.
   - Only the payer can do it, for their own payments, as with any other change to a payment.
   - It is offered for payments that everyone who was in the group then shares equally. One with typed amounts, for only some of the group, or with someone who is only a name can still be changed by hand. The name can be the very person who has now joined.
@@ -191,6 +192,7 @@ Three kinds of image come in, and all are supported:
 - What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.
 - Small vibrations (`expo-haptics`) answer a choice, something opening, a payment being saved or marked as paid, and a mistake. On Android they follow the phone's own touch feedback setting.
 - The app opens on the gold coin. It is sliced in two, and the orange behind it parts along the same line to show the app, in about a second and a half. Phones set to reduce motion skip this.
+- **When a new version is on its way,** the coin spins behind the opening instead, with "Updating SlashIt" under it. Then the app starts again with it (see Expo Update).
 - In winter the logo has snow on it. `WINTER` in `apps/mobile/app.config.ts` switches the app icon, the logo on Home and the snow in the opening. The icon changes only with a new build. The drawings are in `apps/mobile/assets/logo`.
 
 ### Notifications
@@ -254,6 +256,24 @@ SlashIt is made for people who do not read screens. So whatever the app can do o
 
 - "Send on WhatsApp" shows when they owe you. It covers the full balance (see Send). When you owe them, there is "Repay" instead.
 - Tapping a payment opens it.
+- **"How it adds up"** is there when both of you owe the other something. The open payments then have a plus or a minus, each one names its group, and says "adjusted" or how much of it is left.
+- **History** is like the passbook of a bank: every step between the two of you, newest first, with who did it, what it added or took away, and what was left after it. Both see the same steps, each from their own side.
+  - It has a payment being added, changed or deleted, someone being taken out of it, and everything about paid, not paid, confirmed and wrong. A step that changes nothing yet, such as "said it's paid", says "No change".
+  - The server compares the shares before and after each change and writes down the difference (`logged` in `apps/server/src/history.ts`), whichever version of the app asked for it. Everything that changes a share has to go through it.
+  - What was left is counted back from the balance of now, so the newest line always agrees with every other screen.
+  - A deleted payment stays in the history with its name and amount. What happened before 2026-12-30 is there as far as it was still known: when a payment was added, and when it was paid.
+
+### When two people owe each other
+
+Someone gives you ₹1,000 for a party. You pay for it in the group, and their share of that is ₹783. Nobody should pay anyone ₹1,000 or ₹783: their money went into their share, and ₹217 of it is left.
+
+- **The smaller side is adjusted.** It goes off both sides, wherever it comes from: a group, another group, or a payment without one. What is left between the two does not change, only where it shows. So nobody is asked to confirm it, and nothing about it is stored.
+- **The order:** first everything in one group is taken together, then groups are cleared before what was split outside of them, and the oldest payment goes first. Both people get the same answer, also when one of them has left the group.
+- **"How it adds up"** explains it with the real amounts: what each of you owes the other, what is adjusted, what is left, and where it is left. It opens from the group, the friend, the payment, and wherever a share that is adjusted would otherwise be asked for in full.
+- **A single adjusted share is not asked for.** Its payment, the page after saving a split and a link for only that share lead to "How it adds up" instead, and from there to the friend, where "Repay" and "Send on WhatsApp" cover everything between the two. Marking such a share as paid still works, after a question. Home counts only what is left as unpaid, and swiping such a payment opens it instead of marking it.
+- **Money that was given and spent together** needs no loan and no write-off: split what it was spent on, and it is used up by their share. If the rest was spent too, "Mark all as paid" on the friend's page closes it, once the other one confirms.
+- The people in a group see only what is between them and someone else, never what two others owe each other elsewhere.
+- The sum is `cutShares` in `packages/core/src/cut.ts`, and `apps/server/src/cut.ts` gives it the shares. Every page takes its amounts from there.
 
 ### Payment
 
@@ -373,6 +393,7 @@ The text reader is a local module because the existing community packages have n
 | group_members | group_id, user_id, joined_at |
 | payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional) |
 | shares | id, payment_id, person_id, amount_paise, settled_at, settled_by, claimed_at, claimed_by and claim_ends (someone says it is paid, it is not confirmed, and when no answer counts as yes), agreed (whether the friend says it is right, empty until they do) |
+| history | id, payment_id (stays after the payment is deleted), payer_id, person_id, actor_id (nobody when no answer counted as yes), kind, title, amount_paise, was_paise, change_paise, created_at. One for each step of each share |
 | pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |
 | notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), created_at, seen_at, pushed_at |
 | devices | token (the phone's address), user_id, session_id (at Clerk), asks (whether its app can ask questions) |
@@ -394,7 +415,7 @@ The text reader is a local module because the existing community packages have n
 ## Where the server runs
 
 - **On Neon Functions**, next to the database, since 2026-12-30. It is one function named `api` in `neon.ts`. It runs only while someone uses the app, so there is no computer to rent or to keep on.
-- **`bun run deploy`** in the main folder builds the server, applies new steps to the tables, and puts it online. `bunx neon@latest functions get api` shows its address, and `bunx neon@latest logs query --source function --since 1h` what went wrong.
+- **`bun run deploy`** in the main folder builds the server, applies new steps to the tables, and puts it online. `bunx neon@latest functions get api` shows its address, and `bunx neon@latest logs query --source function --since 1h` what went wrong. A request that was refused is one line there, such as "Refused POST /invites/:x/join: 404 wrong_invite". It never has a name, a code or an ID.
 - **Links that open the app:** Android opens `/p/…` (pay back) and `/j/…` (join a group) straight in the app, once the address confirms which apps belong to it at `/.well-known/assetlinks.json`. On our own address that is a file in `apps/web/public`; on the server's address it comes from `ANDROID_APPS`. Both name an app by its ID and the SHA-256 print of its signing key. The real server names only the real app. It must never name one with the key of development builds, because everyone has that key. If the address is not confirmed, the web page opens the app.
 - **Our own address:** `slashit.saidev.codes` for now (the owner's choice, 2026-12-30), for the website and the links. It points to Vercel, which serves `apps/web`: the home page, and the pages that `/p/…` and `/j/…` open in a browser. These need nothing from the server, so the server on Neon has no part in this address, and the app talks to it directly. SlashIt (Dev) has its own links, which start with `/dev/`, because its payments and groups are in another database. `EXPO_PUBLIC_LINK_URL` holds the start of the links, and without it they use the server's long address, which has the same pages. It is built into the app, so a change needs a new build.
 - Neon runs it with Node.js, because it has no Bun. All tools stay Bun, and the same code runs on this computer with Bun: `bun run server`.
@@ -447,7 +468,12 @@ The text reader is a local module because the existing community packages have n
 - **Expo Update** sends changes to screens and logic to apps that are installed, through the channel `preview`. An app takes an update only if its native part is the same, which a fingerprint decides. A change to the native part needs a new build.
 - **Updates for the real app** go out with `bun run update "What changed"` on this Mac, and with nothing else. It has a channel of its own, `production`, so a push to GitHub or something half-tested never reaches it.
   - The command stops when the change is in the native part, because installed apps could not take it. Then a new app has to be made with `bun run release` and downloaded again. It compares with the file in `apps/mobile/release`, so that has to be the one people have.
-  - The app looks for an update each time it starts, and when someone comes back to it after an hour. It fetches it quietly and uses it from the next start. It never changes over while it is open, because a screenshot that was just shared would be lost.
+  - The app looks for an update each time it starts, and when someone comes back to it after an hour. When there is one at the start, the app stays behind its opening until it is there, and starts again with it (`apps/mobile/src/lib/updates.ts`). So nobody stays on an old version for days.
+    - It waits at most 1.5 seconds to hear whether there is one, and at most 10 for it to arrive. When it takes longer, or without internet, the app opens as it is and uses the new version from the next start.
+    - It does not wait when a shared screenshot, a link or a notification opened the app, because starting again would lose that. Once the app is open, it never changes over.
+    - It waits only once for each version. So a slow connection holds someone up a single time, and a broken version cannot make the app start again for ever.
+    - There is no progress bar, because Android counts files and not how big they are. Nearly all of them are on the phone already, so a bar would stand still at almost full.
+    - None of this runs in a development build. It can only be tried in a release build.
   - `bunx eas-cli@latest update:roll-back-to-embedded --channel production` takes every phone back to what was in the download.
 - **The workflow** in `apps/mobile/.eas/workflows/preview.yml` runs when a change to the app is pushed to `main`. If an app with the same native part exists, it sends an update. If not, it asks before it uses a build.
 - **Free plan, as of 2026-12-30:** 15 Android and 15 iOS builds, 60 workflow minutes and 1,000 people with updates a month. So the workflow leaves out iOS, documents and tests, and a newer push stops an older one. `[eas skip]` in a commit message skips it. Updates sent from this computer cost no minutes: `bunx eas-cli@latest update --channel preview --environment preview --upload-source-maps`. The last part lets Observe show errors in our own code's lines. Updates from the workflow cannot do that yet, builds can.

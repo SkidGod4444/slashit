@@ -1,4 +1,4 @@
-import { formatInvite, formatRupees, type GroupDetail, type GroupPayment } from "@slashit/core";
+import { formatInvite, formatRupees, type GroupDetail, type GroupMember, type GroupPayment } from "@slashit/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -15,6 +15,7 @@ import { Loading, Page } from "../../components/screen";
 import { SmallButton } from "../../components/small-button";
 import { Text } from "../../components/text";
 import { sheet, useColors } from "../../components/theme";
+import { memberText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { paidText } from "../../lib/format";
@@ -31,13 +32,18 @@ export default function GroupScreen() {
   return data ? <Details group={data} onChange={set} reload={reload} /> : <Loading error={error} retry={reload} />;
 }
 
+/** You have something to pay them, and nobody says yet that it is paid. */
+const repays = ({ netPaise, restPaise, leftPaise = netPaise }: GroupMember) => restPaise < 0 && leftPaise < 0;
+
 function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (group: GroupDetail) => void; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
   const me = useMe();
   const { error, run } = useAction();
   const [inviting, setInviting] = useState(false);
-  const { id, name, netPaise, spentPaise, members, payments } = group;
+  const { id, name, spentPaise, members, payments } = group;
+  /** What you two owe each other elsewhere is taken off already. */
+  const left = group.leftPaise ?? group.netPaise;
   const alone = members.length === 1;
 
   async function leave() {
@@ -56,19 +62,25 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       text={`${one.payer.isMe ? "You" : one.payer.name} paid ${formatRupees(one.amountPaise)}`}
       start={<DateTile date={new Date(one.paidAt)} />}
       {...side(one.sharePaise)}
-      {...(one.netPaise ? {} : { valueColor: colors.soft })}
-      state={paidText(one.sharePaise, one.netPaise, one.restPaise)}
+      {...((one.leftPaise ?? one.netPaise) ? {} : { valueColor: colors.soft })}
+      state={paidText(one.sharePaise, one.netPaise, one.restPaise, one.leftPaise)}
       onPress={() => router.push({ pathname: "/payment/[id]", params: { id: one.id } })}
     />
   );
+  const open = (member: GroupMember) => {
+    const [params, left] = [{ key: friendKey(member) }, member.leftPaise ?? member.netPaise];
+    // Repaying covers everything between the two, so that is on the page of the friend.
+    if (left !== member.netPaise && !repays(member)) router.push({ pathname: "/adjusted/[key]", params });
+    else router.push({ pathname: "/friend/[key]", params });
+  };
   return (
     <Page title={name} float={alone || inviting ? null : <AddPayment group={group} />}>
       <GroupCover>
         <View style={styles.row}>
           <View accessible style={{ flex: 1 }}>
-            <Text style={styles.onCover}>{alone ? "Just you so far" : netPaise > 0 ? "You get back" : netPaise < 0 ? "You owe" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
+            <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
             <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
-              {netPaise ? formatRupees(Math.abs(netPaise)) : name}
+              {left ? formatRupees(Math.abs(left)) : name}
             </Text>
             {spentPaise ? <Text style={styles.onCover}>{`${formatRupees(spentPaise)} spent together`}</Text> : null}
           </View>
@@ -92,10 +104,10 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
               key={member.userId}
               title={member.isMe ? "You" : member.name}
               face={member}
-              text={member.netPaise && !member.restPaise ? "Paid, not confirmed yet" : member.netPaise > 0 ? "Owes you" : member.netPaise < 0 ? "You owe them" : undefined}
-              {...side(member.netPaise)}
-              button={member.restPaise < 0 ? "Repay" : undefined}
-              onPress={member.netPaise ? () => router.push({ pathname: "/friend/[key]", params: { key: friendKey(member) } }) : undefined}
+              text={memberText(member)}
+              {...side(member.leftPaise ?? member.netPaise)}
+              button={repays(member) ? "Repay" : undefined}
+              onPress={member.netPaise ? () => open(member) : undefined}
             />
           ))}
         </Card>

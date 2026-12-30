@@ -9,10 +9,12 @@ import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
+import { cutText, sidesOf } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
 import { silenceText, formatDay } from "../../lib/format";
 import { feel } from "../../lib/haptics";
+import { signed } from "../../lib/history";
 import { useMe } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
 import { useLoad } from "../../lib/use-load";
@@ -40,6 +42,9 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
   /** They say that these are paid, and I have not confirmed it. */
   const asked = open.filter((item) => item.claim?.forMe);
   const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
+  const { owed, owe, adjustedPaise } = sidesOf(items);
+  const both = owed.count > 0 && owe.count > 0;
+  const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
   const headline = !items.length ? `No splits with ${name} yet` : netPaise > 0 ? `${name} owes you` : netPaise < 0 ? `You owe ${name}` : `You and ${name} are settled`;
 
   const remind = () =>
@@ -54,8 +59,7 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
       if (sent) setOpened(true);
     });
   async function settle() {
-    const count = open.length === 1 ? "1 payment" : `${open.length} payments`;
-    if (await ask("Mark everything as paid?", `This marks ${count} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
+    if (await ask("Mark everything as paid?", `This marks ${count(open)} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
       await run(async () => {
         onChange(await api.settleAll(friend.key));
         feel.done();
@@ -83,9 +87,10 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}, ${item.settledAt ? `paid${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's paid` : `waiting for ${name} to confirm`) : item.direction === "owed" ? "owes you" : "you owe"}`}
-      value={formatRupees(item.amountPaise)}
-      valueColor={item.settledAt ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
+      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `paid${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's paid` : `waiting for ${name} to confirm`) : item.direction === "owed" ? "owes you" : "you owe"}`}
+      value={both && !item.settledAt ? signed(item.direction === "owed" ? item.amountPaise : -item.amountPaise) : formatRupees(item.amountPaise)}
+      valueColor={item.settledAt || (item.cutPaise ?? 0) >= item.amountPaise ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
+      state={item.settledAt ? undefined : cutText(item.amountPaise, item.cutPaise)}
       onPress={() => router.push({ pathname: "/payment/[id]", params: { id: item.paymentId } })}
     />
   );
@@ -128,6 +133,12 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
             busy={busy}
             onAnswer={answer}
           />
+        </Card>
+      ) : null}
+      {items.length ? (
+        <Card>
+          {both ? <ListRow title="How it adds up" text={`${formatRupees(adjustedPaise)} is adjusted on both sides`} opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
+          <ListRow title="History" text="Every step, and what was left after it" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} />
         </Card>
       ) : null}
       {open.length ? (

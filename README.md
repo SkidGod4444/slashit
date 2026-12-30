@@ -22,7 +22,7 @@
 3. **Send** a picture of what they owe on WhatsApp, with a short link.
 4. **Get paid back.** The link opens a page to repay in any UPI app, with the amount and the note filled in.
 
-Friends see the same balance in their own app, and hear about it when something changes.
+Friends see the same balance in their own app, and hear about it when something changes. A history like a bank passbook shows how each balance came about. When two people owe each other, in a group or outside it, the smaller amount is taken off both sides, and a page shows how it adds up.
 
 SlashIt never moves money. A payment happens in the UPI app that you pick.
 

@@ -116,7 +116,7 @@ export async function splitEarlierPayments(db: Db, me: Me, groupId: string, { us
     for (const { id, title, amountPaise, shares: old, added, payerIncluded } of work) {
       const all = [...old, ...added.map((userId) => ({ userId, personId: friends.get(userId)!, paise: null }))];
       const { friendPaise } = splitEqually(amountPaise, all.length, payerIncluded);
-      await saveShares(tx, id, { shares: all.map(({ personId }, i) => ({ personId, amountPaise: friendPaise[i]! })) });
+      await saveShares(tx, me, id, { shares: all.map(({ personId }, i) => ({ personId, amountPaise: friendPaise[i]! })) }, now);
       const saved = new Map((await tx.select({ id: shares.id, personId: shares.personId }).from(shares).where(eq(shares.paymentId, id))).map((share) => [share.personId, share.id]));
       all.forEach(({ userId, personId, paise }, i) => {
         if (userId && paise !== friendPaise[i]) news.set(userId, [...(news.get(userId) ?? []), { title, id, shareId: saved.get(personId)!, was: paise, paise: friendPaise[i]!, of: amountPaise }]);

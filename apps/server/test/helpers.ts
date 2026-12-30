@@ -84,7 +84,9 @@ export async function setup() {
     phones.sent.push(...messages);
     return messages.map((message) => message.to).filter((to) => phones.gone.includes(to));
   };
-  const app = createApp({ db, push, now: () => clock.now, accounts: clerk.accounts, files: storage.files });
+  /** What the server writes down about requests that it refused. */
+  const log: string[] = [];
+  const app = createApp({ db, push, note: (line) => log.push(line), now: () => clock.now, accounts: clerk.accounts, files: storage.files });
 
   const call = async (method: string, path: string, body?: unknown, token?: string, confirms = false): Promise<Reply> => {
     const res = await app(
@@ -107,10 +109,11 @@ export async function setup() {
     Object.assign(clerk.state, { down: false, asked: 0 });
     Object.assign(storage.state, { down: false, meanwhile: async () => {} });
     storage.kept.clear();
+    log.length = 0;
     // Not TRUNCATE, which locks whole tables and gets in the way of notices still being sent from the last test.
     for (const table of tables.toReversed()) await db.delete(table);
   };
-  return { db, app, close, clerk, storage, phones, clock, call, signUp, reset };
+  return { db, app, log, close, clerk, storage, phones, clock, call, signUp, reset };
 }
 
 /** With a number they get the address that goes with it, which links them to the account of that person. */

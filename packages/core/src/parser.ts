@@ -218,6 +218,8 @@ function cleanName(text: string): string | null {
     // Icons beside a name are read as dots and signs.
     .replace(/^[\s:|•·●]+|[\s|•·●©®✓✔✅☑]+$/g, "")
     .replace(new RegExp(String.raw`\s*(?:₹|\brs\.?|\binr|\s[^\x00-\x7F\p{L}\p{N}])\s*${NUMBER}\s*$`, "iu"), "")
+    // Bank names are in capitals, and their I is often read as a small L: "CHATTERJl".
+    .replace(/[\p{L}]+/gu, (word) => (/^[\p{Lu}l]*$/u.test(word) && /\p{Lu}.*\p{Lu}/u.test(word) ? word.replaceAll("l", "I") : word))
     .trim();
   if (name.length < 2 || !/\p{L}{2}/u.test(name)) return null;
   if (/@|^(?:upi|bank|your|a\/c|account)\b/i.test(name) || /[xX*•]{3,}/.test(name) || OTHER_LABEL.test(name)) return null;

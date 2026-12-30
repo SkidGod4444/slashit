@@ -11,7 +11,7 @@ import { Appearance, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Banner } from "../components/banner";
 import { Broken } from "../components/broken";
-import { Opening } from "../components/opening";
+import { COIN, Opening } from "../components/opening";
 import { OverlayHost } from "../components/overlay";
 import { Permissions } from "../components/permissions";
 import { useColors } from "../components/theme";
@@ -22,7 +22,7 @@ import { QuickSplitProvider } from "../lib/quick-split";
 import { SessionProvider, useSession } from "../lib/session";
 import { setHomeOpen } from "../lib/waiting-link";
 import { sendTelemetry } from "../lib/telemetry";
-import { useUpdates } from "../lib/updates";
+import { useUpdate } from "../lib/updates";
 
 // Home stays underneath when the app is opened straight into a shared screenshot.
 export const unstable_settings = { anchor: "index" };
@@ -54,7 +54,8 @@ export default function Layout() {
 }
 
 function App() {
-  useUpdates();
+  const colors = useColors();
+  const update = useUpdate(COIN, colors.brand);
   const { me } = useSession();
   const [toAsk, setToAsk] = useState<Permission[]>();
   useEffect(() => void permissionsToAsk().then(setToAsk), []);
@@ -74,7 +75,7 @@ function App() {
         </NoticesProvider>
       )}
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
-      <Opening ready={ready} />
+      <Opening ready={ready && !update.wait} updating={update.updating} />
     </>
   );
 }
@@ -109,6 +110,8 @@ function Navigator({ me }: { me: Me | null }) {
         <Stack.Protected guard={complete} redirectTo={start}>
           <Stack.Screen name="index" />
           <Stack.Screen name="friend/[key]" />
+          <Stack.Screen name="history/[key]" />
+          <Stack.Screen name="adjusted/[key]" />
           <Stack.Screen name="payment/[id]" />
           <Stack.Screen name="group/[id]" />
           <Stack.Screen name="edit-group" />

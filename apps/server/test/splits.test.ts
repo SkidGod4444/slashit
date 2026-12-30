@@ -23,12 +23,12 @@ describe("activity for the home screen", () => {
     const mine = (await asha.call("GET", "/activity")).body;
     expect(mine).toMatchObject([{ paymentId: dinner.id, title: "Dinner", kind: "given", totalPaise: 96000, minePaise: 34000 }]);
     expect(mine[0].friends).toHaveLength(2);
-    expect(mine[0].friends).toContainEqual({ key: `p_${toRahul.id}`, name: "Rahul", amountPaise: 32000, settled: false, claimed: false });
-    expect(mine[0].friends).toContainEqual({ key: `p_${priya.id}`, name: "Priya", amountPaise: 30000, settled: true, claimed: false });
+    expect(mine[0].friends).toContainEqual({ key: `p_${toRahul.id}`, name: "Rahul", amountPaise: 32000, settled: false, claimed: false, cutPaise: 0 });
+    expect(mine[0].friends).toContainEqual({ key: `p_${priya.id}`, name: "Priya", amountPaise: 30000, settled: true, claimed: false, cutPaise: 0 });
     const his = (await rahul.call("GET", "/activity")).body;
     expect(his).toMatchObject([{ kind: "taken", totalPaise: 96000, minePaise: 32000 }]);
     // Rahul sees who paid, and nothing about Priya.
-    expect(his[0].friends).toEqual([{ key: `u_${asha.me.id}`, name: "Asha", amountPaise: 32000, settled: false, claimed: false }]);
+    expect(his[0].friends).toEqual([{ key: `u_${asha.me.id}`, name: "Asha", amountPaise: 32000, settled: false, claimed: false, cutPaise: 0 }]);
   });
 
   test("newest first, and nothing for a stranger", async () => {
@@ -239,7 +239,7 @@ describe("privacy", () => {
     const { status, body } = await rahul.call("GET", `/payments/${id}`);
     expect(status).toBe(200);
     expect(body.shares.map((s: any) => [s.name, s.isMe])).toEqual([["Rahul", true], ["Priya", false]]);
-    expect(body.payer).toEqual({ name: "Asha", upiId: "asha@bank", isMe: false });
+    expect(body.payer).toEqual({ name: "Asha", upiId: "asha@bank", isMe: false, key: `u_${asha.me.id}` });
     const text = JSON.stringify(body);
     for (const secret of ["9876543212", "451234567890", p.id]) expect(text).not.toContain(secret);
   });

@@ -1,10 +1,11 @@
 import { type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me } from "@slashit/core";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { cutsOf } from "./cut";
 import type { Db } from "./db";
 import { notFound } from "./errors";
 import { joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
-import { payments, people, shares, users } from "./schema";
+import { groupMembers, groups, payments, people, shares, users } from "./schema";
 import { claimOf, markPaid, markUnpaid, settledBy, titleOf } from "./shares";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
@@ -15,10 +16,12 @@ const payer = alias(users, "payer");
 const account = alias(users, "account");
 const known = alias(people, "known");
 /** What both directions need to know about a share. */
-const share = { share: shares, payment: payments, settlerName: settler.name };
+const share = { share: shares, payment: payments, group: groups.name, settlerName: settler.name };
 
 /** Every share between me and someone else, newest first. Both directions with one person use the same key. */
 async function entries(db: Db, me: Me): Promise<Entry[]> {
+  /** Only the name of a group that I am still in. */
+  const iAmIn = and(eq(groupMembers.groupId, payments.groupId), eq(groupMembers.userId, me.id));
   const [given, taken] = await Promise.all([
     db
       .select({ ...share, person: { id: people.id, name: people.name, phone: people.phone, email: people.email, userId: people.accountId, username, photo: account.photo, removedAt: people.removedAt }, joined })
@@ -27,6 +30,8 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       .innerJoin(people, eq(people.id, shares.personId))
       .leftJoin(account, eq(account.id, people.accountId))
       .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
+      .leftJoin(groupMembers, iAmIn)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(eq(payments.payerId, me.id)),
     db
       .select({ ...share, payer: { id: payer.id, name: payer.name, username: payer.username, phone: payer.phone, upiId: payer.upiId, photo: payer.photo }, known: { id: known.id, name: known.name, phone: known.phone, email: known.email, removedAt: known.removedAt }, removedAt: people.removedAt })
@@ -36,20 +41,24 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       .innerJoin(payer, eq(payer.id, payments.payerId))
       .leftJoin(known, and(eq(known.ownerId, me.id), eq(known.accountId, payer.id)))
       .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
+      .leftJoin(groupMembers, iAmIn)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(and(eq(people.accountId, me.id), ne(payments.payerId, me.id))),
   ]);
-  const item = (direction: "owed" | "owe", { share, payment, settlerName }: (typeof given)[number] | (typeof taken)[number]): BalanceItem => ({
+  const item = (direction: "owed" | "owe", { share, payment, group, settlerName }: (typeof given)[number] | (typeof taken)[number]): BalanceItem => ({
     shareId: share.id,
     paymentId: payment.id,
     title: titleOf(payment),
     paidAt: payment.paidAt.toISOString(),
     amountPaise: share.amountPaise,
     direction,
+    groupId: payment.groupId,
+    group,
     settledAt: share.settledAt?.toISOString() ?? null,
     settledBy: settledBy(me, share, settlerName),
     claim: claimOf(me, share, settlerName),
   });
-  return [
+  const all = [
     ...given.map((row): Entry => ({
       key: `p_${row.person.id}`,
       connected: !row.person.removedAt,
@@ -81,6 +90,10 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       item: item("owe", row),
     })),
   ].sort((a, b) => b.item.paidAt.localeCompare(a.item.paidAt) || a.item.shareId.localeCompare(b.item.shareId));
+  const open = all.filter(({ item }) => !item.settledAt);
+  const cuts = cutsOf(open.map(({ userId, item: { shareId, groupId, paidAt, amountPaise, direction } }) => ({ shareId, groupId: groupId ?? null, userId, paidAt, paise: direction === "owed" ? amountPaise : -amountPaise })));
+  for (const { item } of open) item.cutPaise = cuts.get(item.shareId) ?? 0;
+  return all;
 }
 
 const net = (items: BalanceItem[]) =>
@@ -120,14 +133,14 @@ export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
       kind: given ? "given" : "taken",
       totalPaise,
       minePaise: given ? totalPaise - shared : shared,
-      friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null, claimed: entry.item.claim !== null })),
+      friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null, claimed: entry.item.claim !== null, cutPaise: entry.item.cutPaise ?? 0 })),
     };
   });
 }
 
 export const getFriend = async (db: Db, me: Me, key: FriendKey): Promise<FriendDetail> => (await findFriend(db, me, key)).friend;
 
-async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: FriendDetail; userId: string | null }> {
+export async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: FriendDetail; userId: string | null }> {
   const [kind, id] = [key.slice(0, 2), key.slice(2)];
   if (!/^[\da-f-]{36}$/i.test(id) || (kind !== "p_" && kind !== "u_")) throw notFound();
   const all = await entries(db, me);

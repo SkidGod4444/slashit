@@ -1,6 +1,7 @@
 import { PAY_LENGTH, PAY_LETTERS, type Me, type PayRequest, type PayRequestPerson } from "@slashit/core";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { randomInt } from "node:crypto";
+import { cutsOf, sharesWith } from "./cut";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { nameOf } from "./people";
@@ -59,8 +60,14 @@ async function open(db: Db, me: Me, code: string): Promise<PayRequest> {
     const netPaise = items.reduce((sum, item) => sum + (item.settledAt || item.claimed ? 0 : item.direction === "owe" ? item.amountPaise : -item.amountPaise), 0);
     return { personId: person.id, name: person.name, isMe: person.accountId === me.id, taken: person.accountId !== null && person.accountId !== me.id, netPaise, items };
   });
+  // Paying only what is in the link would be too much when its owner owes me something too.
+  const mine = everyone.find((one) => one.isMe);
+  const between = mine ? (await sharesWith(db, me, null, "open")).filter((debt) => debt.userId === link.ownerId) : [];
+  const cuts = cutsOf(between);
+  const inLink = new Set(mine?.items.map((item) => item.shareId));
+  const more = between.some((debt) => inLink.has(debt.shareId) && cuts.has(debt.shareId)) && between.some((debt) => debt.paise > 0 && !inLink.has(debt.shareId));
   const request: PayRequest = {
-    to: { name: nameOf(null, link.owner), upiId: everyone.some((one) => one.netPaise > 0) ? link.owner.upiId : null, isMe: link.ownerId === me.id },
+    to: { name: nameOf(null, link.owner), upiId: everyone.some((one) => one.netPaise > 0) ? link.owner.upiId : null, isMe: link.ownerId === me.id, ...(more ? { key: `u_${link.ownerId}` } : {}) },
     people: everyone,
   };
   return request;

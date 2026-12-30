@@ -1,6 +1,7 @@
 import { formatRupees, IMAGE_DAYS, imageEnded, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { View } from "react-native";
+import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
 import { Intro } from "../../components/intro";
 import { Question } from "../../components/question";
@@ -9,6 +10,7 @@ import { Loading, Page } from "../../components/screen";
 import { Screenshot } from "../../components/screenshot";
 import { piecesOf, SplitBar } from "../../components/split-bar";
 import { useColors } from "../../components/theme";
+import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { useDraft } from "../../lib/draft";
@@ -40,9 +42,18 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
       if (paid) feel.done();
       else feel.tick();
     });
+  /** The friend on the other side of a share. */
+  const friendOf = (share: PaymentShare) => (share.isMe ? payer.key : share.personId ? `p_${share.personId}` : undefined);
+  const showSum = (share: PaymentShare) => router.push({ pathname: "/adjusted/[key]", params: { key: friendOf(share)! } });
   async function toggle(share: PaymentShare) {
     // Both have agreed on it by now, so a slip of the finger must not undo it.
     if (share.settledAt && !(await ask("Not paid after all?", `This opens ${formatRupees(share.amountPaise)} again for both of you.`, "Not paid"))) return;
+    // Paying it as well would be paying twice, so that takes a second look.
+    if (!share.settledAt && !share.claim && share.cutPaise && friendOf(share)) {
+      const answer = await ask(share.cutPaise >= share.amountPaise ? "Already adjusted" : `Only ${formatRupees(share.amountPaise - share.cutPaise)} is left`, `You and ${payer.isMe ? share.name : payer.name} owe each other, so ${formatRupees(share.cutPaise)} of this needs no paying.`, "Show me", { no: "Mark as paid" });
+      if (answer === null) return;
+      if (answer) return showSum(share);
+    }
     await setPaid(share, !share.settledAt && share.claim?.by !== "you");
   }
   const setAgreed = (share: PaymentShare, yes: boolean) =>
@@ -81,6 +92,7 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
     if (settledAt) return settledBy ? `Paid, marked by ${settledBy}` : "Paid";
     if (claim) return claim.by === "you" ? `Waiting for ${payer.isMe ? share.name : payer.name} to confirm${claim.until ? `, until ${formatDay(new Date(claim.until))}` : ""}` : claim.by === share.name ? "Says it's paid" : `${claim.by} says it's paid`;
     if (agreed === false) return isMe ? "You said this is not right" : "Says this is not right";
+    if ((share.cutPaise ?? 0) >= share.amountPaise) return "Nothing left to pay";
     return payer.isMe && share.joined && agreed === null ? "Not paid, split not confirmed" : "Not paid";
   };
   const rupees = (share: PaymentShare) => formatRupees(share.amountPaise);
@@ -94,9 +106,11 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
     <Page
       title="Payment"
       footer={
-        myShare && !myShare.settledAt && !myShare.claim ? (
+        !myShare || myShare.settledAt || myShare.claim ? null : myShare.cutPaise && payer.key ? (
+          <Action label="See what's left to pay" onPress={() => showSum(myShare)} />
+        ) : (
           <Repay to={{ name: payer.name, upiId: payer.upiId }} paise={myShare.amountPaise} titles={[payment.title]} onPaid={async () => (onChange(await api.setSettled(myShare.id, true)), feel.done())} />
-        ) : null
+        )
       }
     >
       <View style={{ gap: 18 }}>
@@ -130,7 +144,8 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
             ticked={share.settledAt !== null}
             onPress={canMark(share) ? () => toggle(share) : undefined}
             value={formatRupees(share.amountPaise)}
-            valueColor={share.settledAt ? colors.soft : share.isMe ? colors.owe : payer.isMe ? colors.accent : colors.ink}
+            state={share.settledAt ? undefined : cutText(share.amountPaise, share.cutPaise)}
+            valueColor={share.settledAt || (share.cutPaise ?? 0) >= share.amountPaise ? colors.soft : share.isMe ? colors.owe : payer.isMe ? colors.accent : colors.ink}
           />
         ))}
       </Card>

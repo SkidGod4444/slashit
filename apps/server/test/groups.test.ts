@@ -26,10 +26,11 @@ describe("joining", () => {
       mine: true,
       code: expect.stringMatching(/^[2-9A-HJKMNP-TV-Z]{8}$/),
       netPaise: 0,
+      leftPaise: 0,
       spentPaise: 0,
       payments: [],
       earlier: { payments: [], paid: 0 },
-      members: [{ id: `u_${asha.me.id}`, userId: asha.me.id, name: "Asha", username: null, phone: "+919876543210", email: null, joined: true, photo: null, isMe: true, netPaise: 0, restPaise: 0 }],
+      members: [{ id: `u_${asha.me.id}`, userId: asha.me.id, name: "Asha", username: null, phone: "+919876543210", email: null, joined: true, photo: null, isMe: true, netPaise: 0, restPaise: 0, leftPaise: 0 }],
     });
     expect((await make("Flat")).code).not.toBe(group.code);
   });
@@ -145,8 +146,8 @@ describe("payments", () => {
     expect(a.members.map((one) => [one.name, one.netPaise])).toEqual([["Asha", 0], ["Rahul", 22000], ["Priya", 32000]]);
     expect(r.members.map((one) => [one.name, one.netPaise])).toEqual([["Asha didi", -22000], ["Rahul K", 0], ["Priya", 0]]);
     expect(r.payments).toEqual([
-      { id: expect.any(String), title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: { name: "Rahul K", isMe: true }, netPaise: 10000, restPaise: 10000, sharePaise: 10000 },
-      { id: saved.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: { name: "Asha didi", isMe: false }, netPaise: -32000, restPaise: -32000, sharePaise: -32000 },
+      { id: expect.any(String), title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: { name: "Rahul K", isMe: true }, netPaise: 10000, leftPaise: 0, restPaise: 10000, sharePaise: 10000 },
+      { id: saved.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: { name: "Asha didi", isMe: false }, netPaise: -32000, leftPaise: -17000, restPaise: -32000, sharePaise: -32000 },
     ]);
     expect(p.payments.map((one) => one.netPaise)).toEqual([0, -32000]);
     expect((await asha.call("GET", "/groups")).body[0].netPaise).toBe(54000);

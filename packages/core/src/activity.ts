@@ -21,9 +21,10 @@ export function sumActivity(list: Activity[]) {
   const total = { spentPaise: 0, givenPaise: 0, givenOpenPaise: 0, takenPaise: 0, takenOpenPaise: 0 };
   for (const entry of list) {
     total.spentPaise += entry.minePaise;
-    for (const { amountPaise, settled } of entry.friends) {
+    for (const { amountPaise, settled, cutPaise = 0 } of entry.friends) {
       total[`${entry.kind}Paise`] += amountPaise;
-      if (!settled) total[`${entry.kind}OpenPaise`] += amountPaise;
+      // Nobody has to pay what is adjusted.
+      if (!settled) total[`${entry.kind}OpenPaise`] += amountPaise - cutPaise;
     }
   }
   return total;

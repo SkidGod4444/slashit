@@ -1,5 +1,6 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "./db";
+import { logged } from "./history";
 import { leaveNotice, waiting } from "./notices";
 import { notices, payments, people, shares, users } from "./schema";
 import { ANSWER_DAYS, rupeesBetween, titles, UNCLAIMED } from "./shares";
@@ -24,7 +25,7 @@ export const endSilence = (db: Db, now: Date): Promise<boolean> =>
       .for("update", { of: shares, skipLocked: true });
     if (late.length) {
       const ids = late.map((row) => row.share.id);
-      await tx.update(shares).set({ settledAt: now, settledBy: shares.claimedBy, ...UNCLAIMED }).where(inArray(shares.id, ids));
+      await logged(tx, null, now, inArray(shares.id, ids), () => tx.update(shares).set({ settledAt: now, settledBy: shares.claimedBy, ...UNCLAIMED }).where(inArray(shares.id, ids)));
       const pairs = Map.groupBy(late, ({ share, payerId, friendId }) => `${share.claimedBy} ${share.claimedBy === payerId ? friendId : payerId}`);
       const names = new Map((await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...new Set([...pairs.keys()].flatMap((key) => key.split(" ")))].filter((id) => id !== "null")))).map((user) => [user.id, user]));
       for (const [key, rows] of pairs) {

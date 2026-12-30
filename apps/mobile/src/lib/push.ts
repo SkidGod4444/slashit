@@ -6,6 +6,7 @@ import {
   deleteNotificationChannelAsync,
   dismissNotificationAsync,
   getDevicePushTokenAsync,
+  getLastNotificationResponse,
   getNotificationChannelsAsync,
   getPermissionsAsync,
   getPresentedNotificationsAsync,
@@ -19,6 +20,8 @@ import { api } from "./api";
 import { BUZZ } from "./haptics";
 
 export { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
+/** Whether a tap on a notification, or on one of its buttons, is still waiting to be dealt with. */
+export const openedByNotification = () => getLastNotificationResponse() !== null;
 
 /**
  * "off": not asked yet. "blocked": only the phone's settings can turn it on.

@@ -1,0 +1,90 @@
+import type { FriendKey, History, HistoryItem, Me } from "@slashit/core";
+import { and, desc, eq, or, type SQL } from "drizzle-orm";
+import { findFriend } from "./balances";
+import type { Db } from "./db";
+import { history, payments, people, shares } from "./schema";
+import { titleOf } from "./shares";
+
+type Row = typeof history.$inferInsert;
+type Before = Awaited<ReturnType<typeof look>> extends Map<string, infer One> ? One : never;
+
+/** These shares as they are now. Nobody else can change them until the transaction is over. Always in the same order, so that two never wait for each other. */
+async function look(tx: Db, which: SQL) {
+  const rows = await tx
+    .select({ share: shares, payerId: payments.payerId, note: payments.note, payee: payments.payee })
+    .from(shares)
+    .innerJoin(payments, eq(payments.id, shares.paymentId))
+    .where(which)
+    .orderBy(shares.id)
+    .for("update", { of: shares });
+  return new Map(rows.map((row) => [row.share.id, row]));
+}
+
+const openOf = (row: Before | undefined) => (!row || row.share.settledAt ? 0 : row.share.amountPaise);
+
+/** What was done to one share, or null when it was nothing that anyone has to know. */
+function kindOf(before: Before | undefined, after: Before | undefined, actorId: string | null, deleted: boolean): Row["kind"] | null {
+  if (!after) return deleted ? "deleted" : "removed";
+  if (!before) return "added";
+  const [was, is] = [before.share, after.share];
+  if (was.amountPaise !== is.amountPaise) return "changed";
+  if (!was.settledAt && is.settledAt) return !actorId ? "silent" : was.claimedAt && was.claimedBy !== actorId ? "confirmed" : "paid";
+  if ((was.settledAt && !is.settledAt) || (was.claimedAt && !is.claimedAt && !is.settledAt)) return "open";
+  if (!was.claimedAt && is.claimedAt) return "said";
+  return was.agreed !== false && is.agreed === false ? "wrong" : null;
+}
+
+/**
+ * Makes a change to shares and writes down what it did to each of them. It compares them before and after, so whoever makes
+ * the change does not have to say. Everything that changes a share has to go through this, in one transaction with the change.
+ */
+export async function logged<T>(tx: Db, actorId: string | null, now: Date, which: SQL, change: () => Promise<T>, { deleted = false } = {}): Promise<T> {
+  const before = await look(tx, which);
+  const result = await change();
+  const after = await look(tx, which);
+  const all = [...new Map([...after, ...before]).keys()].sort((a, b) => (after.get(a)?.share.position ?? -1) - (after.get(b)?.share.position ?? -1));
+  const rows = all.flatMap((id): Row[] => {
+    const [was, is] = [before.get(id), after.get(id)];
+    const kind = kindOf(was, is, actorId, deleted);
+    if (!kind) return [];
+    const { share, payerId, ...payment } = (is ?? was)!;
+    return [{ paymentId: share.paymentId, payerId, personId: share.personId, actorId, kind, title: titleOf(payment), amountPaise: share.amountPaise, wasPaise: kind === "changed" ? was!.share.amountPaise : null, changePaise: openOf(is) - openOf(was), createdAt: now }];
+  });
+  if (rows.length) await tx.insert(history).values(rows);
+  return result;
+}
+
+/** Everything that changed what is left between me and one friend. Nobody else can see it. */
+export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<History> {
+  const { friend, userId } = await findFriend(db, me, key);
+  const them = or(key.startsWith("p_") ? eq(history.personId, key.slice(2)) : undefined, userId ? eq(people.accountId, userId) : undefined);
+  const rows = await db
+    .select({ step: history, still: payments.id, note: payments.note, payee: payments.payee })
+    .from(history)
+    .innerJoin(people, eq(people.id, history.personId))
+    .leftJoin(payments, eq(payments.id, history.paymentId))
+    .where(or(and(eq(history.payerId, me.id), them), userId ? and(eq(history.payerId, userId), eq(people.accountId, me.id)) : undefined))
+    .orderBy(desc(history.id));
+  // Counted back from what is left now, so that the newest line always agrees with every other screen.
+  let balancePaise = friend.netPaise;
+  const list = rows.map(({ step, still, ...payment }): HistoryItem => {
+    const mine = step.payerId === me.id;
+    const changePaise = mine ? step.changePaise : 0 - step.changePaise;
+    const after = balancePaise;
+    balancePaise -= changePaise;
+    return {
+      id: step.id,
+      paymentId: still,
+      title: still ? titleOf(payment) : step.title,
+      at: step.createdAt.toISOString(),
+      kind: step.kind,
+      by: step.actorId === me.id ? "you" : step.kind === "silent" ? null : friend.name,
+      direction: mine ? "owed" : "owe",
+      amountPaise: step.amountPaise,
+      wasPaise: step.wasPaise,
+      changePaise,
+      balancePaise: after,
+    };
+  });
+  return { name: friend.name, netPaise: friend.netPaise, list };
+}

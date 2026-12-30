@@ -4,4 +4,5 @@ export const pushState = async (): Promise<PushState> => "unavailable";
 export const turnOnPush = pushState;
 export const onPush = (_run: () => void) => () => {};
 export const useLastNotificationResponse = () => null;
+export const openedByNotification = () => false;
 export const clearLastNotificationResponse = () => {};

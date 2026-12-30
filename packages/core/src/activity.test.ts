@@ -15,6 +15,8 @@ const ids = (filter: Partial<ActivityFilter>) => filterActivity(all, { ...any, .
 
 test("totals keep your own spending apart from what you gave and took", () => {
   expect(sumActivity(all)).toEqual({ spentPaise: 87000, givenPaise: 64000, givenOpenPaise: 32000, takenPaise: 55000, takenOpenPaise: 25000 });
+  const adjusted = all.map((one) => ({ ...one, friends: one.friends.map((friend) => ({ ...friend, cutPaise: friend.settled ? 0 : 5000 })) }));
+  expect(sumActivity(adjusted)).toMatchObject({ givenPaise: 64000, givenOpenPaise: 27000, takenPaise: 55000, takenOpenPaise: 20000 });
   expect(sumActivity([])).toEqual({ spentPaise: 0, givenPaise: 0, givenOpenPaise: 0, takenPaise: 0, takenOpenPaise: 0 });
 });
 

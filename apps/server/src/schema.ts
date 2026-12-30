@@ -1,6 +1,6 @@
-import type { Reading } from "@slashit/core";
+import { HISTORY_KINDS, type Reading } from "@slashit/core";
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // Only this server talks to the database. Each table has row level security on and no policy, so that nobody else gets in
 // if the database is ever opened to phones or browsers. The server owns the tables, and is not held back by it.
@@ -152,6 +152,32 @@ export const shares = pgTable(
 ).enableRLS();
 
 /**
+ * Everything that happened to a share, so that two people can see how what is left between them came about. Nothing in it is ever
+ * changed. It has no reference to the payment, because it stays when that is deleted. Only history.ts writes to it.
+ */
+export const history = pgTable(
+  "history",
+  {
+    /** In the order in which it happened, also within one moment. */
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    paymentId: uuid("payment_id").notNull(),
+    payerId: uuid("payer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    personId: uuid("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+    /** Who did it. Null when it happened because nobody answered. */
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: HISTORY_KINDS }).notNull(),
+    /** What the payment was called then. */
+    title: text("title").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    wasPaise: integer("was_paise"),
+    /** How much more the friend owes the payer after it. */
+    changePaise: integer("change_paise").notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [index("history_payer").on(t.payerId, t.personId), index("history_person").on(t.personId)],
+).enableRLS();
+
+/**
  * A link that asks someone to pay back, sent by hand. Whoever has it and is signed in sees these shares and can say they are paid,
  * also without being on anyone's list. It never shows a payment that was not in it when it was sent.
  */
@@ -246,4 +272,4 @@ export const telemetry = pgTable(
 ).enableRLS();
 
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, payLinks, notices, devices, telemetry, readings];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, history, payLinks, notices, devices, telemetry, readings];

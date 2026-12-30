@@ -131,10 +131,12 @@ export type GroupMember = Person & {
   netPaise: number;
   /** The same without what one of you says is paid already. */
   restPaise: number;
+  /** What is left of `netPaise` once what you two owe each other elsewhere is adjusted. An older server does not say. */
+  leftPaise?: number;
 };
 /** People who split together. Everyone in it sees who the others are, and every payment made for it. */
-export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; members: GroupMember[] };
-export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
+export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; /** What is left of it, see GroupMember. */ leftPaise?: number; members: GroupMember[] };
+export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** What is left of that, see GroupMember. */ leftPaise?: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
 export type GroupDetail = Group & { /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
 /** Payments of yours from before someone joined, which can be split equally with them too. `paid` counts those that stay as they are, because someone has paid their share. */
 export type EarlierSplit = { payments: EarlierPayment[]; paid: number };
@@ -190,10 +192,43 @@ export type BalanceItem = {
   paidAt: string;
   amountPaise: number;
   direction: "owed" | "owe";
+  /** The group it was made for, and its name if you are in it. An older server does not say. */
+  groupId?: string | null;
+  group?: string | null;
+  /** How much of it is adjusted, because you two owe each other: nobody has to pay that part. */
+  cutPaise?: number;
   settledAt: string | null;
   settledBy: string | null;
   claim: Claim | null;
 };
+/**
+ * What can happen to a share: it is added, gets another amount, or goes, alone or with its payment. "said" is one side saying
+ * that it is paid, which changes nothing until the other has "confirmed" it, or was "silent" for too long. "paid" is the same
+ * in one step, for a friend who is only a name or an older app. "open" is not paid after all, and "wrong" is the friend saying
+ * that their share is not right.
+ */
+export const HISTORY_KINDS = ["added", "changed", "removed", "deleted", "said", "confirmed", "silent", "paid", "open", "wrong"] as const;
+export type HistoryItem = {
+  id: number;
+  /** Null once the payment is deleted. */
+  paymentId: string | null;
+  title: string;
+  at: string;
+  kind: (typeof HISTORY_KINDS)[number];
+  /** "you", or their name. Null when nobody did it. */
+  by: string | null;
+  /** "owed" when you made the payment. */
+  direction: "owed" | "owe";
+  /** The friend's share, and what it was before when it got another amount. */
+  amountPaise: number;
+  wasPaise: number | null;
+  /** What it did to what is left between you: above zero is good for you. */
+  changePaise: number;
+  /** What was left after it. Above zero they owe you. */
+  balancePaise: number;
+};
+/** Everything that changed what is left between you and one friend, the newest first. */
+export type History = { name: string; netPaise: number; list: HistoryItem[] };
 /** Someone says that a share is paid, and the other side has not confirmed it yet. */
 export type Claim = { /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
 export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[] };
@@ -204,7 +239,7 @@ export type UsernameHeld = { /** Shares that have to be paid first. */ open: num
 /** What a link sent on WhatsApp opens: what people owe whoever sent it. */
 export type PayRequest = {
   /** The UPI ID is there as long as something is open. */
-  to: { name: string; upiId: string | null; isMe: boolean };
+  to: { name: string; upiId: string | null; isMe: boolean; /** Set when you two also owe each other something that is not in this link. Then what is left to pay is with them, not here. */ key?: FriendKey };
   /** One person, or everyone in the split when it was sent to a group. */
   people: PayRequestPerson[];
 };
@@ -231,7 +266,7 @@ export type Activity = {
   /** Your own part of the bill, whoever paid it. */
   minePaise: number;
   /** Who owes you and how much, or the one friend you owe. */
-  friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean; /** One of you says it is paid, and the other has not confirmed it yet. */ claimed: boolean }[];
+  friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean; /** One of you says it is paid, and the other has not confirmed it yet. */ claimed: boolean; /** See BalanceItem. */ cutPaise?: number }[];
 };
 
 export type PaymentShare = {
@@ -249,6 +284,8 @@ export type PaymentShare = {
   claim: Claim | null;
   /** Whether this friend says that their share is right. Null as long as they have not said. */
   agreed: boolean | null;
+  /** See BalanceItem. Only for what is between you and someone else. */
+  cutPaise?: number;
 };
 /** A screenshot leaves the app this long after everything in its payment is paid. SlashIt keeps the file, because its reader learns from it. */
 export const IMAGE_DAYS = 30;
@@ -270,7 +307,7 @@ export type Payment = {
   image: string | null;
   /** There is a screenshot that is not shown any more. The payer can still delete it. */
   imageKept: boolean;
-  payer: { name: string; upiId: string | null; isMe: boolean };
+  payer: { name: string; upiId: string | null; isMe: boolean; /** Set for someone with a share in it, to see everything between the two. */ key?: FriendKey };
   /** Only for someone who is in it. */
   group: { id: string; name: string } | null;
   payerPaise: number;
