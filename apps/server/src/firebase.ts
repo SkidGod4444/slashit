@@ -25,28 +25,29 @@ export function firebasePush(account: Account, request: Fetch = fetch): Push {
     return access_token;
   }
 
-  /** Returns false when the app is no longer on that phone. */
-  async function send(token: string, { to, title, text, tag, channel, paymentId, groupId, requestId, asks }: PushMessage): Promise<boolean> {
+  /** "gone": the app is no longer on that phone. "missed": Firebase is busy or out of reach, so it may work later. */
+  async function send({ to, title, text, tag, noticeId, channel, paymentId, groupId, requestId, asks }: PushMessage): Promise<"done" | "gone" | "missed"> {
+    const token = await signIn();
     // Only data, in the shape expo-notifications reads, so that it draws every notification itself and knows what a tap opens.
     // The app has given each category its two buttons: Accept and Reject, or Yes and No.
-    const data = { title, message: text, tag, channelId: channelId(channel), body: JSON.stringify({ paymentId, groupId, requestId, ...(asks ? { noticeId: tag } : {}) }), ...(requestId ? { categoryId: "request" } : asks ? { categoryId: "question" } : {}) };
+    const data = { title, message: text, tag, channelId: channelId(channel), body: JSON.stringify({ paymentId, groupId, requestId, noticeId }), ...(requestId ? { categoryId: "request" } : asks ? { categoryId: "question" } : {}) };
     const response = await request(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ message: { token: to, data, android: { priority: "HIGH", ttl: "86400s" } } }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (response.ok) return true;
+    if (response.ok) return "done";
     const problem = await response.text();
-    if (response.status === 404 && problem.includes("UNREGISTERED")) return false;
+    if (response.status === 404 && problem.includes("UNREGISTERED")) return "gone";
     // The address of a phone is private, so only the reason is written down.
     console.error(`Firebase refused a notification with ${response.status}`);
-    return true;
+    return response.status === 429 || response.status >= 500 ? "missed" : "done";
   }
 
   return async (messages) => {
-    const token = await signIn();
-    const results = await Promise.all(messages.map((message) => send(token, message).catch((error) => (console.error("Could not reach Firebase:", error instanceof Error ? error.message : error), true))));
-    return messages.filter((_, i) => !results[i]).map((message) => message.to);
+    await signIn().catch(() => {}); // Once for all of them. When it fails, each of them tries again.
+    const results = await Promise.all(messages.map((message) => send(message).catch((error) => (console.error("Could not reach Firebase:", error instanceof Error ? error.message : error), "missed" as const))));
+    return { gone: messages.filter((_, i) => results[i] === "gone").map((message) => message.to), missed: messages.filter((_, i) => results[i] === "missed") };
   };
 }

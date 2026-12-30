@@ -55,7 +55,7 @@ export const titles = (rows: Pick<Held, "note" | "payee" | "given">[]) => (rows.
 export const over = (rows: Pick<Held, "given">[]) => (rows.every((row) => row.given) ? "cleared" : "paid");
 
 /** Tells each account in `to` about its own rows, in one notice. */
-async function tell(tx: Db, me: Me, now: Date, rows: Held[], to: (row: Held) => string | null, title: (rows: Held[]) => string, extra: { asks?: boolean; text?: (rows: Held[]) => string } = {}) {
+async function tell(tx: Db, me: Me, now: Date, rows: Held[], to: (row: Held) => string | null, title: (rows: Held[]) => string, text: (rows: Held[]) => string = titles) {
   for (const [userId, theirs] of Map.groupBy(rows, to))
     await leaveNotice(
       tx,
@@ -64,8 +64,8 @@ async function tell(tx: Db, me: Me, now: Date, rows: Held[], to: (row: Held) => 
       "paid",
       theirs.length === 1 ? theirs[0]!.share.paymentId : null,
       now,
-      (name) => ({ title: `${name} ${title(theirs)}`, text: extra.text?.(theirs) ?? titles(theirs) }),
-      extra.asks ? { shareIds: idsOf(theirs) } : {},
+      (name) => ({ title: `${name} ${title(theirs)}`, text: text(theirs) }),
+      { shareIds: idsOf(theirs) },
     );
 }
 
@@ -91,7 +91,7 @@ export const markPaid = (tx: Db, me: Me, ids: string[], now: Date, { confirms, a
     if (sure.length) {
       await tx.update(shares).set({ settledAt: now, settledBy: me.id, ...UNCLAIMED }).where(inArray(shares.id, idsOf(sure)));
       const everything = (rows: Held[]) => `${rows.length === 1 ? "1 payment" : `${rows.length} payments`} between you${sum(me, rows) ? `, ${rupees(me, rows)} in all` : ""}`;
-      await tell(tx, me, now, sure, (row) => row.other, (rows) => (all ? "marked everything as paid" : `marked ${rupees(me, rows)} as ${over(rows)}`), { text: all ? everything : text });
+      await tell(tx, me, now, sure, (row) => row.other, (rows) => (all ? "marked everything as paid" : `marked ${rupees(me, rows)} as ${over(rows)}`), all ? everything : text);
     }
     if (claims.length) {
       for (const [, theirs] of Map.groupBy(claims, (row) => row.other)) {
@@ -100,7 +100,7 @@ export const markPaid = (tx: Db, me: Me, ids: string[], now: Date, { confirms, a
         await tx.update(shares).set({ claimedAt: now, claimedBy: me.id, claimEnds }).where(inArray(shares.id, idsOf(theirs)));
       }
       const words = (rows: Held[]) => (over(rows) === "cleared" ? `says the ${rupees(me, rows)} ${sum(me, rows) > 0 ? "they" : "you"} gave is cleared` : sum(me, rows) > 0 ? `says you paid them ${rupees(me, rows)}` : sum(me, rows) < 0 ? `says they paid you ${rupees(me, rows)}` : "says everything between you is paid");
-      await tell(tx, me, now, claims, (row) => row.other, words, { asks: true, text });
+      await tell(tx, me, now, claims, (row) => row.other, words, text);
     }
     // Nobody pays a share that they think is wrong.
     const own = rest.filter((row) => row.friendId === me.id);
@@ -126,7 +126,7 @@ const agree = (tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<
     // Everyone who agrees at once would only be noise.
     for (const { share, payerId, ...payment } of mine)
       if (!yes || share.agreed === false)
-        await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: payment.given ? `${name} says you ${yes ? "gave" : "did not give"} them ${formatRupees(share.amountPaise)}` : `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }));
+        await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: payment.given ? `${name} says you ${yes ? "gave" : "did not give"} them ${formatRupees(share.amountPaise)}` : `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }), { shareIds: [share.id] });
   });
 
 /** Finds a share of mine, or one of a payment that I made. Returns its payment. */

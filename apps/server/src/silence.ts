@@ -34,15 +34,15 @@ export const endSilence = (db: Db, now: Date): Promise<boolean> =>
         if (!claimer || !silent) continue;
         const amount = rupeesBetween(claimer.id, rows);
         const paymentId = rows.length === 1 ? rows[0]!.share.paymentId : null;
-        await leaveNotice(tx, claimer, silent.id, "paid", paymentId, now, (name) => ({ title: `${amount} with ${name} now counts as ${over(rows)}`, text: `${titles(rows)}. You did not answer for ${ANSWER_DAYS} days. If it is wrong, open it and mark it as not ${over(rows)}` }));
-        await leaveNotice(tx, silent, claimer.id, "paid", paymentId, now, (name) => ({ title: `${name} did not answer, so ${amount} counts as ${over(rows)}`, text: titles(rows) }));
+        await leaveNotice(tx, claimer, silent.id, "paid", paymentId, now, (name) => ({ title: `${amount} with ${name} now counts as ${over(rows)}`, text: `${titles(rows)}. You did not answer for ${ANSWER_DAYS} days. If it is wrong, open it and mark it as not ${over(rows)}` }), { shareIds: rows.map((row) => row.share.id) });
+        await leaveNotice(tx, silent, claimer.id, "paid", paymentId, now, (name) => ({ title: `${name} did not answer, so ${amount} counts as ${over(rows)}`, text: titles(rows) }), { shareIds: rows.map((row) => row.share.id) });
       }
     }
     const asked = sql<Date>`(SELECT min(s.claimed_at) FROM shares s WHERE s.id = ANY(${notices.shareIds}))`.mapWith(shares.claimedAt);
     const reminded = await tx
       .update(notices)
       .set({ createdAt: now, seenAt: null, pushedAt: null })
-      .where(and(eq(notices.kind, "paid"), isNotNull(notices.shareIds), waiting, lt(notices.createdAt, daysAgo(now, 3)), or(gt(asked, daysAgo(now, 7)), lt(notices.createdAt, daysAgo(now, 7)))))
+      .where(and(eq(notices.kind, "paid"), isNotNull(notices.shareIds), waiting(notices), lt(notices.createdAt, daysAgo(now, 3)), or(gt(asked, daysAgo(now, 7)), lt(notices.createdAt, daysAgo(now, 7)))))
       .returning({ id: notices.id });
     return late.length + reminded.length > 0;
   });

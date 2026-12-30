@@ -30,7 +30,20 @@ export const connect = (next: Session) => {
   session = next;
 };
 
-const call = <T>(method: string, path: string, body?: unknown) => send<T>(method, path, { type: "application/json", body: body === undefined ? undefined : JSON.stringify(body), wait: 15_000 });
+let saved = () => {};
+/** Runs after a change to a payment or a share was saved, because that can answer a question that waits elsewhere. */
+export function onSaved(run: () => void) {
+  saved = run;
+  return () => {
+    if (saved === run) saved = () => {};
+  };
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const answer = await send<T>(method, path, { type: "application/json", body: body === undefined ? undefined : JSON.stringify(body), wait: 15_000 });
+  if (method !== "GET" && /^\/(payments|shares|balances)\b/.test(path)) saved();
+  return answer;
+}
 
 /** Sends a picture that is on this phone. */
 async function upload<T>(path: string, uri: string): Promise<T> {
@@ -121,7 +134,7 @@ export const api = {
   setAgreed: (shareId: string, yes: boolean) => call<Payment>("POST", `/shares/${shareId}/agreed`, { yes }),
   notices: () => call<Notices>("GET", "/notices"),
   answerNotice: (id: string, yes: boolean) => call<void>("POST", `/notices/${id}/answer`, { yes }),
-  markSeen: () => call<void>("POST", "/notices/seen"),
+  markSeen: (ids: string[]) => call<void>("POST", "/notices/seen", { ids }),
   saveNoticeSettings: (settings: NoticeSettings) => call<void>("PUT", "/notices/settings", settings),
   saveDevice: (token: string) => call<void>("PUT", "/devices", { token }),
   forgetDevice: () => call<void>("DELETE", "/devices"),

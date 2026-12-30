@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, seenSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -11,7 +11,7 @@ import { changeCode, createGroup, deleteGroup, getGroup, getInvite, joinGroup, l
 import { getHistory } from "./history";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
-import { deliver, forgetDevices, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
+import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
 import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, updatePayment } from "./payments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
@@ -30,6 +30,8 @@ export type Deps = {
   androidApps?: AndroidApp[];
   /** Sends notices to phones. Without it they are only in the app's list. */
   push?: Push;
+  /** How long to wait before each new try when notifications could not be sent, in milliseconds. */
+  tryAgain?: number[];
   /** Writes down each request that was refused. */
   note?: (line: string) => void;
   now?: () => Date;
@@ -118,7 +120,7 @@ const routes: Route[] = [
   { method: "POST", path: path("/shares/:id/settled"), run: async (c, me) => getPayment(c.db, me, await setSettled(c.db, me, c.params[0]!, (await c.body(settledSchema)).settled, c.now, c.confirms), c.now) },
   { method: "POST", path: path("/shares/:id/agreed"), run: async (c, me) => getPayment(c.db, me, await setAgreed(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now), c.now) },
   { method: "GET", path: path("/notices"), run: (c, me) => listNotices(c.db, me, c.now, c.confirms) },
-  { method: "POST", path: path("/notices/seen"), run: (c, me) => markSeen(c.db, me, c.now) },
+  { method: "POST", path: path("/notices/seen"), run: async (c, me) => markSeen(c.db, me, c.now, (await c.body(seenSchema))?.ids) },
   { method: "POST", path: path("/notices/:id/answer"), run: async (c, me) => answerNotice(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/notices/settings"), run: async (c, me) => saveNoticeSettings(c.db, me, await c.body(noticeSettingsSchema)) },
   { method: "PUT", path: path("/devices"), run: async (c, me, sessionId) => saveDevice(c.db, me, sessionId, (await c.body(deviceSchema)).token, c.confirms) },
@@ -128,8 +130,10 @@ const routes: Route[] = [
 ];
 
 const LOOK_EVERY = 10 * 60_000;
+/** Sooner when a notification still could not be sent after all tries. */
+const LOOK_SOON = 30_000;
 
-export function createApp({ db, accounts, files, push, androidApps = [], note = () => {}, now = () => new Date(), webOrigin }: Deps): (req: Request) => Promise<Response> {
+export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000, 15_000], androidApps = [], note = () => {}, now = () => new Date(), webOrigin }: Deps): (req: Request) => Promise<Response> {
   const headers: Record<string, string> = webOrigin
     ? { "access-control-allow-origin": webOrigin, "access-control-allow-headers": `authorization, content-type, ${CONFIRMS}`, "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" }
     : {};
@@ -137,13 +141,21 @@ export function createApp({ db, accounts, files, push, androidApps = [], note = 
   const reply = (status: number, body?: unknown) =>
     body === undefined ? new Response(null, { status, headers }) : new Response(JSON.stringify(body, links), { status, headers: { ...headers, "content-type": "application/json;charset=utf-8" } });
 
-  /** Looks now and then for questions that nobody answers. Nothing on Neon runs by itself, so the requests of others keep it going. */
+  /** Looks now and then for questions that nobody answers and notifications that did not get out. Nothing on Neon runs by itself, so the requests of others keep it going. */
   let looked: { at: number; news: Promise<boolean> } | null = null;
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)
-      looked = { at: at.getTime(), news: endSilence(db, at).catch((error) => (console.error("Could not look for unanswered questions:", reason(error)), false)) };
+      looked = { at: at.getTime(), news: endSilence(db, at).then(async (news) => (await hasUnsent(db, at)) || news).catch((error) => (console.error("Could not look for unanswered questions:", reason(error)), false)) };
     return looked.news;
   };
+
+  async function send(push: Push) {
+    for (const wait of [0, ...tryAgain]) {
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      if (await deliver(db, push, now()).catch((error) => (console.error("Could not send notifications:", reason(error)), false))) return;
+    }
+    looked = { at: now().getTime() - LOOK_EVERY + LOOK_SOON, news: Promise.resolve(false) };
+  }
 
   return async (req) => {
     if (webOrigin && req.method === "OPTIONS") return reply(204);
@@ -164,7 +176,7 @@ export function createApp({ db, accounts, files, push, androidApps = [], note = 
           const news = await look(context.now);
           result = await route.run(context, user.me, user.sessionId);
           // The change is saved by now, so the answer does not wait for the notifications, or fail with them. Neon keeps running until they are sent.
-          if (push && (news || req.method !== "GET")) waitUntil(deliver(db, push, context.now).catch((error) => console.error("Could not send notifications:", reason(error))));
+          if (push && (news || req.method !== "GET")) waitUntil(send(push));
         }
         if (result instanceof Response) return result;
         return result === undefined ? reply(204) : reply(200, result);
@@ -200,7 +212,7 @@ async function readBody<S extends z.ZodType>(req: Request, schema: S, most = 64 
   const bytes = await readBytes(req, most, "That is too much at once");
   let json: unknown;
   try {
-    json = JSON.parse(new TextDecoder().decode(bytes));
+    json = bytes.length ? JSON.parse(new TextDecoder().decode(bytes)) : undefined;
   } catch {
     throw new HttpError(400, "invalid", "The request is not valid JSON");
   }

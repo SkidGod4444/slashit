@@ -50,11 +50,14 @@ export function useLoad<T>(load: () => Promise<T>, key = "") {
       };
     }, [reload]),
   );
-  // What was answered on the banner changes the page behind it.
-  const { answered } = useNotices();
+  // What a friend does, or what was answered on the banner, changes the page behind it.
+  const { changes } = useNotices();
+  const known = useRef(changes);
   useEffect(() => {
-    if (answered && again.current.inView) void reload();
-  }, [answered, reload]);
+    if (changes === known.current) return;
+    known.current = changes;
+    if (again.current.inView) void reload(); // Otherwise it loads when it comes into view.
+  }, [changes, reload]);
   const set = useCallback((data: T) => {
     latest.current++;
     setState({ data });

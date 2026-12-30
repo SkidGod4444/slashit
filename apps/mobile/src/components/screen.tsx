@@ -7,6 +7,7 @@ import { Action } from "./action";
 import { ADD_PAYMENT_SPACE } from "./add-payment";
 import { Backdrop } from "./backdrop";
 import { GlassBackdrop } from "./glass";
+import { Scrolls } from "./motion";
 import { Spinner } from "./spinner";
 import { Text } from "./text";
 import { useColors } from "./theme";
@@ -50,7 +51,9 @@ export function Frame({ title, close, over, float, scrolled, children, footer, b
       <View style={[styles.fill, keyboardTop === null ? null : { paddingBottom: Math.max(0, height - keyboardTop) }]} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         <GlassBackdrop style={styles.fill}>
           <Backdrop footer={Boolean(footer)} />
-          <View style={styles.fill}>{children}</View>
+          <Scrolls value={true}>
+            <View style={styles.fill}>{children}</View>
+          </Scrolls>
           {footer ? (
             <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
               <View pointerEvents="none" style={[styles.fade, { backgroundImage: `linear-gradient(to top, ${background}, ${background}00)` }]} />

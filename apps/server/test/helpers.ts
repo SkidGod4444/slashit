@@ -77,16 +77,17 @@ export async function setup() {
   const clerk = fakeClerk();
   const storage = fakeFiles();
   const clock = { now: new Date("2026-12-30T12:00:00Z") };
-  /** What was sent to phones, and the addresses to answer that the app is gone from. */
-  const phones = { sent: [] as PushMessage[], gone: [] as string[], down: false };
+  /** What was sent to phones, the addresses to answer that the app is gone from, and those that nothing gets to for now. */
+  const phones = { sent: [] as PushMessage[], gone: [] as string[], missed: [] as string[], down: false };
   const push = async (messages: PushMessage[]) => {
     if (phones.down) throw new Error("down");
-    phones.sent.push(...messages);
-    return messages.map((message) => message.to).filter((to) => phones.gone.includes(to));
+    const missed = messages.filter((message) => phones.missed.includes(message.to));
+    phones.sent.push(...messages.filter((message) => !missed.includes(message)));
+    return { gone: messages.map((message) => message.to).filter((to) => phones.gone.includes(to)), missed };
   };
   /** What the server writes down about requests that it refused. */
   const log: string[] = [];
-  const app = createApp({ db, push, note: (line) => log.push(line), now: () => clock.now, accounts: clerk.accounts, files: storage.files });
+  const app = createApp({ db, push, tryAgain: [50], note: (line) => log.push(line), now: () => clock.now, accounts: clerk.accounts, files: storage.files });
 
   const call = async (method: string, path: string, body?: unknown, token?: string, confirms = false): Promise<Reply> => {
     const res = await app(
@@ -105,7 +106,8 @@ export async function setup() {
     return { me, call: (method, path, data) => call(method, path, data, token), callNew: (method, path, data) => call(method, path, data, token, true) };
   };
   const reset = async () => {
-    Object.assign(phones, { sent: [], gone: [], down: false });
+    clock.now = new Date("2026-12-30T12:00:00Z");
+    Object.assign(phones, { sent: [], gone: [], missed: [], down: false });
     Object.assign(clerk.state, { down: false, asked: 0 });
     Object.assign(storage.state, { down: false, meanwhile: async () => {} });
     storage.kept.clear();

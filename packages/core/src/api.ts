@@ -74,6 +74,8 @@ export const answerSchema = z.object({ yes: z.boolean() });
 /** An app that sends this knows that the other side has to confirm a payment. For an older one a share is paid as soon as someone says so, as it was before. */
 export const CONFIRMS = "x-slashit-confirms";
 export const noticeSettingsSchema = z.object({ splits: z.boolean(), paid: z.boolean(), friends: z.boolean().default(true) });
+/** Which notices were on screen. An older app sends nothing, and means all of them. */
+export const seenSchema = z.object({ ids: z.array(z.uuid()).max(100) }).optional();
 export const deviceSchema = z.object({ token: z.string().min(20).max(4096) });
 /** What kind of phone the app runs on, and how it is doing. The app decides what is in it, so that something new needs no change to the server. */
 export const telemetrySchema = z.object({

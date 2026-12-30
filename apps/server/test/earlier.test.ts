@@ -164,13 +164,11 @@ describe("who hears about it", () => {
   test("one notice each, however many payments it is about", async () => {
     const both = [await pay(asha, [[rahulOfAsha, 48000]]), await pay(asha, [[rahulOfAsha, 48000]])];
     await join(kabir);
-    const before = (await notices(rahul)).length;
+    expect(await notices(rahul)).toHaveLength(2);
     await split(asha, [kabir], both.map((one) => one.id));
     expect(await notices(kabir)).toMatchObject([{ title: "Asha says you owe ₹640 for 2 earlier payments", text: "Goa trip", groupId: id, paymentId: null }]);
-    const after = await notices(rahul);
-    expect(after).toHaveLength(before + 1);
-    // Everything here happens at the same moment, so the order says nothing.
-    expect(after.find((one) => one.title === "Asha changed your share to ₹640")).toMatchObject({ text: "2 payments are split with Kabir too. It was ₹960", groupId: id });
+    // It takes the place of the two that said what the shares were before.
+    expect(await notices(rahul)).toMatchObject([{ title: "Asha changed your share to ₹640", text: "2 payments are split with Kabir too. It was ₹960", groupId: id }]);
   });
 
   test("a single payment is named, and opens", async () => {

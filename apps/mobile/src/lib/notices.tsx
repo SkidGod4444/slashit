@@ -2,13 +2,14 @@ import { isSetUp, type Notice, type Notices, type NoticeSettings, type Person } 
 import { useRouter } from "expo-router";
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
-import { api, errorText } from "./api";
+import { api, errorText, onSaved } from "./api";
 import { tell } from "./dialogs";
 import { feel } from "./haptics";
-import { clearAsked, clearLastNotificationResponse, NO, onPush, pushState, turnOnPush, useLastNotificationResponse, YES, type PushState } from "./push";
+import { clearAsked, clearLastNotificationResponse, NO, onPhone, onPush, pushState, turnOnPush, useLastNotificationResponse, YES, type PushState } from "./push";
 import { useSession } from "./session";
 
-const EVERY = 45_000;
+/** A notification from the phone brings news at once. This is for when none comes. */
+const EVERY = 15_000;
 
 type NoticesState = {
   data?: Notices;
@@ -18,9 +19,12 @@ type NoticesState = {
   dismiss: () => void;
   open: (notice: Notice) => void;
   reload: () => Promise<void>;
-  markSeen: () => Promise<void>;
-  /** Goes up with every answer, so that a page with what it was about can load it again. */
-  answered: number;
+  /** Marks what was on screen. */
+  markSeen: (ids: string[]) => Promise<void>;
+  /** Goes up with everything new and every answer, so that the page on screen loads again. */
+  changes: number;
+  /** This phone hears about everything by itself, so there is no need to ask all the time. */
+  told: boolean;
   /** Says yes or no to a friend request or a question, and returns the new friend, if there is one. */
   answer: (notice: Asked, yes: boolean) => Promise<Person | null>;
   save: (settings: NoticeSettings) => Promise<void>;
@@ -38,22 +42,46 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Notices>();
   const [push, setPush] = useState<PushState>();
   const [fresh, setFresh] = useState<Notice | null>(null);
-  const [answered, setAnswered] = useState(0);
+  const [changes, setChanges] = useState(0);
   /** Everything loaded so far. Null until the first list, which is old news. */
   const known = useRef<Set<string> | null>(null);
+  /** Counts the requests for the list. When two are on their way at once, the older one must not undo the newer one. */
+  const turns = useRef({ last: 0, shown: 0 });
+  /** Those that waited for an answer when the list was last loaded. */
+  const questions = useRef(new Set<string>());
+  const told = push === "on" && !!data && Object.values(data.settings).every(Boolean);
   const dismiss = useCallback(() => setFresh(null), []);
 
   const reload = useCallback(async () => {
+    const turn = ++turns.current.last;
+    // Read first: one that comes in while the list is on its way may not be in it yet.
+    const shown = await onPhone().catch(() => []);
     const next = await api.notices().catch(() => null); // Being offline is said by the screens themselves.
-    if (!next) return;
-    const first = known.current ? next.list.find((notice) => !notice.seen && !known.current!.has(notice.id)) : undefined;
-    known.current = new Set(next.list.map((notice) => notice.id));
-    setData(next);
+    if (!next || turn < turns.current.shown) return;
+    turns.current.shown = turn;
+    // A question that is asked again is news too.
+    const mark = (notice: Notice) => `${notice.id} ${notice.createdAt}`;
+    const before = known.current;
+    known.current = new Set(next.list.map(mark));
+    const news = before ? next.list.filter((notice) => !before.has(mark(notice))) : [];
+    const over = [...(before ?? [])].some((one) => !known.current!.has(one));
+    setData((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    // The phone keeps a notification until someone takes it away, also when it is not true any more or was answered on another page.
+    for (const id of shown) {
+      const notice = next.list.find((one) => one.id === id);
+      if (!notice || (questions.current.has(id) && !notice.asks)) void clearAsked({ id, requestId: null }).catch(() => {});
+    }
+    questions.current = new Set(next.list.filter((notice) => notice.asks).map((notice) => notice.id));
+    setFresh((old) => (old && !next.list.some((notice) => notice.id === old.id) ? null : old));
+    if (news.length || over) setChanges((count) => count + 1);
+    const first = news.find((notice) => !notice.seen);
     if (first) setFresh(first);
   }, []);
 
   useEffect(() => {
     known.current = null;
+    questions.current = new Set();
+    turns.current.shown = turns.current.last + 1; // What is still on its way belongs to whoever was signed in before.
     setData(undefined);
     setFresh(null);
     if (!id) return;
@@ -61,23 +89,27 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     const load = () => AppState.currentState === "active" && void reload();
     load();
     check();
-    const timer = setInterval(load, EVERY);
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
       load();
       check(); // It may have been changed in the phone's settings.
     });
-    const stop = onPush(load);
+    const stops = [onPush(load), onSaved(load)];
     return () => {
-      clearInterval(timer);
       listener.remove();
-      stop();
+      stops.forEach((stop) => stop());
     };
   }, [id, reload]);
 
-  const markSeen = useCallback(async () => {
-    await api.markSeen();
-    setData((old) => old && { ...old, list: old.list.map((notice) => ({ ...notice, seen: true })) });
+  useEffect(() => {
+    if (!id || told) return;
+    const timer = setInterval(() => AppState.currentState === "active" && void reload(), EVERY);
+    return () => clearInterval(timer);
+  }, [id, told, reload]);
+
+  const markSeen = useCallback(async (ids: string[]) => {
+    await api.markSeen(ids);
+    setData((old) => old && { ...old, list: old.list.map((notice) => (ids.includes(notice.id) ? { ...notice, seen: true } : notice)) });
   }, []);
 
   const answer = useCallback(
@@ -86,7 +118,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
       try {
         const friend = !requestId ? (await api.answerNotice(id, yes), null) : yes ? await api.acceptRequest(requestId) : (await api.rejectRequest(requestId), null);
         feel[yes ? "done" : "tap"]();
-        setAnswered((count) => count + 1);
+        setChanges((count) => count + 1);
         return friend;
       } finally {
         setFresh((old) => (old?.id === id || (requestId && old?.requestId === requestId) ? null : old));
@@ -123,6 +155,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     data,
     push,
     fresh,
+    told,
     dismiss,
     open: ({ paymentId, groupId }) => {
       setFresh(null);
@@ -132,7 +165,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     },
     reload,
     markSeen,
-    answered,
+    changes,
     answer,
     save: async (settings) => {
       const before = data?.settings;

@@ -1,5 +1,5 @@
 import { canBeGiven, formatRupees, IMAGE_DAYS, imageEnded, type Me, type Payment, type Reading } from "@slashit/core";
-import { and, eq, exists, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cutsWith } from "./cut";
 import type { Db } from "./db";
@@ -9,7 +9,7 @@ import { groupFor } from "./groups";
 import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
-import { groupMembers, groups, payments, people, readings, shares, users } from "./schema";
+import { groupMembers, groups, notices, payments, people, readings, shares, users } from "./schema";
 import { claimOf, settledBy, forTitle, titleOf } from "./shares";
 
 export type PaymentFields = {
@@ -108,9 +108,11 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
     const [gone] = await tx.select({ note: payments.note, payee: payments.payee, given: payments.given, image: payments.image }).from(payments).where(mine).for("no key update");
     if (!gone) throw notFound();
     const split = await sharesOf(tx, id);
+    // Whatever anyone was told about it is over. Those with a share in it hear that it is gone.
+    await tx.delete(notices).where(eq(notices.paymentId, id));
     await logged(tx, me.id, now, eq(shares.paymentId, id), () => tx.delete(payments).where(mine), { deleted: true });
-    for (const { userId, paise } of split.values())
-      await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} deleted a payment`, text: `${titleOf(gone)}. ${gone.given ? "It was" : "Your share was"} ${formatRupees(paise)}` }));
+    for (const { id: shareId, userId, paise } of split.values())
+      await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} deleted a payment`, text: `${titleOf(gone)}. ${gone.given ? "It was" : "Your share was"} ${formatRupees(paise)}` }), { shareIds: [shareId] });
     return gone.image;
   });
   await removePicture(files, "image", image);
@@ -134,6 +136,8 @@ async function tellFriends(tx: Db, me: Me, id: string, input: Known, before: Sha
   const after = await sharesOf(tx, id);
   for (const [person, { id: shareId, userId, paise }] of after) {
     const old = before.get(person);
+    // Someone in the group may have heard that they are not in it.
+    if (!old && userId) await tx.delete(notices).where(and(eq(notices.userId, userId), eq(notices.paymentId, id), isNull(notices.shareIds)));
     const ask = (words: string, text: string) => leaveNotice(tx, me, userId, "splits", id, now, (name) => ({ title: `${name} ${words}`, text }), { shareIds: [shareId] });
     if (input.given) {
       // It is no debt from a bill, so it does not say that they owe it.
@@ -145,8 +149,8 @@ async function tellFriends(tx: Db, me: Me, id: string, input: Known, before: Sha
     else if (old.paise !== paise) await ask(`changed your share to ${formatRupees(paise)}`, `${title}. It was ${formatRupees(old.paise)}`);
     else if (old.agreed === false) await ask(`says you still owe ${formatRupees(paise)}${forTitle(title)}`, "They checked your share again");
   }
-  for (const [person, { userId, paise }] of before)
-    if (!after.has(person)) await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} took you out of a split`, text: `${title}. Your share was ${formatRupees(paise)}` }));
+  for (const [person, { id: shareId, userId, paise }] of before)
+    if (!after.has(person)) await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} took you out of a split`, text: `${title}. Your share was ${formatRupees(paise)}` }), { shareIds: [shareId] });
 }
 
 /** Everyone else in the group hears about a new payment too, and can say so if they were forgotten. */

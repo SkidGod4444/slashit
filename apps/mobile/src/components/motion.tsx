@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import { Pressable, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import Animated, { FadeInDown, FadeOutUp, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { fontFor } from "./text";
@@ -8,11 +9,16 @@ export const BOUNCE = { duration: 480, dampingRatio: 0.62 };
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+/** True on a page that scrolls. A finger there may be about to scroll, so nothing gives way under it until it has rested for a moment. */
+export const Scrolls = createContext(false);
+const REST = 100;
+
 /** Something to press that gives a little under the finger. */
 export function Press({ style, ...props }: Omit<PressableProps, "style" | "onPressIn" | "onPressOut"> & { style?: StyleProp<ViewStyle> }) {
   const down = useSharedValue(0);
+  const scrolls = use(Scrolls);
   const give = useAnimatedStyle(() => ({ opacity: 1 - 0.2 * down.get(), transform: [{ scale: 1 - 0.05 * down.get() }] }));
-  return <AnimatedPressable accessibilityRole="button" {...props} onPressIn={() => down.set(withSpring(1, SPRING))} onPressOut={() => down.set(withSpring(0, BOUNCE))} style={[style, give]} />;
+  return <AnimatedPressable accessibilityRole="button" unstable_pressDelay={scrolls ? REST : 0} {...props} onPressIn={() => down.set(withSpring(1, SPRING))} onPressOut={() => down.set(withSpring(0, BOUNCE))} style={[style, give]} />;
 }
 
 /** A figure whose digits roll over when it changes. */

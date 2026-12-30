@@ -56,10 +56,10 @@ describe("marking as paid", () => {
     expect((await see(rahul, dinner.id)).shares[0]).toMatchObject({ settledAt: null, claim: null });
     expect(await words(rahul)).toContain("Asha says ₹320 is not paid yet | Dinner");
     expect(await rahul.call("GET", "/balances")).toMatchObject({ body: { friends: [{ restPaise: -32000 }] } });
-    // It can be marked again, and only the newest notice asks about it.
+    // It can be marked again, and only the newest notice about it is left.
     await mark(rahul, dinner, true);
     expect(await asked(asha)).toHaveLength(1);
-    expect(await list(asha)).toHaveLength(2);
+    expect(await list(asha)).toHaveLength(1);
   });
 
   test("a mistake can be taken back before anyone confirms it", async () => {
@@ -149,8 +149,7 @@ describe("everything at once", () => {
     expect((await reply(true)).body).toMatchObject({ netPaise: 50000, restPaise: 50000 });
     expect((await see(rahul, hotel.id)).shares[0]).toMatchObject({ settledAt: null, claim: null });
     const told = (await words(rahul)).filter((text) => /confirmed|not paid yet/.test(text));
-    expect(told).toHaveLength(2);
-    expect(told).toContainEqual(expect.stringMatching(/^Asha confirmed that ₹420 is paid/));
+    expect(told).toEqual([expect.stringMatching(/^Asha confirmed that ₹420 is paid/)]);
   });
 
   test("confirms what the other one said, and asks about the rest", async () => {
@@ -273,7 +272,7 @@ test("the phone's notification asks too, and carries what is needed to answer", 
   await rahul.callNew("PUT", "/devices", { token: "phone-of-rahul-0123456789" });
   await add(asha, [[rahulOfAsha, 32000]]);
   await Bun.sleep(20);
-  expect(t.phones.sent).toMatchObject([{ to: "phone-of-rahul-0123456789", title: "Asha says you owe ₹320 for Dinner", text: "Your share of ₹960. Is this right?", asks: true, tag: (await list(rahul))[0]!.id }]);
+  expect(t.phones.sent).toMatchObject([{ to: "phone-of-rahul-0123456789", title: "Asha says you owe ₹320 for Dinner", text: "Your share of ₹960. Is this right?", asks: true, noticeId: (await list(rahul))[0]!.id }]);
 });
 
 describe("no answer", () => {
@@ -308,7 +307,7 @@ describe("no answer", () => {
     expect((await see(asha, dinner.id)).shares[0]).toMatchObject({ settledAt: expect.any(String), settledBy: "you", claim: null });
     expect(await words(asha)).toContain("Rahul did not answer, so ₹320 counts as paid | Dinner");
     expect(await words(rahul)).toContain("₹320 with Asha now counts as paid | Dinner. You did not answer for 7 days. If it is wrong, open it and mark it as not paid");
-    expect((await paid())[0]!.asks).toBe(false);
+    expect(await paid()).toEqual([]); // The question is over.
     // It can still be undone, by the one who was silent too.
     await mark(rahul, dinner, false);
     expect((await see(asha, dinner.id)).shares[0]).toMatchObject({ settledAt: null, claim: null });

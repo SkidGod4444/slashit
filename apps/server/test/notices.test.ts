@@ -107,6 +107,19 @@ describe("the list", () => {
     expect((await list(asha)).every((n) => n.seen)).toBe(false);
   });
 
+  test("only what was on screen counts as seen, not what came in a moment later", async () => {
+    await split();
+    const { id } = (await rahul.call("GET", "/notices")).body.list[0];
+    t.clock.now = new Date(t.clock.now.getTime() + 1000);
+    await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul", "9876543211"), 5000]], { note: "Tea" }));
+    expect((await rahul.call("POST", "/notices/seen", { ids: [id] })).status).toBe(204);
+    expect((await list(rahul)).map((n) => [n.title, n.seen])).toEqual([["Asha says you owe ₹50 for Tea", false], ["Asha says you owe ₹320 for Dinner", true]]);
+    expect((await rahul.call("POST", "/notices/seen", { ids: ["x"] })).status).toBe(400);
+    // Nobody marks what belongs to someone else.
+    await asha.call("POST", "/notices/seen", { ids: (await rahul.call("GET", "/notices")).body.list.map((n: { id: string }) => n.id) });
+    expect((await list(rahul))[0]!.seen).toBe(false);
+  });
+
   test("a change that is refused tells no one", async () => {
     const { share } = await split();
     const stranger = await t.signUp("+919876543219", "Zed");
@@ -124,6 +137,82 @@ describe("the list", () => {
     expect(text).toContain("A friend says you owe");
     expect(text).not.toContain("98765");
     expect(text).not.toContain("451234567890");
+  });
+});
+
+describe("an old notice goes when the split changes", () => {
+  type Sent = { tag: string; noticeId: string; title: string; asks: boolean };
+  const tags = async () => (await sent()).map(({ tag, title }) => [title, tag]) as [string, string][];
+
+  test("a new amount takes the place of the old one, in the list and on the phone", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    const { friend, id, fields } = await split();
+    const old = (await rahul.callNew("GET", "/notices")).body.list[0].id as string;
+    await asha.call("PUT", `/payments/${id}`, { ...fields, shares: [{ personId: friend.id, amountPaise: 50000 }] });
+    expect((await list(rahul)).map((n) => n.title)).toEqual(["Asha changed your share to ₹500"]);
+    const [first, second] = await tags();
+    expect(second![1]).toBe(first![1]);
+    // A late "Yes" to the old amount must not count for the new one.
+    expect((await rahul.callNew("POST", `/notices/${old}/answer`, { yes: true })).status).toBe(404);
+    expect((await rahul.callNew("GET", "/notices")).body.list[0].asks).toBe(true);
+  });
+
+  test("paid, confirmed and not paid follow each other in one place", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    await asha.call("PUT", "/devices", { token: "the-phone-of-asha-made-up" });
+    const { share } = await split();
+    await rahul.callNew("POST", `/shares/${share}/settled`, { settled: true });
+    await asha.callNew("POST", `/shares/${share}/settled`, { settled: true });
+    expect((await list(rahul)).map((n) => n.title)).toEqual(["Asha confirmed that ₹320 is paid"]);
+    await asha.callNew("POST", `/shares/${share}/settled`, { settled: false });
+    expect((await list(rahul)).map((n) => n.title)).toEqual(["Asha marked ₹320 as not paid"]);
+    expect(new Set((await tags()).map(([, tag]) => tag)).size).toBe(1);
+    // None of these has a question, so none brings buttons.
+    expect((t.phones.sent as unknown as Sent[]).filter((message) => message.title.includes("confirmed") || message.title.includes("not paid")).map((message) => message.asks)).toEqual([false, false]);
+  });
+
+  test("a deleted payment leaves only that it was deleted", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    const { id } = await split();
+    await asha.call("DELETE", `/payments/${id}`);
+    expect((await list(rahul)).map((n) => n.title)).toEqual(["Asha deleted a payment"]);
+    const [first, second] = await tags();
+    expect(second![1]).toBe(first![1]);
+  });
+
+  test("what another friend did with the same payment stays", async () => {
+    const priya = await t.signUp("+919876543212", "Priya");
+    const [r, p] = [await addFriend(asha, "Rahul", "9876543211"), await addFriend(asha, "Priya", "9876543212")];
+    const { shares } = (await asha.call("POST", "/payments", payment([[r, 32000], [p, 20000]]))).body;
+    for (const [client, name] of [[rahul, "Rahul"], [priya, "Priya"]] as const) await client.callNew("POST", `/shares/${shares.find((one: { name: string }) => one.name === name).id}/settled`, { settled: true });
+    expect((await list(asha)).map((n) => n.title).sort()).toEqual(["Priya says they paid you ₹200", "Rahul says they paid you ₹320"]);
+  });
+
+  test("one notice about several payments loses only the part that changed, and stays on the phone for the rest", async () => {
+    await asha.call("PUT", "/devices", { token: PHONE });
+    const friend = await addFriend(asha, "Rahul", "9876543211");
+    const ids: string[] = [];
+    for (const note of ["Dinner", "Tea"]) ids.push((await asha.call("POST", "/payments", payment([[friend, 10000]], { note }))).body.shares[0].id);
+    await rahul.callNew("POST", `/balances/u_${asha.me.id}/settle`);
+    const asked = async () => (await asha.callNew("GET", "/notices")).body.list.map((n: { title: string; asks: boolean }) => [n.title, n.asks]);
+    expect(await asked()).toEqual([["Rahul says they paid you ₹200", true]]);
+    await rahul.callNew("POST", `/shares/${ids.sort()[0]}/settled`, { settled: false });
+    expect(await asked()).toEqual([["Rahul says they paid you ₹200", true], ["Rahul marked ₹100 as not paid", false]]);
+    const [both, part] = await tags();
+    expect(part![1]).not.toBe(both![1]);
+  });
+
+  test("the same several payments again take the place of the first notice on the phone", async () => {
+    await asha.call("PUT", "/devices", { token: PHONE });
+    const friend = await addFriend(asha, "Rahul", "9876543211");
+    for (const note of ["Dinner", "Tea"]) await asha.call("POST", "/payments", payment([[friend, 10000]], { note }));
+    for (let i = 0; i < 2; i++) {
+      await rahul.callNew("POST", `/balances/u_${asha.me.id}/settle`);
+      await asha.callNew("POST", `/balances/p_${friend.id}/answer`, { yes: false });
+    }
+    expect((await list(asha)).map((n) => n.title)).toEqual(["Rahul says they paid you ₹200"]);
+    const [first, second] = await tags();
+    expect(second![1]).toBe(first![1]);
   });
 });
 
@@ -168,6 +257,45 @@ describe("sending to phones", () => {
     expect(await t.db.select().from(devices)).toEqual([]);
   });
 
+  test("what could not be sent goes out later, once, even when nobody changes anything", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    t.phones.down = true;
+    await split();
+    expect(await sent()).toEqual([]);
+    t.phones.down = false;
+    t.clock.now = new Date(t.clock.now.getTime() + 60_000);
+    await asha.call("GET", "/balances");
+    expect(await sent()).toMatchObject([{ to: PHONE, title: "Asha says you owe ₹320 for Dinner" }]);
+    t.clock.now = new Date(t.clock.now.getTime() + 60 * 60_000);
+    await asha.call("GET", "/balances");
+    expect(await sent()).toHaveLength(1);
+  });
+
+  test("sending is tried again by itself, with what is true by then", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    const { friend, id, fields } = await split(20000);
+    await sent();
+    t.phones.sent.length = 0;
+    t.phones.down = true;
+    await asha.call("PUT", `/payments/${id}`, { ...fields, shares: [{ personId: friend.id, amountPaise: 30000 }] });
+    await asha.call("PUT", `/payments/${id}`, { ...fields, shares: [{ personId: friend.id, amountPaise: 40000 }] });
+    t.phones.down = false;
+    await Bun.sleep(80);
+    expect((await sent()).map((message) => message.title)).toEqual(["Asha changed your share to ₹400"]);
+  });
+
+  test("with two phones, one that got it does not get it again because the other did not", async () => {
+    await rahul.call("PUT", "/devices", { token: PHONE });
+    await t.db.insert(devices).values({ token: "another-made-up-address", userId: rahul.me.id, sessionId: "another" });
+    t.phones.missed = ["another-made-up-address"];
+    await split();
+    await sent();
+    t.phones.missed = [];
+    t.clock.now = new Date(t.clock.now.getTime() + 60_000);
+    await asha.call("POST", "/notices/seen");
+    expect((await sent()).filter((message) => message.to === PHONE)).toHaveLength(1);
+  });
+
   test("saving works when sending does not, and old news is not sent later", async () => {
     await rahul.call("PUT", "/devices", { token: PHONE });
     t.phones.down = true;
@@ -189,17 +317,33 @@ test("Firebase gets a signed sign-in once, and the shape the app reads", async (
     if (url.includes("oauth2")) return Response.json({ access_token: "pass", expires_in: 3600 });
     return String(init.body).includes("gone") ? new Response('{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}', { status: 404 }) : Response.json({});
   });
-  const message = { title: "Asha added you to a split", text: "Dinner", tag: "n1", channel: "splits" as const, paymentId: "p1", groupId: null, requestId: null, asks: false };
-  expect(await push([{ ...message, to: "here" }, { ...message, to: "gone" }])).toEqual(["gone"]);
+  const message = { title: "Asha added you to a split", text: "Dinner", tag: "s1", noticeId: "n1", channel: "splits" as const, paymentId: "p1", groupId: null, requestId: null, asks: false };
+  expect(await push([{ ...message, to: "here" }, { ...message, to: "gone" }])).toEqual({ gone: ["gone"], missed: [] });
   await push([{ ...message, to: "here" }]);
   expect(calls.filter((call) => call.url.includes("oauth2"))).toHaveLength(1);
   const first = JSON.parse(String(calls.find((call) => call.url.endsWith("/made-up/messages:send"))!.init.body));
   expect(first.message.data.categoryId).toBeUndefined();
   // A friend request brings its two buttons.
   await push([{ ...message, to: "here", channel: "friends", paymentId: null, requestId: "r1" }]);
-  expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ channelId: "friends_3", categoryId: "request", body: '{"paymentId":null,"groupId":null,"requestId":"r1"}' });
+  expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ channelId: "friends_3", categoryId: "request", body: '{"paymentId":null,"groupId":null,"requestId":"r1","noticeId":"n1"}' });
   // So does a question, and it says which one is answered.
   await push([{ ...message, to: "here", asks: true }]);
   expect(JSON.parse(String(calls.at(-1)!.init.body)).message.data).toMatchObject({ categoryId: "question", body: '{"paymentId":"p1","groupId":null,"requestId":null,"noticeId":"n1"}' });
-  expect(first.message).toMatchObject({ token: "here", data: { title: message.title, message: "Dinner", channelId: "splits_3", body: '{"paymentId":"p1","groupId":null,"requestId":null}' }, android: { priority: "HIGH" } });
+  expect(first.message).toMatchObject({ token: "here", data: { title: message.title, message: "Dinner", tag: "s1", channelId: "splits_3", body: '{"paymentId":"p1","groupId":null,"requestId":null,"noticeId":"n1"}' }, android: { priority: "HIGH" } });
+});
+
+test("Firebase being busy or out of reach means later, and a no means never", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  let answer: () => Response = () => Response.json({});
+  const push = firebasePush({ project_id: "made-up", client_email: "robot@made-up.test", private_key: privateKey }, async (url) => (url.includes("oauth2") ? Response.json({ access_token: "pass", expires_in: 3600 }) : answer()));
+  const message = { to: "here", title: "Asha added you to a split", text: "Dinner", tag: "s1", noticeId: "n1", channel: "splits" as const, paymentId: "p1", groupId: null, requestId: null, asks: false };
+  expect(await push([message])).toEqual({ gone: [], missed: [] });
+  answer = () => new Response("", { status: 503 });
+  expect(await push([message])).toEqual({ gone: [], missed: [message] });
+  answer = () => {
+    throw new Error("no connection");
+  };
+  expect(await push([message])).toEqual({ gone: [], missed: [message] });
+  answer = () => new Response("", { status: 400 });
+  expect(await push([message])).toEqual({ gone: [], missed: [] });
 });

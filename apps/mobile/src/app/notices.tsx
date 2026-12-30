@@ -1,6 +1,7 @@
 import type { Notice, Person } from "@slashit/core";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
 import { Question } from "../components/question";
@@ -10,22 +11,33 @@ import { useNotices } from "../lib/notices";
 import { useAction } from "../lib/use-action";
 
 const TITLE = "Notifications";
+/** How often the list is loaded again while someone looks at it. When the phone is told about everything, this is only for one that got lost. */
+const EVERY = { told: 60_000, asking: 10_000 };
 
 export default function NoticesScreen() {
   const router = useRouter();
-  const { data, push, open, reload, markSeen, answer, turnOn } = useNotices();
+  const { data, push, told, open, reload, markSeen, answer, turnOn } = useNotices();
   const { busy, error, run } = useAction();
   /** Those who got a yes while this screen is open. */
   const [friends, setFriends] = useState<Person[]>([]);
   const [now, setNow] = useState(() => new Date());
+  useEffect(() => setNow(new Date()), [data]);
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setInterval(() => setNow(new Date()), 10_000);
+      return () => clearInterval(timer);
+    }, []),
+  );
   /** What was new when this screen opened. Opening it marks everything as seen. */
   const [unseen, setUnseen] = useState<string[]>([]);
 
   useFocusEffect(
     useCallback(() => {
-      setNow(new Date());
-      void reload();
-    }, [reload]),
+      const look = () => AppState.currentState === "active" && void reload();
+      look();
+      const timer = setInterval(look, told ? EVERY.told : EVERY.asking);
+      return () => clearInterval(timer);
+    }, [told, reload]),
   );
   const waiting = data?.list.filter((notice) => !notice.seen).map((notice) => notice.id) ?? [];
   if (waiting.length) {
@@ -36,7 +48,7 @@ export default function NoticesScreen() {
   const key = waiting.join();
   useFocusEffect(
     useCallback(() => {
-      if (key) void markSeen().catch(() => {}); // It is tried again the next time this screen opens.
+      if (key) void markSeen(key.split(",")).catch(() => {}); // It is tried again the next time this screen opens.
     }, [key, markSeen]),
   );
 

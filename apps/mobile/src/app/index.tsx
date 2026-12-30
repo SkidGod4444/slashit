@@ -2,10 +2,10 @@ import { filterActivity, monthOf, spendingByMonth, sumActivity, type Activity, t
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SectionList, StyleSheet, View } from "react-native";
-import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ADD_PAYMENT_SPACE, AddPayment } from "../components/add-payment";
+import { Aside, type AsideMethods } from "../components/aside";
 import { DateTile } from "../components/date-tile";
 import { FirstHome } from "../components/first-home";
 import { Filters } from "../components/filters";
@@ -106,6 +106,8 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
           renderItem={({ item, index, section }) => <Row entry={item} first={index === 0} last={index === section.data.length - 1} reload={reload} />}
           renderSectionHeader={({ section }) => (month ? null : <Text style={[styles.section, { color: colors.soft }]}>{monthName(section.key)}</Text>)}
           stickySectionHeadersEnabled={false}
+          // Every part of the page is drawn once more for each piece of glass over it, so those out of sight are left out.
+          removeClippedSubviews
           onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
           scrollEventThrottle={16}
           overScrollMode="never"
@@ -192,7 +194,7 @@ async function settle(paymentId: string) {
 function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; last: boolean; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
-  const swipe = useRef<SwipeableMethods>(null);
+  const aside = useRef<AsideMethods>(null);
   const { kind, title, paymentId } = entry;
   const given = kind === "given";
   const date = new Date(entry.paidAt);
@@ -207,11 +209,11 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
 
   const show = () => router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
   const repay = () => {
-    swipe.current?.close();
+    aside.current?.close();
     show();
   };
   async function markPaid() {
-    swipe.current?.close();
+    aside.current?.close();
     // Its page asks first, because nobody has to pay a share that is adjusted, or money that bills use up by themselves.
     if (entry.given || entry.friends.some((friend) => !friend.settled && friend.cutPaise)) return show();
     try {
@@ -226,25 +228,12 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
 
   return (
     <View style={[styles.group, first && styles.first, last && styles.last]}>
-      <Swipeable
-        ref={swipe}
-        enabled={open > 0}
-        friction={1.6}
-        rightThreshold={44}
-        overshootFriction={8}
-        onSwipeableWillOpen={feel.tap}
-        renderRightActions={() => (
-          <View style={{ flexDirection: "row" }}>
-            {given || !unpaid ? null : (
-              <Press accessibilityLabel={`Repay ${title}`} onPress={repay} style={[styles.side, { backgroundColor: colors.brand }]}>
-                <Text style={{ fontSize: 19, fontWeight: "700", color: colors.onAccent }}>Repay</Text>
-              </Press>
-            )}
-            <Press accessibilityLabel={entry.given ? `Clear ${title}` : `Mark ${title} as paid`} onPress={markPaid} style={[styles.side, { backgroundColor: given ? colors.brand : colors.accentSoft }]}>
-              <Text style={{ fontSize: 19, fontWeight: "700", color: given ? colors.onAccent : colors.ink }}>{entry.given ? "Clear" : "Paid"}</Text>
-            </Press>
-          </View>
-        )}
+      <Aside
+        ref={aside}
+        buttons={[
+          ...(given || !unpaid ? [] : [{ text: "Repay", label: `Repay ${title}`, strong: true, onPress: repay }]),
+          ...(open ? [{ text: entry.given ? "Clear" : "Paid", label: entry.given ? `Clear ${title}` : `Mark ${title} as paid`, strong: given, onPress: markPaid }] : []),
+        ]}
       >
         <Press
           accessibilityLabel={`${title}, ${date.getDate()} ${shortMonth(date)}. ${who}. ${roundRupees(paise)}, ${status}`}
@@ -267,7 +256,7 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
             <Text style={{ fontSize: 13, color: colors.soft }}>{status}</Text>
           </View>
         </Press>
-      </Swipeable>
+      </Aside>
       {last ? null : <View style={[styles.line, { backgroundColor: colors.line }]} />}
     </View>
   );
@@ -286,5 +275,4 @@ const styles = StyleSheet.create({
   row: { minHeight: 70, flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 12, paddingRight: 18, paddingVertical: 11 },
   what: { flex: 1, gap: 2 },
   amount: { alignItems: "flex-end", gap: 2 },
-  side: { width: 92, alignItems: "center", justifyContent: "center" },
 });

@@ -90,7 +90,13 @@ export async function turnOnPush(): Promise<PushState> {
   return granted ? connect() : canAskAgain ? "off" : "blocked";
 }
 
-/** Takes a friend request or a question that has been answered off the phone's list. */
+/** The notices that the phone's own list shows right now. */
+export async function onPhone(): Promise<string[]> {
+  if (Platform.OS === "web") return [];
+  return (await getPresentedNotificationsAsync()).map(({ request }) => request.content.data?.noticeId).filter((id) => typeof id === "string");
+}
+
+/** Takes what is over off the phone's list: a friend request or a question that was answered, or something that is not true any more. */
 export async function clearAsked({ id, requestId }: Pick<Notice, "id" | "requestId">) {
   if (Platform.OS === "web") return;
   for (const { request } of await getPresentedNotificationsAsync()) if (requestId ? request.content.data?.requestId === requestId : request.content.data?.noticeId === id) await dismissNotificationAsync(request.identifier);
