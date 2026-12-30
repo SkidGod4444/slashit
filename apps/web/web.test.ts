@@ -22,3 +22,25 @@ test("Android is told about both apps, with the keys that their servers name", (
   const named = apps.map(({ target }) => `${target.package_name}=${target.sha256_cert_fingerprints[0]}`);
   expect(named).toEqual([scripts.deploy, scripts["deploy:dev"]].map((script) => /ANDROID_APPS=(\S+)/.exec(script)![1]!));
 });
+
+const SITE = "https://slashit.saidev.codes";
+const page = (name: string) => Bun.file(`${import.meta.dir}/public/${name}`);
+
+test("each link has a picture of its own that WhatsApp can show", async () => {
+  for (const [name, picture] of [["index.html", "home"], ["pay.html", "pay"], ["join.html", "join"]]) {
+    expect(await page(name!).text()).toContain(`<meta property="og:image" content="${SITE}/share/${picture}.png">`);
+    const png = Buffer.from(await page(`share/${picture}.png`).arrayBuffer());
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect(png.length).toBeLessThan(300_000);
+  }
+});
+
+test("search engines find the home page, and never a link that was sent to someone", async () => {
+  const home = await page("index.html").text();
+  expect(home).toContain(`<link rel="canonical" href="${SITE}/">`);
+  expect(home).not.toContain("noindex");
+  expect(JSON.parse(/<script type="application\/ld\+json">([^]*?)<\/script>/.exec(home)![1]!)["@graph"]).toHaveLength(2);
+  expect(await page("sitemap.xml").text()).toContain(`<loc>${SITE}/</loc>`);
+  expect(await page("robots.txt").text()).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+  for (const name of ["pay.html", "join.html", "404.html"]) expect(await page(name).text()).toContain('<meta name="robots" content="noindex">');
+});
