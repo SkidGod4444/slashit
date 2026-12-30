@@ -15,7 +15,7 @@ import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { useDraft } from "../../lib/draft";
 import { removeCopy } from "../../lib/files";
-import { formatDay, silenceText, amountFor, formatDateTime } from "../../lib/format";
+import { claimText, formatDay, silenceText, amountFor, formatDateTime } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { pickPicture } from "../../lib/pick";
 import { fromLink } from "../../lib/picture";
@@ -114,7 +114,7 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
   const rupees = (share: PaymentShare) => formatRupees(share.amountPaise);
   /** What a friend says, and waits for me to answer. */
   const questions = [
-    ...payment.shares.filter((share) => share.claim?.forMe).map((share) => <Question key={share.id} title={given ? `${payer.isMe ? share.name : payer.name} says the ${rupees(share)} ${payer.isMe ? "you" : "they"} gave is cleared` : payer.isMe ? `${share.name} says they paid you ${rupees(share)}` : `${payer.name} says you paid them ${rupees(share)}`} text={silenceText(share.claim!.until)} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setPaid(share, yes)} />),
+    ...payment.shares.filter((share) => share.claim?.forMe).map((share) => <Question key={share.id} title={claimText(payer.isMe ? share.name : payer.name, payer.isMe ? share.amountPaise : -share.amountPaise, given)} text={silenceText(share.claim!.until, given)} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setPaid(share, yes)} />),
     ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
   ];
   const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];

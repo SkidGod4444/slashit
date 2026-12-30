@@ -115,11 +115,21 @@ describe("money given", () => {
   test("the giver can clear it too, and together with a bill it is called paid", async () => {
     const { shares } = await add(asha, advance(rahulOfAsha, { given: true, note: "Party" }));
     await asha.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: true });
-    expect((await news(rahul)).some((line) => line.startsWith("Asha says the ₹1,000 they gave is cleared: Party. Is this right?"))).toBe(true);
+    expect(await news(rahul)).toContain("Asha says the ₹1,000 they gave is cleared: Party. Is this right? If you don't answer, it counts as cleared in 7 days");
     await rahul.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: false });
     await add(asha, payment([[rahulOfAsha, 48000]]));
-    await rahul.callNew("POST", `/balances/u_${asha.me.id}/settle`);
-    expect((await news(asha)).some((line) => line.startsWith("Rahul says they paid you ₹1,480"))).toBe(true);
+    await asha.callNew("POST", `/balances/u_${rahul.me.id}/settle`);
+    expect((await news(rahul)).filter((line) => line.startsWith("Asha says you paid them ₹1,480"))).toEqual([expect.stringMatching(/Is this right\? If you don't answer, it counts as paid in 7 days$/)]);
+  });
+
+  test("the phone is told the same", async () => {
+    await rahul.callNew("PUT", "/devices", { token: "phone-of-rahul-0123456789" });
+    const { shares } = await add(asha, advance(rahulOfAsha, { given: true, note: "Party" }));
+    await Bun.sleep(20);
+    t.phones.sent.length = 0;
+    await asha.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: true });
+    await Bun.sleep(20);
+    expect(t.phones.sent).toMatchObject([{ title: "Asha says the ₹1,000 they gave is cleared", text: "Party. Is this right? If you don't answer, it counts as cleared in 7 days", asks: true }]);
   });
 
   test("says so in the history of the two", async () => {

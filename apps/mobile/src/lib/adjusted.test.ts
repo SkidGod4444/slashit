@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { BalanceItem } from "@slashit/core";
 import { cutText, memberText, placesOf, sidesOf } from "./adjusted";
-import { givenText, paidText } from "./format";
+import { claimText, givenText, paidText, silenceText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
   shareId: `${direction}${rupees}`, paymentId: "p", title: "Dinner", paidAt: "2026-12-28T10:00:00.000Z", amountPaise: rupees * 100, direction, groupId: group ? `id of ${group}` : null, group: group ?? null, cutPaise: cut * 100, settledAt: null, settledBy: null, claim: null, ...more,
@@ -36,6 +36,13 @@ test("a payment in a list", () => {
   expect(paidText(28200, 0, 0, 0)).toBe("paid");
   expect(paidText(28200, 28200, 0, 0)).toBe("not confirmed");
   expect([[1, 1, 1], [1, 1, 0.6], [1, 1, 0], [1, 0, 0], [0, 0, 0]].map(([open, rest, left]) => givenText(100000, open! * 100000, rest! * 100000, left! * 100000))).toEqual(["not used yet", "₹600 left", "used up", "not confirmed", "cleared"]);
+});
+
+test("what a friend says, which is cleared and not paid when it is money given", () => {
+  expect([100000, -100000, 0].map((paise) => claimText("Asha", paise))).toEqual(["Asha says they paid you ₹1,000", "Asha says you paid them ₹1,000", "Asha says everything between you is paid"]);
+  expect([100000, -100000].map((paise) => claimText("Asha", paise, true))).toEqual(["Asha says the ₹1,000 you gave is cleared", "Asha says the ₹1,000 they gave is cleared"]);
+  const until = "2027-01-06T10:00:00.000Z";
+  expect([silenceText(until), silenceText(until, true), silenceText(null, true)]).toEqual(["If you don't answer, it counts as paid on 6 Jan 2027.", "If you don't answer, it counts as cleared on 6 Jan 2027.", undefined]);
 });
 
 test("one share", () => {

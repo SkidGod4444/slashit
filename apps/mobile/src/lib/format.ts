@@ -13,8 +13,16 @@ export function nearDay(date: Date, now: Date): string {
   return days === 0 ? "Today" : days === 1 ? "Yesterday" : formatDay(date);
 }
 
-/** Says what happens when nobody answers a question about a payment, if anything does. */
-export const silenceText = (until: string | null | undefined) => until ? `If you don't answer, it counts as paid on ${formatDay(new Date(until))}.` : undefined;
+/** Says what happens when nobody answers a question about a payment, if anything does. Money given is not paid but cleared. */
+export const silenceText = (until: string | null | undefined, given = false) => (until ? `If you don't answer, it counts as ${given ? "cleared" : "paid"} on ${formatDay(new Date(until))}.` : undefined);
+
+/** What a friend says is paid, or cleared when it is money given. The amount is above zero when it was for me to get. */
+export function claimText(name: string, paise: number, given = false): string {
+  const amount = formatRupees(Math.abs(paise));
+  if (!paise) return `${name} says everything between you is paid`;
+  if (given) return `${name} says the ${amount} ${paise > 0 ? "you" : "they"} gave is cleared`;
+  return `${name} says ${paise > 0 ? "they paid you" : "you paid them"} ${amount}`;
+}
 
 /** "Just now", "5 min ago", "3 h ago", and the day once it is older than that. */
 export function formatAgo(date: Date, now: Date): string {

@@ -12,7 +12,7 @@ import { useColors } from "../../components/theme";
 import { cutText, sidesOf } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
-import { silenceText, formatDay } from "../../lib/format";
+import { claimText, silenceText, formatDay } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { signed } from "../../lib/history";
 import { useMe } from "../../lib/session";
@@ -42,6 +42,7 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
   /** They say that these are paid, and I have not confirmed it. */
   const asked = open.filter((item) => item.claim?.forMe);
   const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
+  const askedGiven = asked.every((item) => item.given);
   const { owed, owe, adjustedPaise } = sidesOf(items);
   const both = owed.count > 0 && owe.count > 0;
   const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
@@ -126,8 +127,8 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
       {asked.length ? (
         <Card marked title="Is this right?">
           <Question
-            title={askedPaise ? `${name} says ${askedPaise > 0 ? "they paid you" : "you paid them"} ${formatRupees(Math.abs(askedPaise))}` : `${name} says everything between you is paid`}
-            text={silenceText(asked.flatMap((item) => item.claim!.until ?? []).sort()[0])}
+            title={claimText(name, askedPaise, askedGiven)}
+            text={silenceText(asked.flatMap((item) => item.claim!.until ?? []).sort()[0], askedGiven)}
             yes="Yes"
             no="No"
             busy={busy}

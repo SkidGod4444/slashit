@@ -240,15 +240,15 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
                 <Text style={{ fontSize: 19, fontWeight: "700", color: colors.onAccent }}>Repay</Text>
               </Press>
             )}
-            <Press accessibilityLabel={`Mark ${title} as paid`} onPress={markPaid} style={[styles.side, { backgroundColor: given ? colors.brand : colors.accentSoft }]}>
-              <Text style={{ fontSize: 19, fontWeight: "700", color: given ? colors.onAccent : colors.ink }}>Paid</Text>
+            <Press accessibilityLabel={entry.given ? `Clear ${title}` : `Mark ${title} as paid`} onPress={markPaid} style={[styles.side, { backgroundColor: given ? colors.brand : colors.accentSoft }]}>
+              <Text style={{ fontSize: 19, fontWeight: "700", color: given ? colors.onAccent : colors.ink }}>{entry.given ? "Clear" : "Paid"}</Text>
             </Press>
           </View>
         )}
       >
         <Press
           accessibilityLabel={`${title}, ${date.getDate()} ${shortMonth(date)}. ${who}. ${roundRupees(paise)}, ${status}`}
-          accessibilityActions={open ? [{ name: "paid", label: "Mark as paid" }] : undefined}
+          accessibilityActions={open ? [{ name: "paid", label: entry.given ? "Clear it" : "Mark as paid" }] : undefined}
           onAccessibilityAction={markPaid}
           onPress={show}
           style={[styles.row, { backgroundColor: colors.card }]}

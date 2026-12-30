@@ -28,13 +28,15 @@ export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: s
   await tx.insert(notices).values({ userId, kind, paymentId, ...about, createdAt: now, ...say(known?.name || me.name || "A friend") });
 }
 
-/** A question, with what happens without an answer, if anything does. */
-function question(ends: Date | null, now: Date): string {
+/** A question, with what happens without an answer, if anything does. Money given is not paid but cleared. */
+function question(ends: Date | null, given: boolean, now: Date): string {
   if (!ends) return "Is this right?";
   const days = Math.max(1, Math.ceil((ends.getTime() - now.getTime()) / 86_400_000));
-  return `Is this right? If you don't answer, it counts as paid in ${days === 1 ? "1 day" : `${days} days`}`;
+  return `Is this right? If you don't answer, it counts as ${given ? "cleared" : "paid"} in ${days === 1 ? "1 day" : `${days} days`}`;
 }
 const endOf = (kind: SQLWrapper, shareIds: SQLWrapper) => sql<Date | null>`(SELECT min(s.claim_ends) FROM shares s WHERE s.id = ANY(${shareIds}) AND ${kind} = 'paid')`.mapWith(shares.claimEnds);
+/** Whether all of its shares are of money given. */
+const allGiven = (shareIds: SQLWrapper) => sql<boolean>`coalesce((SELECT bool_and(p.given) FROM shares s JOIN payments p ON p.id = s.payment_id WHERE s.id = ANY(${shareIds})), false)`;
 /** Whether one of its shares still waits for an answer from whoever got the notice. */
 export const waiting = sql<boolean>`EXISTS (
   SELECT 1 FROM shares s JOIN payments p ON p.id = s.payment_id JOIN people f ON f.id = s.person_id
@@ -45,7 +47,7 @@ export const waiting = sql<boolean>`EXISTS (
 export async function listNotices(db: Db, me: Me, now: Date, /** The app has the buttons to answer with. */ canAnswer: boolean): Promise<Notices> {
   const waits = and(isNull(friendRequests.rejectedAt), isNotNull(friendRequests.personId));
   const list = await db
-    .select({ id: notices.id, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, asks: waiting, ends: endOf(notices.kind, notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
+    .select({ id: notices.id, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, asks: waiting, ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
     .from(notices)
     .leftJoin(friendRequests, eq(friendRequests.id, notices.requestId))
     .where(and(eq(notices.userId, me.id), or(isNull(notices.requestId), waits)))
@@ -55,7 +57,7 @@ export async function listNotices(db: Db, me: Me, now: Date, /** The app has the
   const [settings] = await db.select({ splits: users.notifySplits, paid: users.notifyPaid, friends: users.notifyFriends }).from(users).where(eq(users.id, me.id));
   return {
     settings: settings!,
-    list: list.map(({ createdAt, seenAt, text, ends, ...notice }) => ({ ...notice, text: notice.asks && canAnswer ? `${text}. ${question(ends, now)}` : text, createdAt: createdAt.toISOString(), seen: seenAt !== null })),
+    list: list.map(({ createdAt, seenAt, text, ends, given, ...notice }) => ({ ...notice, text: notice.asks && canAnswer ? `${text}. ${question(ends, given, now)}` : text, createdAt: createdAt.toISOString(), seen: seenAt !== null })),
   };
 }
 
@@ -81,7 +83,7 @@ export async function deliver(db: Db, push: Push, now: Date): Promise<void> {
   const unsent = db.$with("unsent").as(db.update(notices).set({ pushedAt: now }).where(isNull(notices.pushedAt)).returning());
   const rows = await db
     .with(unsent)
-    .select({ to: devices.token, title: unsent.title, text: unsent.text, tag: unsent.id, channel: unsent.kind, paymentId: unsent.paymentId, groupId: unsent.groupId, requestId: unsent.requestId, asks: sql<boolean>`${unsent.shareIds} IS NOT NULL AND ${devices.asks}`, ends: endOf(unsent.kind, unsent.shareIds) })
+    .select({ to: devices.token, title: unsent.title, text: unsent.text, tag: unsent.id, channel: unsent.kind, paymentId: unsent.paymentId, groupId: unsent.groupId, requestId: unsent.requestId, asks: sql<boolean>`${unsent.shareIds} IS NOT NULL AND ${devices.asks}`, ends: endOf(unsent.kind, unsent.shareIds), given: allGiven(unsent.shareIds) })
     .from(unsent)
     .innerJoin(users, eq(users.id, unsent.userId))
     .innerJoin(devices, eq(devices.userId, users.id))
@@ -93,6 +95,6 @@ export async function deliver(db: Db, push: Push, now: Date): Promise<void> {
     )
     .orderBy(unsent.createdAt);
   if (!rows.length) return;
-  const gone = await push(rows.map(({ ends, ...row }) => (row.asks ? { ...row, text: `${row.text}. ${question(ends, now)}` } : row)));
+  const gone = await push(rows.map(({ ends, given, ...row }) => (row.asks ? { ...row, text: `${row.text}. ${question(ends, given, now)}` } : row)));
   if (gone.length) await db.delete(devices).where(inArray(devices.token, gone));
 }
