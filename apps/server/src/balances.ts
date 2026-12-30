@@ -1,0 +1,167 @@
+import { formatRupees, type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me } from "@slashit/core";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Db } from "./db";
+import { notFound } from "./errors";
+import { leaveNotice } from "./notices";
+import { settledBy, titleOf } from "./payments";
+import { joined, listPeople, nameOf, removeFriend, username } from "./people";
+import { payments, people, shares, users } from "./schema";
+
+/** `userId` is the account on the other side, if any. It stays on the server. */
+type Entry = Omit<Friend, "netPaise" | "openCount" | "lastPaidAt"> & { connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; item: BalanceItem };
+
+const settler = alias(users, "settler");
+const payer = alias(users, "payer");
+const account = alias(users, "account");
+const known = alias(people, "known");
+/** What both directions need to know about a share. */
+const share = { share: shares, payment: payments, settlerName: settler.name };
+
+/** Every share between me and someone else, newest first. Both directions with one person use the same key. */
+async function entries(db: Db, me: Me): Promise<Entry[]> {
+  const [given, taken] = await Promise.all([
+    db
+      .select({ ...share, person: { id: people.id, name: people.name, phone: people.phone, email: people.email, userId: people.accountId, username, photo: account.photo, removedAt: people.removedAt }, joined })
+      .from(payments)
+      .innerJoin(shares, eq(shares.paymentId, payments.id))
+      .innerJoin(people, eq(people.id, shares.personId))
+      .leftJoin(account, eq(account.id, people.accountId))
+      .leftJoin(settler, eq(settler.id, shares.settledBy))
+      .where(eq(payments.payerId, me.id)),
+    db
+      .select({ ...share, payer: { id: payer.id, name: payer.name, username: payer.username, phone: payer.phone, upiId: payer.upiId, photo: payer.photo }, known: { id: known.id, name: known.name, phone: known.phone, email: known.email, removedAt: known.removedAt }, removedAt: people.removedAt })
+      .from(people)
+      .innerJoin(shares, eq(shares.personId, people.id))
+      .innerJoin(payments, eq(payments.id, shares.paymentId))
+      .innerJoin(payer, eq(payer.id, payments.payerId))
+      .leftJoin(known, and(eq(known.ownerId, me.id), eq(known.accountId, payer.id)))
+      .leftJoin(settler, eq(settler.id, shares.settledBy))
+      .where(and(eq(people.accountId, me.id), ne(payments.payerId, me.id))),
+  ]);
+  const item = (direction: "owed" | "owe", { share, payment, settlerName }: (typeof given)[number] | (typeof taken)[number]): BalanceItem => ({
+    shareId: share.id,
+    paymentId: payment.id,
+    title: titleOf(payment),
+    paidAt: payment.paidAt.toISOString(),
+    amountPaise: share.amountPaise,
+    direction,
+    settledAt: share.settledAt?.toISOString() ?? null,
+    settledBy: settledBy(me, share, settlerName),
+  });
+  return [
+    ...given.map((row): Entry => ({
+      key: `p_${row.person.id}`,
+      connected: !row.person.removedAt,
+      personId: row.person.removedAt ? null : row.person.id,
+      name: row.person.name,
+      username: row.person.username,
+      phone: row.person.phone,
+      email: row.person.email,
+      userId: row.person.userId,
+      joined: row.joined,
+      photo: row.person.photo,
+      upiId: null,
+      totalPaise: row.payment.amountPaise,
+      item: item("owed", row),
+    })),
+    ...taken.map((row): Entry => ({
+      key: row.known ? `p_${row.known.id}` : `u_${row.payer.id}`,
+      connected: !row.removedAt,
+      personId: row.known && !row.known.removedAt ? row.known.id : null,
+      name: nameOf(row.known?.name, row.payer),
+      username: row.payer.username,
+      phone: row.known?.phone ?? row.payer.phone,
+      email: row.known?.email ?? null,
+      userId: row.payer.id,
+      joined: true,
+      photo: row.payer.photo,
+      upiId: row.payer.upiId,
+      totalPaise: row.payment.amountPaise,
+      item: item("owe", row),
+    })),
+  ].sort((a, b) => b.item.paidAt.localeCompare(a.item.paidAt) || a.item.shareId.localeCompare(b.item.shareId));
+}
+
+const net = (items: BalanceItem[]) =>
+  items.reduce((sum, i) => sum + (i.settledAt ? 0 : i.direction === "owed" ? i.amountPaise : -i.amountPaise), 0);
+
+export async function getBalances(db: Db, me: Me): Promise<Balances> {
+  const [all, people] = await Promise.all([entries(db, me), listPeople(db, me)]);
+  const friends = [...Map.groupBy(all, (entry) => entry.key).values()].flatMap((group): Friend[] => {
+    const { item, upiId, totalPaise, userId, connected, ...friend } = group[0]!;
+    const items = group.map((entry) => entry.item);
+    const openCount = items.filter((i) => !i.settledAt).length;
+    // Someone who is no friend any more comes back only if a payment with them is marked as not paid after all.
+    return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), openCount, lastPaidAt: item.paidAt }] : [];
+  });
+  friends.sort((a, b) => Number(b.openCount > 0) - Number(a.openCount > 0) || Math.abs(b.netPaise) - Math.abs(a.netPaise));
+  // Friends without a payment come after the others. Adding someone does not ask them, so it does not show me their picture either.
+  const met = new Set(friends.map((friend) => friend.personId));
+  friends.push(...people.filter(({ id }) => !met.has(id)).map(({ id, userId, ...friend }): Friend => ({ key: `p_${id}`, personId: id, ...friend, photo: null, netPaise: 0, openCount: 0, lastPaidAt: null })));
+  const total = (sign: 1 | -1) => friends.reduce((sum, f) => sum + Math.max(0, f.netPaise * sign), 0);
+  return { owedPaise: total(1), owePaise: total(-1), friends };
+}
+
+/** Every payment I am part of, newest first, with my own part of it and who is on the other side. */
+export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
+  return [...Map.groupBy(await entries(db, me), (entry) => entry.item.paymentId).values()].map((group) => {
+    const { item, totalPaise } = group[0]!;
+    const shared = group.reduce((sum, entry) => sum + entry.item.amountPaise, 0);
+    const given = item.direction === "owed";
+    return {
+      paymentId: item.paymentId,
+      title: item.title,
+      paidAt: item.paidAt,
+      kind: given ? "given" : "taken",
+      totalPaise,
+      minePaise: given ? totalPaise - shared : shared,
+      friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null })),
+    };
+  });
+}
+
+export const getFriend = async (db: Db, me: Me, key: FriendKey): Promise<FriendDetail> => (await findFriend(db, me, key)).friend;
+
+async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: FriendDetail; userId: string | null }> {
+  const [kind, id] = [key.slice(0, 2), key.slice(2)];
+  if (!/^[\da-f-]{36}$/i.test(id) || (kind !== "p_" && kind !== "u_")) throw notFound();
+  const all = await entries(db, me);
+  let group = all.filter((entry) => entry.key === key);
+  if (kind === "u_" && !group.length) {
+    // The app may still hold this key from before the friend was added to the user's own list.
+    const [mine] = await db.select({ id: people.id }).from(people).where(and(eq(people.ownerId, me.id), eq(people.accountId, id)));
+    group = mine ? all.filter((entry) => entry.key === `p_${mine.id}`) : [];
+  }
+  if (group.length) {
+    const { item, upiId, totalPaise, userId, ...friend } = group[0]!;
+    const items = group.map((entry) => entry.item);
+    // Their UPI ID is only needed, and only shown, when there is something to pay them for.
+    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), items }, userId };
+  }
+  if (kind === "u_") throw notFound();
+  const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
+  if (!person) throw notFound();
+  const { userId, ...friend } = person;
+  return { friend: { key, ...friend, photo: null, upiId: null, connected: true, netPaise: 0, items: [] }, userId };
+}
+
+/** Only once everything between the two is settled. */
+export async function unfriend(db: Db, me: Me, key: FriendKey, now: Date): Promise<void> {
+  const { friend, userId } = await findFriend(db, me, key);
+  // Someone who is no friend any more still has their old key, and can owe something again.
+  await removeFriend(db, me, key.startsWith("p_") ? key.slice(2) : friend.personId, userId, now);
+}
+
+export async function settleAll(db: Db, me: Me, key: FriendKey, now: Date): Promise<FriendDetail> {
+  const { friend, userId } = await findFriend(db, me, key);
+  const open = friend.items.filter((item) => !item.settledAt).map((item) => item.shareId);
+  await db.transaction(async (tx) => {
+    const paid = await tx.update(shares).set({ settledAt: now, settledBy: me.id }).where(and(isNull(shares.settledAt), inArray(shares.id, open))).returning({ paymentId: shares.paymentId });
+    if (!paid.length) return;
+    const count = paid.length === 1 ? "1 payment" : `${paid.length} payments`;
+    const balance = friend.netPaise ? `, ${formatRupees(Math.abs(friend.netPaise))} in all` : "";
+    await leaveNotice(tx, me, userId, "paid", paid.length === 1 ? paid[0]!.paymentId : null, now, (name) => ({ title: `${name} marked everything as paid`, text: `${count} between you${balance}` }));
+  });
+  return getFriend(db, me, key);
+}

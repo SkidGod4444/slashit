@@ -1,0 +1,35 @@
+import { Pressable, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import Animated, { FadeInDown, FadeOutUp, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { fontFor } from "./text";
+
+/** Springs that settle the way iOS ones do. Phones set to reduce motion skip them. */
+export const SPRING = { duration: 420, dampingRatio: 0.82 };
+export const BOUNCE = { duration: 480, dampingRatio: 0.62 };
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/** Something to press that gives a little under the finger. */
+export function Press({ style, ...props }: Omit<PressableProps, "style" | "onPressIn" | "onPressOut"> & { style?: StyleProp<ViewStyle> }) {
+  const down = useSharedValue(0);
+  const give = useAnimatedStyle(() => ({ opacity: 1 - 0.2 * down.get(), transform: [{ scale: 1 - 0.05 * down.get() }] }));
+  return <AnimatedPressable accessibilityRole="button" {...props} onPressIn={() => down.set(withSpring(1, SPRING))} onPressOut={() => down.set(withSpring(0, BOUNCE))} style={[style, give]} />;
+}
+
+/** A figure whose digits roll over when it changes. */
+export function RollingText({ text, style }: { text: string; style: StyleProp<TextStyle> }) {
+  const characters = [...text];
+  return (
+    <LayoutAnimationConfig skipEntering>
+      <View accessible accessibilityLabel={text} style={{ flexDirection: "row", overflow: "hidden" }}>
+        {characters.map((character, i) => (
+          // Counted from the right, so that the rupees stay in place when a figure gets longer.
+          <Animated.View key={characters.length - i} layout={LinearTransition.duration(220)}>
+            <Animated.Text key={character} entering={FadeInDown.duration(260)} exiting={FadeOutUp.duration(160)} style={[fontFor(40), style]}>
+              {character}
+            </Animated.Text>
+          </Animated.View>
+        ))}
+      </View>
+    </LayoutAnimationConfig>
+  );
+}

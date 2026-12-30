@@ -1,0 +1,153 @@
+{
+  "expo": {
+    "name": "SlashIt",
+    "slug": "slashit",
+    "version": "0.1.1",
+    "orientation": "portrait",
+    "scheme": "slashit",
+    "userInterfaceStyle": "light",
+    "primaryColor": "#E85500",
+    "ios": {
+      "bundleIdentifier": "com.slashit.app",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.slashit.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#FB6514",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#E85500",
+          "image": "./assets/images/opening/coin.png",
+          "imageWidth": 200
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "SlashIt uses the contact you pick to add them to a split."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SlashIt uses only the pictures you pick: a payment screenshot, or your profile photo.",
+          "cameraPermission": "SlashIt uses the camera when you take a photo of a bill or a payment.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "activationRule": {
+              "supportsImageWithMaxCount": 1
+            }
+          },
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "image/*"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Figtree",
+                "fontDefinitions": [
+                  {
+                    "path": "./assets/fonts/Figtree_400Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./assets/fonts/Figtree_500Medium.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./assets/fonts/Figtree_600SemiBold.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "./assets/fonts/Figtree_700Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Bricolage Grotesque",
+                "fontDefinitions": [
+                  {
+                    "path": "./assets/fonts/BricolageGrotesque_600SemiBold.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "./assets/fonts/BricolageGrotesque_700Bold.ttf",
+                    "weight": 700
+                  },
+                  {
+                    "path": "./assets/fonts/BricolageGrotesque_800ExtraBold.ttf",
+                    "weight": 800
+                  }
+                ]
+              }
+            ]
+          },
+          "ios": {
+            "fonts": [
+              "./assets/fonts/Figtree_400Regular.ttf",
+              "./assets/fonts/Figtree_500Medium.ttf",
+              "./assets/fonts/Figtree_600SemiBold.ttf",
+              "./assets/fonts/Figtree_700Bold.ttf",
+              "./assets/fonts/BricolageGrotesque_600SemiBold.ttf",
+              "./assets/fonts/BricolageGrotesque_700Bold.ttf",
+              "./assets/fonts/BricolageGrotesque_800ExtraBold.ttf"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification.png",
+          "color": "#E85500"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "a7a048aa-3c8b-4c8c-908c-60f62bfe471b"
+      }
+    },
+    "owner": "openhorizon-labs",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a7a048aa-3c8b-4c8c-908c-60f62bfe471b"
+    }
+  }
+}

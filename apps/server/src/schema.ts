@@ -1,0 +1,235 @@
+import type { Reading } from "@slashit/core";
+import { sql } from "drizzle-orm";
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+// Only this server talks to the database. Each table has row level security on and no policy, so that nobody else gets in
+// if the database is ever opened to phones or browsers. The server owns the tables, and is not held back by it.
+
+const time = (name: string) => timestamp(name, { withTimezone: true });
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => time("created_at").notNull().defaultNow();
+const updatedAt = () => time("updated_at").notNull().defaultNow();
+
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    /** Their account at Clerk, which signs people in. */
+    clerkId: text("clerk_id").unique(),
+    /** The address they proved, and what makes this account theirs. Accounts from before Clerk have none, and nobody can sign in to them. */
+    email: text("email").unique(),
+    /** Not checked by anyone, so two accounts can have the same one. It never decides who sees what. */
+    phone: text("phone"),
+    name: text("name").notNull().default(""),
+    /** What others find them by. They pick it, nobody else can have the same one, and it is always in small letters. */
+    username: text("username").unique(),
+    /** When it was picked or last changed. */
+    usernameAt: timestamp("username_at", { withTimezone: true }),
+    upiId: text("upi_id"),
+    /** The name of the file with their picture. */
+    photo: text("photo"),
+    // What may be sent to someone's phone. The list in the app always has everything.
+    notifySplits: boolean("notify_splits").notNull().default(true),
+    notifyPaid: boolean("notify_paid").notNull().default(true),
+    notifyFriends: boolean("notify_friends").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("users_phone").on(t.phone), check("users_username_check", sql`${t.username} ~ '^[a-z][a-z0-9_]{2,19}$'`)],
+).enableRLS();
+
+/** A friend as one user knows them. */
+export const people = pgTable(
+  "people",
+  {
+    id: id(),
+    ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    phone: text("phone"),
+    email: text("email"),
+    /** Their account, which then sees the splits with them. It is set when they have proved the email address, when they said yes to a friend request, or when they share a group or a payment with the owner. */
+    accountId: uuid("account_id").references(() => users.id, { onDelete: "set null" }),
+    /** Set when they are no friend any more. They stay here for the payments that were split with them, and are on no list. */
+    removedAt: time("removed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("people_owner_phone").on(t.ownerId, t.phone).where(sql`${t.phone} IS NOT NULL`),
+    uniqueIndex("people_owner_email").on(t.ownerId, t.email).where(sql`${t.email} IS NOT NULL`),
+    uniqueIndex("people_owner_account").on(t.ownerId, t.accountId).where(sql`${t.accountId} IS NOT NULL`),
+    index("people_phone").on(t.phone),
+    index("people_email").on(t.email),
+    index("people_account").on(t.accountId),
+  ],
+).enableRLS();
+
+/**
+ * One person asking another to be their friend. It is deleted by a yes. It stays after a no, and after the friend is taken
+ * off the list again, so that asking over and over does not tell the other person each time.
+ */
+export const friendRequests = pgTable(
+  "friend_requests",
+  {
+    id: id(),
+    fromId: uuid("from_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    toId: uuid("to_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The friend on the list of whoever asks. A yes links them to the account. Without a friend the request is taken back. */
+    personId: uuid("person_id").unique().references(() => people.id, { onDelete: "set null" }),
+    /** Whoever asked is not told. */
+    rejectedAt: time("rejected_at"),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [unique("friend_requests_from_to").on(t.fromId, t.toId), index("friend_requests_to").on(t.toId)],
+).enableRLS();
+
+/** People who split together. Whoever has the code can join. */
+export const groups = pgTable("groups", {
+  id: id(),
+  /** Who made it, and is the only one who can change it. */
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  code: text("code").notNull().unique(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}).enableRLS();
+
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    joinedAt: time("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("group_members_user").on(t.userId)],
+).enableRLS();
+
+export const payments = pgTable(
+  "payments",
+  {
+    // The phone makes the id, so that saving again after a lost answer does not add a second payment.
+    id: uuid("id").primaryKey(),
+    payerId: uuid("payer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    amountPaise: integer("amount_paise").notNull(),
+    payee: text("payee"),
+    note: text("note"),
+    paidAt: time("paid_at").notNull(),
+    upiRef: text("upi_ref"),
+    sourceApp: text("source_app", { enum: ["gpay", "phonepe", "paytm"] }),
+    groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
+    /** The name of the file with the screenshot. */
+    image: text("image"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("payments_amount_paise_check", sql`${t.amountPaise} > 0`),
+    uniqueIndex("payments_payer_ref").on(t.payerId, t.upiRef).where(sql`${t.upiRef} IS NOT NULL`),
+    index("payments_payer").on(t.payerId),
+    index("payments_group").on(t.groupId),
+  ],
+).enableRLS();
+
+export const shares = pgTable(
+  "shares",
+  {
+    id: id(),
+    paymentId: uuid("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+    personId: uuid("person_id").notNull().references(() => people.id),
+    position: integer("position").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    settledAt: time("settled_at"),
+    settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
+).enableRLS();
+
+/**
+ * A link that asks someone to pay back, sent by hand. Whoever has it and is signed in sees these shares and can say they are paid,
+ * also without being on anyone's list. It never shows a payment that was not in it when it was sent.
+ */
+export const payLinks = pgTable(
+  "pay_links",
+  {
+    code: text("code").primaryKey(),
+    ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** In order, so that asking for the same ones again gives the same link. */
+    shareIds: uuid("share_ids").array().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("pay_links_owner").on(t.ownerId)],
+).enableRLS();
+
+/** What happened to someone's splits because of what a friend did, and who wants to be their friend. */
+export const notices = pgTable(
+  "notices",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["splits", "paid", "friends"] }).notNull(),
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    /** It shows only as long as the request waits for an answer. */
+    requestId: uuid("request_id").references(() => friendRequests.id, { onDelete: "cascade" }),
+    createdAt: time("created_at").notNull(),
+    seenAt: time("seen_at"),
+    /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
+    pushedAt: time("pushed_at"),
+  },
+  (t) => [
+    check("notices_kind_check", sql`${t.kind} IN ('splits', 'paid', 'friends')`),
+    index("notices_user").on(t.userId, t.createdAt.desc().nullsFirst()),
+    index("notices_to_push").on(t.createdAt).where(sql`${t.pushedAt} IS NULL`),
+    index("notices_payment").on(t.paymentId),
+    index("notices_request").on(t.requestId),
+  ],
+).enableRLS();
+
+/** A phone that can be reached. Signing out there takes it away. */
+export const devices = pgTable(
+  "devices",
+  {
+    token: text("token").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The session at Clerk in which the phone was last seen. */
+    sessionId: text("session_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("devices_user").on(t.userId), index("devices_session").on(t.sessionId)],
+).enableRLS();
+
+/**
+ * What the phone read in the picture of a payment, to train a reader of our own. Together with the picture, it shows what
+ * a reader gets, what it made of it and what was right. It goes when the picture is taken away or the payment is deleted.
+ */
+export const readings = pgTable("readings", {
+  paymentId: uuid("payment_id").primaryKey().references(() => payments.id, { onDelete: "cascade" }),
+  lines: jsonb("lines").$type<Reading["lines"]>().notNull(),
+  found: jsonb("found").$type<Reading["found"]>().notNull(),
+  /** What was saved at first. The payment itself may be changed later, for reasons that have nothing to do with the picture. */
+  saved: jsonb("saved").$type<{ amountPaise: number; payee: string | null; paidAt: string; upiRef: string | null; sourceApp: string | null }>().notNull(),
+  checked: boolean("checked").notNull(),
+  reader: text("reader", { enum: ["mlkit", "vision"] }).notNull(),
+  phone: text("phone"),
+  app: text("app").notNull(),
+  timeZone: text("time_zone"),
+  createdAt: createdAt(),
+}).enableRLS();
+
+/** What kind of phone the app was opened on, and how it was doing. One row each time, for a while. No part of the app shows it. */
+export const telemetry = pgTable(
+  "telemetry",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** One installed app. Someone may have several phones. */
+    installId: uuid("install_id").notNull(),
+    data: jsonb("data").$type<Record<string, string | number | boolean>>().notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [index("telemetry_user").on(t.userId, t.createdAt.desc())],
+).enableRLS();
+
+/** Every table, in an order in which they can be filled. */
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, payLinks, notices, devices, telemetry, readings];

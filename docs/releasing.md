@@ -1,0 +1,68 @@
+# Releasing SlashIt
+
+For the maintainers. SlashIt has four parts that go online separately. The reasons behind this are in the [design](design.md#where-the-server-runs).
+
+| What changed | How it goes online | Who gets it |
+|---|---|---|
+| The server or its tables | `bun run deploy` | Everyone, at once |
+| Screens and logic of the app | `bun run update "What changed"` | Everyone, from the second start of the app |
+| The native part, the settings or the version of the app | `bun run release`, then a GitHub release | Everyone who downloads it again |
+| The website and the pages behind the links | A push to `main`, once Vercel is connected | Everyone |
+
+**Order:** the server first, then the app. The server has to keep working with the app that people still have.
+
+## Before the first time
+
+These files are never in the repository. Each has an example or a note that says what goes in.
+
+| File | What for |
+|---|---|
+| `apps/server/.env.local` | The server on this computer, and the test side of Clerk |
+| `apps/server/.env.production.local` | `CLERK_SECRET_KEY` of the production side and `FIREBASE_KEY_FILE`. Only `bun run deploy` reads it |
+| `apps/mobile/.env.local` | What the real app gets: Clerk's production key, the real server and `EXPO_PUBLIC_LINK_URL` |
+| `apps/mobile/.env.development.local` | What SlashIt (Dev) gets: the test key and the test server |
+| `apps/mobile/google-services.json` | Notifications, from Firebase |
+| `~/.slashit/release.keystore` and `release.password` | The key that signs the app |
+
+**Keep a copy of `~/.slashit` somewhere safe.** Without that key, nobody can install a new version over the old one.
+
+You also need to be signed in to Neon (`bunx neon@latest auth`), Expo (`bunx eas-cli@latest login`) and GitHub (`gh auth login`).
+
+## The server
+
+1. Try it on the test server first: `bun run deploy:dev`
+2. `bun run deploy` applies new steps to the tables and puts the server online.
+3. If something goes wrong: `bunx neon@latest logs query --source function --since 1h`
+
+## An update over the internet
+
+1. `bun run update "What changed"`
+2. Phones look for it when the app starts, and when someone comes back after an hour. They use it from the next start.
+
+The command stops if the change needs a new app. It compares with `apps/mobile/release/slashit.apk`, so that has to be the file that people have.
+
+To take an update back: `bunx eas-cli@latest update:roll-back-to-embedded --channel production` in `apps/mobile`.
+
+## A new version of the app
+
+1. Raise `version` in `apps/mobile/app.json` and `apps/mobile/package.json`.
+2. `bun run release` builds and signs it, and stops if a test setting got into it.
+3. Install it on a phone and try it.
+4. Publish it. The file has to be named `slashit.apk`, because the website's button leads to the newest release:
+
+   ```sh
+   gh release create v0.1.1 apps/mobile/release/slashit.apk --title "SlashIt 0.1.1" --generate-notes
+   ```
+
+## The website
+
+On Vercel, import the repository and set **Root Directory** to `apps/web`. The rest is in `apps/web/vercel.json`, and there is nothing to build. Then add the domain `slashit.saidev.codes`, and the DNS record that Vercel shows.
+
+Two things depend on this address:
+
+- **Links open the app** only if `/.well-known/assetlinks.json` is there and names the print of the signing key. Android checks this when the app is installed, so the website has to be online first.
+- **Sign-in** needs Clerk's own DNS records under the same domain. They are in Clerk's dashboard, under Domains.
+
+## Preview builds
+
+A push to `main` that changes the app runs `apps/mobile/.eas/workflows/preview.yml` at Expo. It updates SlashIt (Preview), or asks before it uses a build. Put `[eas skip]` in the commit message to skip it.

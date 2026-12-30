@@ -1,0 +1,25 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.data/
+/apps/server/dist/
+.DS_Store
+*.log
+*.tsbuildinfo
+
+# Real payment screenshots contain names, numbers and UPI IDs
+/screenshots/
+
+# From Firebase, for notifications. The key can send to every phone, so it never goes into the repository
+google-services.json
+GoogleService-Info.plist
+*firebase-adminsdk*.json
+.neon
+
+# Claude Code, for this computer only
+.claude/settings.local.json
+
+# The Android app that `bun run release` makes. People get it from the GitHub releases
+/apps/mobile/release/
+*.keystore

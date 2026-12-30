@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.slashit.notices'
+version = '1.0.0'
+
+android {
+  namespace "com.slashit.notices"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // The same expo-notifications as the app has. Expo links it either already built or as a project.
+  def installed = new groovy.json.JsonSlurper().parse(file("$rootDir/../node_modules/expo-notifications/package.json"))
+  implementation(findProject(':expo-notifications') ?: "host.exp.exponent:expo.modules.notifications:${installed.version}")
+  implementation 'androidx.core:core:1.17.0'
+}

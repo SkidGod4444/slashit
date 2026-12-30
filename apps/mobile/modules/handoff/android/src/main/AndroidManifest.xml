@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android hides other apps unless it is said here which ones are looked for. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.SEND" />
+      <data android:mimeType="image/png" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="upi" android:host="pay" />
+    </intent>
+  </queries>
+  <application>
+    <provider android:name=".PictureProvider" android:authorities="${applicationId}.handoff" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/handoff_paths" />
+    </provider>
+  </application>
+</manifest>

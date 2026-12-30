@@ -1,0 +1,33 @@
+{
+  "name": "@slashit/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "build": "bun scripts/build.ts",
+    "migration": "bunx --bun drizzle-kit generate",
+    "migrate": "bun scripts/migrate.ts",
+    "copy-data": "bun scripts/copy-data.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@clerk/backend": "3.41.0",
+    "@neon/functions": "0.12.2",
+    "@neon/realtime": "0.3.1",
+    "@slashit/core": "workspace:*",
+    "aws4": "1.13.2",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "sharp": "0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/aws4": "1.11.6",
+    "@types/bun": "^1.5.0",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "typescript": "~6.0.3"
+  }
+}

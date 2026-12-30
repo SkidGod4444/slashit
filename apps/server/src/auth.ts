@@ -1,0 +1,62 @@
+import type { Me } from "@slashit/core";
+import { eq, sql } from "drizzle-orm";
+import type { Db } from "./db";
+import { HttpError } from "./errors";
+import { replacePicture, type Files } from "./files";
+import { linkFriends } from "./people";
+import { users } from "./schema";
+
+/** What the server asks whoever signs people in. Both throw when there is no answer. */
+export type Accounts = {
+  /** Whose token this is, or null when it is no good (any more). */
+  check: (token: string) => Promise<SignedIn | null>;
+  /** The address that this account has proved, in small letters. */
+  emailOf: (clerkId: string) => Promise<string>;
+};
+type SignedIn = { clerkId: string; sessionId: string };
+
+/** What people get to see of their own account. Only those from before Clerk have no address, and nobody can sign in to them. */
+const me = { id: users.id, email: sql<string>`${users.email}`, phone: users.phone, name: users.name, username: users.username, upiId: users.upiId, photo: users.photo };
+
+const noAnswer = (error: unknown): never => {
+  console.error("Clerk gave no answer:", error instanceof Error ? error.message : error);
+  throw new HttpError(503, "server_error", "Something went wrong. Try again");
+};
+
+/** Whoever sends this token. Their account here is made the first time they come. */
+export async function findUser(db: Db, accounts: Accounts, token: string): Promise<{ me: Me; sessionId: string } | null> {
+  const found = await accounts.check(token).catch(noAnswer);
+  if (!found) return null;
+  const { clerkId, sessionId } = found;
+  const [known] = await db.select(me).from(users).where(eq(users.clerkId, clerkId));
+  return { me: known ?? (await welcome(db, clerkId, await accounts.emailOf(clerkId).catch(noAnswer))), sessionId };
+}
+
+/** The proved address says whose account it is. Clerk gives the same person another id in its test and its real version, and after an account there was made again. */
+async function welcome(db: Db, clerkId: string, email: string): Promise<Me> {
+  return db.transaction(async (tx) => {
+    // The app sends several requests at once, also the first time.
+    await tx.insert(users).values({ clerkId, email }).onConflictDoNothing();
+    const [user] = await tx.update(users).set({ clerkId }).where(eq(users.email, email)).returning(me);
+    await linkFriends(tx, user!);
+    return user!;
+  });
+}
+
+export async function updateProfile(db: Db, { id }: Me, profile: { name: string; phone: string | null; upiId: string | null } | { photo: string | null } | { username: string; usernameAt: Date }): Promise<Me> {
+  const [user] = await db.update(users).set({ ...profile, updatedAt: sql`now()` }).where(eq(users.id, id)).returning(me);
+  return user!;
+}
+
+/** Without bytes they have no picture any more. */
+export async function changePhoto(db: Db, files: Files | undefined, user: Me, bytes: Uint8Array | null): Promise<Me> {
+  let changed = user;
+  await replacePicture(files, "photo", bytes, (photo) =>
+    db.transaction(async (tx) => {
+      const [old] = await tx.select({ photo: users.photo }).from(users).where(eq(users.id, user.id)).for("update");
+      changed = await updateProfile(tx, user, { photo });
+      return old!.photo;
+    }),
+  );
+  return changed;
+}

@@ -1,0 +1,455 @@
+# The design of SlashIt
+
+What SlashIt does, how it is built, and why it is that way. If a change goes against something here, change this document in the same pull request. How to put a new version online is in [releasing.md](releasing.md).
+
+"The owner" is the person who started SlashIt and decides about it.
+
+## Intent
+
+One person pays a shared bill by UPI. Today they work out who owes what and chase each friend by hand. SlashIt starts from the payment screenshot they already have, does the split, and shows everyone involved the same balance.
+
+The app is for iOS and Android and should look the same and feel native on both. The owner asked for every part of it, from buttons to cards, to be our own.
+
+## Scope
+
+| | v1 (this design) | v2 (outline only) |
+|---|---|---|
+| Who installs it | Everyone in the group | Same |
+| Friends see | Shared balances in the app, plus a WhatsApp message | Same |
+| WhatsApp | Payer sends a picture and a link to repay | Automatic reminders from a business number |
+| Login | Email address, checked with a one-time code by Clerk | Same |
+| Server | API and Postgres (reached with Drizzle) | Same, plus a reminder job |
+
+### v1 goals
+
+1. Share a GPay, PhonePe or Paytm screenshot to SlashIt and get the amount, payee, date and UPI reference filled in.
+2. Split it equally or by custom amounts.
+3. Add friends by name, email or phone number. When a friend signs up with that email, everything they are part of is already in their account.
+   Or make a group and send its link or code: whoever opens it joins, and payments can be split with everyone in it at once.
+4. Send each friend, or a group chat, a picture of what they owe on WhatsApp, with a link to repay it.
+5. See who owes whom, and mark shares as paid from either side.
+6. Hear about it when a friend adds, changes or marks something you are part of.
+
+### v1 non-goals
+
+Automatic WhatsApp messages, working offline, moving money, currencies other than INR, reading itemised restaurant bills, and reading payment screens in languages other than English.
+
+### What would make it a failure
+
+- It saves a wrong amount without the user noticing.
+- Fixing a badly read screenshot takes longer than typing the amount.
+- Any other person in the app than the payer sees a payment screenshot. (Changed on 2026-12-30: SlashIt itself uses them to train its own reader.)
+- Someone sees another person's balances by typing that person's number.
+
+## Approaches considered
+
+**App framework**
+
+| Option | Trade-off |
+|---|---|
+| **Expo (React Native) with TypeScript: chosen** | One codebase, native code where it matters (glass, reading text, notifications), built-in support for receiving shared images |
+| Flutter | One codebase and one look, but text reading and the share menu lean on community packages |
+| Swift and Kotlin | Most native control, but every screen is built and maintained twice |
+
+**First release**
+
+| Option | Trade-off |
+|---|---|
+| Payer-only | No login or server, but friends cannot see balances |
+| **Everyone installs: chosen by the owner** | Shared balances from the start. Needs accounts, a server and invitations |
+
+**Matching friends to accounts**
+
+| Option | Trade-off |
+|---|---|
+| **By username: chosen by the owner** | The easiest to ask for, and it can be searched. It may link an account, because only one account can have it and its owner picked it. Adding someone sends them a friend request, so picking the wrong person shows them nothing |
+| **By proved email address, or by a shared group or payment: also chosen** | Email codes are free. The payer has to know the address, or send a group link |
+| By verified phone number | The first choice, because the payer already has the number. Codes by SMS cost money and need a registered sender, and a number nobody has checked would let anyone see a friend's splits by typing it |
+| By invite link only | Breaks if the friend installs the app without opening the link |
+
+**Signing in**
+
+| Option | Trade-off |
+|---|---|
+| **Clerk with our own screens: chosen by the owner** | Sends the codes, limits wrong tries and keeps sessions. Free for this size, but it is an outside service, and going live needs a domain |
+| Our own codes and sessions | No outside service, but a mail or SMS sender to run and more that can go wrong |
+
+## Constraints
+
+- **Bun only.** No npm, npx, yarn or pnpm in commands, scripts, docs or CI.
+  - Create the project from the Expo SDK 58 template archive followed by `bun install`, because `bun create expo-app` can run `npm pack` internally.
+  - Node stays installed. Expo's iOS and Android build files call `node` directly.
+- **Expo SDK 58**, the current stable release.
+- Sharing and text reading need native code, so development uses development builds, not Expo Go.
+- Plain Bun workspaces: `packages/core`, `apps/server`, `apps/mobile`. No Turborepo.
+- Builds run on the developer's Mac. GitHub runs the tests on each push and pull request.
+- Real payment screenshots contain names, phone numbers and UPI IDs. They are never committed. Test fixtures are recognised text with personal details replaced.
+
+## Accounts and friends
+
+- **Sign up:** enter an email address, enter the 6-digit code, then name, the mobile number that your UPI is linked to, and UPI ID. All three are needed, and the server refuses a profile without them. Accounts from before that are asked once, before Home opens. A profile photo is optional. It is moved, zoomed and turned under a round window before it is saved. Signing in again needs only the address and code. There is one path for both, and it does not say whether an address has an account until the code was right.
+- **Clerk** sends the codes, stops too many wrong tries and keeps people signed in. The app shows its own screens and sends Clerk's short-lived token with every request. The server checks that token itself. Password sign-in is off.
+- **The proved email address is the account.** The server keeps Clerk's id next to it, and finds the account by the address again if that id changes, as it does between Clerk's test and real versions.
+- **Without internet** the app opens with the last known profile. Only the server saying that a new token is no good signs someone out. If the server or Clerk cannot be reached, nobody is signed out, and splits that wait are kept.
+- **Username:** picked on a screen of its own right after the profile, and once by accounts from before there were usernames. 3 to 20 small letters, numbers and _, starting with a letter. While you type, the screen says whether it is free. The server has the last word, so two people can never get the same one. Ideas come from your name, never from your email address. Names that sound like SlashIt itself are refused. It can be changed in Settings, but only 30 days after it was picked or last changed, and only once every share is paid, both what you owe and what you are owed (the owner's rules). Until then the screen says what is missing. The first one can always be picked. Friends are linked to the account, so a change does not unlink anyone.
+- **Search** (the owner's rule: by name, username and UPI ID) needs two letters and finds at most 10 people. It looks at the start of a username or of any part of a name. "@" in front looks at usernames only. It shows those three things and nothing else: no email address, number or picture.
+- **UPI IDs in search:** many are a phone number, so 10 or more digits in a row are shown as `98••••••10`. For the same reason a UPI ID is found only when it is typed in full. Otherwise the hidden digits could be guessed one by one.
+- **Open:** nothing yet limits how many searches one account can make, and nobody can block someone. Both should come before a store release.
+- **Friend requests** (the owner's rule: sent through notifications, with accept and reject): adding someone found by search asks them first.
+  - They are on your list at once, marked "request sent", so you can split with them right away. They see nothing of it before they accept.
+  - **Accept** puts both on each other's list, shows them what you split so far, and tells you.
+  - **Reject** tells you nothing. You keep them as a name on your list. Asking again does not reach them, but they can still ask you, which counts as a yes.
+  - Nobody has to answer when the other one already asked, already has them on their list, or shares a group or a payment with them.
+  - Removing the friend takes the request back. One account can ask 30 new people a day.
+- **Unfriending** (the owner's rule: everything has to be settled first): as long as anything between the two is not marked as paid, whoever owes it, neither can unfriend the other.
+  - It ends the friendship on both lists, and the other one is not told. Past payments stay for both, so earlier months do not change.
+  - Nothing new can be split with them. An old payment keeps their share as it was.
+  - Being friends again takes a new request, and the earlier payments come back with it. An email address or a shared group still connects at once.
+  - If an old payment is marked as not paid after all, it is on Home again for both until it is settled.
+  - A friend who is only a name is removed the same way.
+- **Adding a friend:** by searching for them, from contacts, from friends used before, or typed in. "Add friend" is on Home and wherever a payment is split. Someone found by search gets a friend request, and the app says before sending it that they will see your name, number and UPI ID once they accept. The friend is on Home at once, with "no splits yet". Someone who has split a payment with you or is in a group with you is offered too. Numbers are stored with the country code, so 98765 43210 and +91 98765 43210 are the same.
+- **Matching:** a friend entry is linked to an account when that account proves the email address in it, whichever comes first, the split or the sign-up. Adding someone from a shared group, or because they paid for you, links them at once. Someone found by search is linked when they accept. A friend you only had by name is connected with "Find them on SlashIt" on their page, and sees the earlier splits too once they accept.
+- **A phone number opens nothing.** People type their own, and nobody checks it. It is there for WhatsApp. If a stranger types your friend's number into their profile, they see nothing.
+- **Name-only friends:** allowed. They match once the payer adds their email address or finds their account.
+- **Open:** when someone joins and gives the number of a friend on your list, ask you "Is this them?", and link them only after a yes.
+- **What a friend can see:** payments they have a share in, with everyone's name and share, and the payer's UPI ID. Not other people's numbers, and not the UPI reference.
+
+### Groups
+
+- **Making one** takes only a name. The next screen has its code, like `K7RM-4QXT`, and sends the link on WhatsApp or any other way. Friends are never picked from the contact book for a group.
+- **Joining:** the link opens the invite: the group's name, who made it and when, how many are in it, and those of them you know already. "Accept invite" joins, and nothing happens before that. Typing or pasting the code leads to the same screen. A link opened before signing in is kept until after it.
+- **The code** has 8 characters without look-alikes such as 0 and O. Capitals, spaces and dashes do not matter. A wrong code, an old code and a code that never was get the same answer.
+- **The link** is `/j/CODE`. It opens a small page that shows the code and opens the app. The page says nothing about the group.
+- **How a group looks:** an icon of our own, chosen from its name (a trip, a flat, food and so on, and the coin when nothing fits), and an orange cover on its page with the invite button. System emojis are never used. The words are in `packages/core/src/group.ts`, the drawings in `apps/mobile/assets/logo/groups`.
+- **What members see:** each other's name and number, and every payment made for the group, with names and amounts. The UPI ID of the payer shows only to those with a share, and marking as paid stays with the two people of a share. The join screen says this before joining.
+- **The maker** can rename the group, change the code, take people out and delete it. Taking someone out changes the code too. Others can leave. Payments stay as they are in every case.
+- A group has at most 50 people. Its maker hears when someone joins.
+
+## v1 user flow
+
+```
+GPay / PhonePe / Paytm
+        |  Share > SlashIt      (or "Add payment" inside the app: take a photo, pick a screenshot, or enter it by hand)
+        v
+ Review payment  ->  Split  ->  Send  ->  Home
+```
+
+Three kinds of image come in, and all are supported:
+
+- a screenshot the user took of the payment app
+- the receipt image the payment app creates when the user taps its own Share button
+- a photo of a paper bill, taken in the app. Its final total is offered with one tap. It is filled in only if it has a clear ₹ or Rs and nothing else disagrees, because a bill has many amounts and the ₹ can be misread
+
+### Home
+
+```
+ You spent in December
+ ₹3,552
+ Jul  Aug  Sep  Oct  Nov  [Dec]      a bar for each month
+ ----------------------------------
+ Given to friends / Taken from friends
+ ₹5,518           / ₹785
+ ₹1,692 unpaid    / ₹720 unpaid
+ ----------------------------------
+ Friends         (R) owes ₹1,232   (S) you owe ₹400
+ ----------------------------------
+ Payments
+ (  All  |  Given  |  Taken  )
+ [December v] [All friends v] [Paid and unpaid v]
+ 29 Dec  Dinner     You paid for Rahul      ₹460
+                           ( Add payment )
+```
+
+- "You spent" is the user's own part of each split bill, whoever paid it. "Given" is what friends' parts came to when the user paid. "Taken" is the user's part when a friend paid.
+- Tapping a bar, or sliding a finger along the bars, picks that month for the figures and the list. Tapping it again shows all months. With more than six months, the bars scroll instead.
+- The list can be narrowed by month, given or taken, friend, and paid or unpaid, all at once.
+- "Friends" is the balance now, whatever month is picked. Debts in both directions are combined into one figure for each person. Tapping a person lists every payment between you.
+- Home rounds to whole rupees. The friend and payment screens show the exact amount.
+- "Add payment" offers a screenshot or typing it in. It shrinks to a plus sign while the list scrolls down.
+- Swiping an unpaid payment to the left marks everything still open between the user and their friends in it as paid. Pulling the list down reloads it.
+- **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: add a payment, a friend or a group.
+
+### Look
+
+- Paper white with orange, and light only in this version, whatever the phone is set to.
+- **One set of parts, all our own,** in `apps/mobile/src/components`: buttons, cards, rows, switches, menus, the date and time picker, questions, the title bar, the loading coin and pull to refresh. No system-made controls and no `@expo/ui`. Only what an app cannot replace stays the phone's: the keyboard, the camera, the photo and contact pickers, the share sheet and permission questions.
+- **Fonts:** Bricolage Grotesque for headings and figures from 20 points up, Figtree for everything smaller. Both have the ₹ sign and figures of equal width. They are built into the app, so a change needs a new build.
+- **Glass on Android** is our own module, `apps/mobile/modules/glass`. From Android 13 a pane draws the page behind it again, blurred, and bends it at the rim. The colour is even in the middle, for text, and thins out at the rim. `GlassBackdrop` marks the page, and a pane has to be beside it, never inside it. Older phones get a see-through sheet.
+- **Glass on iOS** is Apple's own Liquid Glass from iOS 26, under the same parts, and a see-through sheet before that.
+- Glass is for what floats: bars, "Add payment", menus, questions and the banner. Pages are cards of warm white on paper, with warm light across it at the angle of the slash.
+- Home's bar has the logo on the left, and the bell and the user's initial on the right. Every other screen has a round back button and its title in the middle. The page fades out under the clock.
+- What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.
+- Small vibrations (`expo-haptics`) answer a choice, something opening, a payment being saved or marked as paid, and a mistake. On Android they follow the phone's own touch feedback setting.
+- The app opens on the gold coin. It is sliced in two, and the orange behind it parts along the same line to show the app, in about a second and a half. Phones set to reduce motion skip this.
+- In winter the logo has snow on it. `WINTER` in `apps/mobile/app.config.ts` switches the app icon, the logo on Home and the snow in the opening. The icon changes only with a new build. The drawings are in `apps/mobile/assets/logo`.
+
+### Notifications
+
+| When a friend | You hear |
+|---|---|
+| sends you a friend request, or accepts yours | who, with their username |
+| adds you to a split | who, what for, your share and the total |
+| changes your share, takes you out, or deletes the payment | what it is now and what it was |
+| marks your share, or one you are owed, as paid or not paid | who, and how much |
+| marks everything between you as paid | one notice for all of it |
+| joins a group you made | who, and which group |
+
+- The bell on Home counts what is new and opens the list, which keeps the last 50. While the app is open, a new one also slides in at the top as a banner. Friend requests stay at the top of the list until they are answered.
+- With the app closed, it comes as a notification from the phone. Tapping it opens that payment.
+- **Accept and Reject** are on the phone's notification, on the banner and in the list. Android shows the buttons of a notification only once it is unfolded, and no app can unfold it, so our own part (`modules/notices`) draws them on the folded one too (the owner's rule: unfolded when it arrives). When several SlashIt notifications wait, Android stacks them, and the stack has to be opened first.
+- **Every notification vibrates and plays the phone's notification sound**, also when the app is open and shows its banner. The vibration is our own: two taps on the coin and one long cut. The phone's silent and vibrate modes decide as for any app. Android keeps a channel the way it was first made, so another sound or vibration needs new channel names (`channelId`).
+- **Permissions:** the first time the app opens, before signing in, one screen names what it needs and why: notifications, the camera and contacts. One tap on "Continue" brings up the phone's own questions, one after the other. Each is asked for there only once, and any answer leads on. What opened the app, such as a shared screenshot or an invite, is handled after that. Later, the camera and contacts are asked for again when they are used, and notifications through "Turn on notifications", in the list or in Settings. Sharing or picking a picture needs no permission.
+- Settings also has a switch for friend requests, one for splits and one for payments marked as paid. They only stop the phone's notifications. The list always has everything.
+- You never hear about what you did yourself, or about a change that leaves your own share the same.
+- Text uses the name you gave that friend, and never holds a phone number or a UPI reference.
+- **Sending:** the server writes the notice together with the change, and sends it after that is saved, so a failed notification never fails the change. Each is sent at most once, and not at all if it is over an hour old. Signing out on a phone stops notifications there. If a session is ended from outside, in Clerk, that phone still gets them until someone signs in or out on it.
+- **Firebase:** connected on 2026-12-30, with an Android app named `com.slashit.app`. Its `google-services.json` is in `apps/mobile` and needs a new build when it changes. The key of its service account is in `apps/server`, and `FIREBASE_KEY_FILE` holds the path. Neither goes into the repository. A copy of the project without these files still works, but new ones then show only while the app is open. On iOS, notifications with the app closed need Apple's service, which is not set up.
+
+### Few words, few taps
+
+SlashIt is made for people who do not read screens. So whatever the app can do or know by itself, it does:
+
+- A code from an email or an invite is sent as soon as it is complete. A free username is filled in already.
+- One tap asks for all permissions, one after another.
+- People who are on SlashIt are told by it, so after a split there is nothing to send them. "Send" opens only when someone is left without it.
+- A wrong or outdated link leads Home, not to an error page. One that is opened before signing in is kept, and its page comes right after.
+- Without internet, a page loads by itself as soon as there is a connection again, and a quick split is saved then.
+- What stays, however short: what others can see, what is saved, and a question before anything is deleted or paid.
+
+### Marking as paid
+
+- Tapping a share on the payment screen marks it as paid, and tapping again undoes it. Either person can do it, and the app shows who did. "Mark all as paid" on the friend screen clears the whole balance.
+- "Send on WhatsApp" shows when they owe you. It covers the full balance (see Send). When you owe them, there is "Repay" instead.
+- Tapping a payment opens it.
+
+### Payment
+
+Shows the payment and everyone's share. Only the payer can edit or delete it.
+
+- The payer also sees the screenshot, and can make it larger, remove it or add one. Nobody else in the split sees it or learns that there is one.
+- Editing goes back through Review and Split, without the screenshot, which stays with the payment. If a share that was marked as paid changes, the app warns first and then marks it unpaid.
+- Messages already sent cannot be changed. After an edit, the app offers to send a new one.
+- Deleting asks for confirmation and removes the payment and its shares.
+
+### Review payment
+
+```
+              Amount
+              ₹960
+ [screenshot]  From Google Pay
+ ----------------------------------
+ What for        Dinner
+ Paid to         Pizza Hut
+ Date            28 Dec 2026, 9:14 pm
+ UPI reference   4512 xxxx xxxx
+ [           Continue            ]
+```
+
+- The title is "Check payment" for a screenshot, "New payment" when typing it in, and "Edit payment" for a saved one.
+- Continue is always there to press. If the amount or the UPI reference is not right, it goes to that box and says what is missing.
+- Every field can be edited. The payment is saved only when the split is finished, so leaving halfway saves nothing.
+- A field the app is unsure about is left empty and highlighted. An empty field is better than a wrong one.
+- If the amount, payee or date is missing, those fields come first, with a line saying what was not found. The payee and date can be skipped with one tap, and a skipped date becomes today. The amount cannot be skipped, because there is nothing to split without it. A missing UPI reference is not asked for, because some receipts never show one.
+- Paytm leaves the year out of new payments. The app fills it in only when that puts the date within the last month.
+- Payment screens carry adverts such as "up to ₹25,000". Offers are skipped, and a larger figure below the payment leaves the amount empty.
+- If the UPI reference is already saved, the app says so and offers to open the existing payment.
+- If the screenshot shows a failed, pending or received payment, the app says so before continuing.
+- If nothing can be read, the same screen asks for everything, and only the amount is needed.
+
+### Split
+
+- Pick one of your groups to bring in everyone in it, or people used before, or add someone new by name, and by email or number.
+- Email and phone number are optional. Someone without them can be in a split and in the group message. Their email can be added later, which also matches them to their account.
+- Two entries with the same email, number or account are the same person. Entries without any of them are kept separate.
+- The payer is included by default and can be removed.
+- **Equal:** the amount is divided in paise. Leftover paise go to the payer, or to the first person if the payer is not included.
+- **Custom:** type each friend's amount. The payer takes what is left. Without the payer, the amounts must add up to the total. The difference is shown, and Save stays disabled until it is settled. To remove someone, turn "Split equally" back on.
+
+### Send
+
+- **One by one** sends a friend their own share. **To a group** sends everyone's share at once.
+- Each time it is **a picture and one link**. The picture has the payer's name, the total, and each payment with its date and amount. Pictures get forwarded, so there is no phone number, UPI ID or UPI reference in it. Below it is one sentence with the link.
+- **Which WhatsApp:** with more than one on the phone, such as WhatsApp and WhatsApp Business, the app shows them and asks. A cloned app belongs to another user of the phone, which an app cannot see, so the phone itself asks for the original or the clone. Without any WhatsApp, the phone's own share menu opens. An iPhone shows its share sheet.
+- The app shows "Opened in WhatsApp", never "Sent", because it cannot know whether the user pressed Send.
+
+```
+[picture: You owe Asha ₹300, with Dinner ₹240 and Cab ₹60]
+You owe Asha ₹300. Repay on SlashIt: https://<our address>/p/k7rm4qxt9v
+```
+
+### Repay
+
+- **The link** opens a page in SlashIt with what someone owes, each payment behind it, and "Repay ₹300". It is a web address because WhatsApp does not make `slashit://` links tappable. On Android the app opens at once, without the browser (see below). Otherwise a web page opens it, and that page says nothing about who owes what.
+- **Who sees it:** anyone who is signed in and has the link, also someone who is not on the sender's list yet. They see the payments that were in it when it was sent, as they are now, and the sender's name and UPI ID. The code has 10 letters and digits without look-alikes. That is about 590 million million codes, and trying one needs an account. The same payments always give the same link.
+- **Someone without SlashIt** has to get the app to see and repay it. That is on purpose (the owner's decision): it is how new people join. So the message and the web page show no UPI ID. The page still needs a download button, as soon as there is an app to share.
+- **A link for a group** opens on your own share, or asks "Who are you?" if you are not matched to anyone in it.
+- **Repay** shows the phone's UPI apps. What is handed to the one that is picked is a **QR code** with the UPI ID, the amount and a note of what it is for. It looks like SlashIt: the orange top with the name and the amount, orange corners and the coin in the middle. The corners are the deep orange, because the bright one is not read in dim light. The button is wherever you owe: Home has a "You owe" card with one for each friend, a payment there can be swiped to repay it, and a group shows it beside whoever you owe. These lead to the friend page or the payment page, which have the button that opens the UPI apps. It is never hidden for want of a UPI ID, but says so when tapped.
+  - **Google Pay** takes the QR code as a shared picture and goes to the payment. This is from another payment service's documentation, and not yet seen on a phone of ours.
+  - **Every other app** finds it in the gallery: SlashIt saves it there, shows that very picture with what to tap, and opens the app. The name and the amount are large in the middle of it, so it is known in a gallery. There is only ever one: the next one takes its place, and it is deleted after "Yes, paid" and when SlashIt starts next. PhonePe and Paytm open right at their scanner, through the links behind their own "Scan" shortcuts; slice has no such link that works, and opens at its home screen. They cannot take the picture directly: Paytm and PNB accept only text and contacts from other apps, slice and IDFC no pictures. The owner made two ₹1 payments this way on 2026-12-30, one in slice with a plain QR code and one with the SlashIt design, and the second was then marked as paid. Only the last QR code is kept, in `Pictures/SlashIt`. Android versions before 10 cannot do this without a permission, so there it is done by typing.
+  - **Over ₹2,000** UPI takes no QR code from a picture for a person. SlashIt copies the UPI ID, opens the app, and says which amount to type.
+  - **On an iPhone** the QR code goes to the share sheet. Not tried yet.
+- **Coming back** from there, the app asks "Did it go through?", and marks it as paid only on a yes. A UPI app does not tell another app this for certain. Whoever is owed hears about it and can undo it. The app that worked is opened straight away next time, with "Other app" to change it.
+- **Someone else's share** cannot be marked through a link once that person is on SlashIt themselves.
+- **Never a payment link.** A link that opens a UPI app with everything filled in looks best, and is what this did first. On 2026-12-30 every app refused it at the last step: slice said "only for merchants", PhonePe "declined for security reasons". NPCI bans links that pay a person (circular OC 76A of 2024, and again section 7 of the consolidated circular of 18 September 2026). SlashIt does not pose as a shop to get around that.
+- **IDFC FIRST Bank** does not work on a phone with developer options switched on, which has nothing to do with SlashIt.
+- **"Copy UPI ID"** is at the end of the list of apps.
+
+The last line appears only when an invite link is set for the build.
+
+## v1 parts
+
+Each part has one job and can be tested by itself.
+
+| Part | Job | Depends on |
+|---|---|---|
+| Share intake | Receive an image from the share menu or the in-app picker and pass on one local file | `expo-sharing`, `expo-image-picker` |
+| Text reader | Image in, lines of text with positions out | Small local Expo module: Apple Vision on iOS, Google ML Kit on Android |
+| Payment parser | Lines in; amount, payee, date, UPI reference, status and source app out, each found or empty | Nothing (plain TypeScript) |
+| Split maths | Total and people in, exact shares in paise out | Nothing (plain TypeScript) |
+| Message builder | Split in, message text and `wa.me` link out | Nothing (plain TypeScript) |
+| Server: accounts | Who a token belongs to, and profiles | Clerk, Postgres through Drizzle |
+| Server: splits | People, payments, shares and balances, each limited to what the signed-in user may see | Postgres through Drizzle |
+| Server: pictures | Draws each picture again, keeps it in a private bucket, and hands out short-lived links | Neon storage, `sharp` |
+| Server: groups | Groups, codes, joining, and the page behind an invite link | Postgres through Drizzle |
+| Server: notices | Who hears about which change, the list, and sending to phones | Postgres through Drizzle, Firebase Cloud Messaging |
+| Glass | Shows the page behind a pane, blurred and bent at the rim | Small local Expo module (Android) |
+| Screens | Sign in, home, friend, group, join, payment, review, split, send, notifications, settings | Our own parts, Expo Router, `expo-notifications` |
+
+The text reader is a local module because the existing community packages have not been confirmed to work with SDK 58.
+
+## v1 data
+
+| Table | Fields |
+|---|---|
+| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends |
+| people | id, owner_id, name, phone, email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
+| friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
+| groups | id, owner_id, name, code (unique) |
+| group_members | group_id, user_id, joined_at |
+| payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional) |
+| shares | id, payment_id, person_id, amount_paise, settled_at, settled_by |
+| pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |
+| notices | id, user_id, kind, title, text, payment_id (optional), request_id (optional), created_at, seen_at, pushed_at |
+| devices | token (the phone's address), user_id, session_id (at Clerk) |
+
+- The tables are written once, in `apps/server/src/schema.ts`. After changing them, `bun run migration --name <name>` in `apps/server` writes the next step into `drizzle/`. `bun run deploy` applies new steps before it changes the server on Neon, and a server on this computer applies them when it starts. A step that has been applied anywhere is never edited.
+- **Neon** holds the database and two private buckets: `pfp` for profile pictures and `images` for payment screenshots. New steps are applied through the direct address of the database, and requests on Neon use the pooled one. On this computer, without a `DATABASE_URL`, the server uses a local database in `.data`, and without the storage settings it saves no pictures. `bun run copy-data` moves the local database into an empty Postgres database.
+- On the free plan, the database sleeps after 5 minutes without use, and the first request after that takes about a second.
+- Row level security is on for all tables with no rules, so nobody gets anything if the database is ever opened to phones or browsers. The server is the owner of the tables and is not held back by it.
+- Money is stored as whole paise, never as decimals.
+- Ids are UUIDs. The phone creates the payment id, so saving again after a lost connection does not create a second payment.
+- Codes and session tokens are never stored on our server. On the phone, they are in its secure storage.
+- `CLERK_SECRET_KEY` and Firebase's key are only on the server: in `apps/server` on this computer, and as secrets of the function on Neon, which cannot be read back. The app has the publishable key, which is public by design. The production key is in `apps/server/.env.production.local`, which only `bun run deploy` reads. `.env.local` has the test key. In the app it is the same: `.env.local` holds what the real app gets, and `.env.development.local` what SlashIt (Dev) gets. `bun run release` and `bun run update` stop if a test setting is in the real app.
+- The payer's own share is not stored. It is the total minus the shares.
+- **Pictures** go through our server, never straight from the phone to a bucket. The server draws each one again, which drops where and when it was taken, and makes it smaller: 512 pixels for a profile picture, 3200 for a screenshot. The tables hold only the name of the file.
+- A profile picture is seen by people who share a group or a payment with you. In the app, a screenshot is seen only by the payer. Whoever trains the reader sees them too. Both are shown through links that stop working after 15 minutes.
+- The payment is saved first and its screenshot after that, so a screenshot that does not get through never holds up a split. After a quick split, the app tries again by itself, up to five times each time it is opened. After a split by hand, it says so, and the screenshot can be added on the payment.
+- The app's own copy of a screenshot is deleted once it is saved or the payment is cancelled. Deleting a payment deletes its screenshot too.
+
+## Where the server runs
+
+- **On Neon Functions**, next to the database, since 2026-12-30. It is one function named `api` in `neon.ts`. It runs only while someone uses the app, so there is no computer to rent or to keep on.
+- **`bun run deploy`** in the main folder builds the server, applies new steps to the tables, and puts it online. `bunx neon@latest functions get api` shows its address, and `bunx neon@latest logs query --source function --since 1h` what went wrong.
+- **Links that open the app:** Android opens `/p/…` (pay back) and `/j/…` (join a group) straight in the app, once the address confirms which apps belong to it at `/.well-known/assetlinks.json`. On our own address that is a file in `apps/web/public`; on the server's address it comes from `ANDROID_APPS`. Both name an app by its ID and the SHA-256 print of its signing key. The real server names only the real app. It must never name one with the key of development builds, because everyone has that key. If the address is not confirmed, the web page opens the app.
+- **Our own address:** `slashit.saidev.codes` for now (the owner's choice, 2026-12-30), for the website and the links. It points to Vercel, which serves `apps/web`: the home page, and the pages that `/p/…` and `/j/…` open in a browser. These need nothing from the server, so the server on Neon has no part in this address, and the app talks to it directly. SlashIt (Dev) has its own links, which start with `/dev/`, because its payments and groups are in another database. `EXPO_PUBLIC_LINK_URL` holds the start of the links, and without it they use the server's long address, which has the same pages. It is built into the app, so a change needs a new build.
+- Neon runs it with Node.js, because it has no Bun. All tools stay Bun, and the same code runs on this computer with Bun: `bun run server`.
+- Neon starts more copies when many people use it, and stops them at any time. So nothing that has to last is kept in memory, and notifications are handed to Neon to finish after the answer.
+- `sharp` has parts made for one kind of computer. The build fetches the ones for Neon's into `apps/server/dist`.
+- It takes only JPEG, PNG and WebP. The app turns other photos, such as HEIC, into JPEG before it sends them. Neon refuses anything over 10 MB, which is also the app's limit.
+- **SlashIt (Dev) has its own server and database:** the branch `dev`, a copy of the real one from 2026-12-30. `bun run deploy:dev` updates it. Everything new is built and tried there, and the real server changes only for a release. The address is in `apps/mobile/.env.development.local`, which only development reads.
+- **To try something else out**, make a branch with `bunx neon@latest branches create`, and deploy with `--branch` and only `CLERK_SECRET_KEY` set. A branch copies everyone's phones, so without Firebase's key nobody hears about a test.
+- **Free plan, as of 2026-12-30:** 10 hours of working time, 400 hours of waiting time and 1 million requests a month.
+
+## Telemetry and crashes
+
+- **In our own database:** each time the app is opened by someone who is signed in and set up, it saves one row in the table `telemetry`, with the account, the installed app's random ID and the time. The list of what is read is in `apps/mobile/src/lib/telemetry.ts`: the phone's model and parts, its system, the app's version, the screen, language and region, battery, network, storage, and which permissions were given.
+- **It is everything a phone tells an app without asking the person.** Left out on purpose: contacts, location, other apps, the advertising ID, serial numbers, the phone's own name, the IP address and which link led to the installation. (Android lists a permission for that last one, which comes with `expo-application`. The app never uses it.) On iPhones also storage and the time since the last restart, which Apple does not let an app send.
+- Rows go after 90 days, and each person has at most 500. No route reads them. A new detail only needs a line in the app, not a new table.
+- **Expo Observe** gets how fast the app opens, crashes, and errors in reading a screenshot or changing a photo. **Expo Insights** gets one event each time the app starts. Expo sees the IP address, and works out the country from it. The random ID is the same as in our own table, so an error at Expo can be matched to an account. The store forms therefore have to say that this data is linked to a person.
+- Expo is not told which screens are opened. That part of Observe also sends what is in a screen's link, which here can be a number, an email or an invite code. On the free plan it has no page to look at either.
+- The app says all this in Settings under "This phone", and in short on the first screen.
+- **Before a store release:** the data forms of Google and Apple have to list this. Expo describes its part under "App store privacy declarations for Expo Observe".
+- **Free plan, as of 2026-12-30:** 100,000 Observe events a month, kept for 90 days, with errors shown for the last 3 days. App usage in Insights is free while Expo calls it a preview.
+- A development build sends nothing to Observe. To test it, call `Observe.configure({ dispatchInDebug: true })` before the app is drawn, and `Observe.configure({})` afterwards, because the phone remembers it. `bunx eas-cli@latest observe:errors` and `observe:metrics-summary` in `apps/mobile` show what arrived.
+
+## Learning to read better
+
+- **The goal** is a reader of our own that runs on the phone. It learns from payments that people save from a picture. There is no switch for it, or for the telemetry. The owner decided that on 2026-12-30.
+- **What one example has:** the picture in the bucket `images`, and one row in the table `readings` with every line the phone's text reader gave and where it stood, what the app understood, what was saved, which reader and phone and app version it was, and whether someone checked the details by hand. Only checked ones are safe as the right answer. A quick split saves what the app found by itself.
+- Who a payment was split with is in `shares` and `groups`, so a model that suggests friends can learn from those.
+- **Not kept:** pictures of splits that were never saved, and what the phone reads in a picture that is added to a payment later. That one can still be read again from the picture.
+- **Deleting wins.** Removing the picture from a payment, or deleting the payment, deletes the picture and the row. Nobody gets the row through the app. It never goes to Expo.
+- The app says this where a picture is shared, checked and shown, and in Settings under "Payment pictures".
+- **Before a store release:** pictures hold names, UPI IDs and parts of account numbers, also of people who do not use SlashIt. Using them for training has to be in the privacy policy and the store forms, and India's data protection law may ask for a clear yes from each person. Get advice on that first.
+
+## Builds and updates
+
+- **A push to GitHub changes only the app, not the server.** When the server changed too, run `bun run deploy` first and push after that. So the server has to keep working with the app that people still have.
+
+- **On this computer:** `expo prebuild` and Gradle make the Android app, which uses nothing of Expo's free plan.
+- **The real app** is not in the Play Store or the App Store (the owner's choice, 2026-12-30). The website's button leads to `/slashit.apk`, which forwards to the newest GitHub release. It is for Android only, since iPhones do not install apps from a link.
+  - `bun run release` makes it on this Mac, for phones with 64-bit and 32-bit processors, and puts it into `apps/mobile/release`. It uses none of Expo's builds. The file is not in the repository.
+  - It gets the real server's address from `.env.local`. The script stops if the test server's address is anywhere in the app.
+  - It is signed with a private key in `~/.slashit` on this Mac, outside the project. A phone takes a new version only if the key is the same, so a copy of that folder has to be kept somewhere safe.
+  - The version in `app.json` has to go up with each release. The number that Android compares is made from it: 0.1.1 is 101.
+  - Google starts to ask for verified developers for apps from outside the Play Store in 2027, one country after the other. No date is known for India yet.
+- **Expo Build** makes the app to share, as one file for Android. The settings are in `apps/mobile/eas.json`, under `preview`. Expo holds the three values it needs, Clerk's public key, Firebase's app file and the server's address, in its environment `preview`.
+- **Three apps that fit on one phone:** SlashIt (`com.slashit.app`), SlashIt (Preview) (`com.slashit.app.preview`) and SlashIt (Dev) (`com.slashit.app.dev`). Each is installed, signed in and updated by itself. SlashIt and SlashIt (Preview) use the real server, SlashIt (Dev) its own.
+  - `APP_VARIANT` decides which one it is. The scripts in `apps/mobile/package.json` set it to `development`, and Expo's environment `preview` sets it to `preview`. Without it, it is the real app, which only `bun run release` makes.
+  - All three answer invite links and shared pictures, so a phone with more than one asks which to use.
+  - Firebase knows only the real app. The other two use its entry under their own ID.
+- **Expo Update** sends changes to screens and logic to apps that are installed, through the channel `preview`. An app takes an update only if its native part is the same, which a fingerprint decides. A change to the native part needs a new build.
+- **Updates for the real app** go out with `bun run update "What changed"` on this Mac, and with nothing else. It has a channel of its own, `production`, so a push to GitHub or something half-tested never reaches it.
+  - The command stops when the change is in the native part, because installed apps could not take it. Then a new app has to be made with `bun run release` and downloaded again. It compares with the file in `apps/mobile/release`, so that has to be the one people have.
+  - The app looks for an update each time it starts, and when someone comes back to it after an hour. It fetches it quietly and uses it from the next start. It never changes over while it is open, because a screenshot that was just shared would be lost.
+  - `bunx eas-cli@latest update:roll-back-to-embedded --channel production` takes every phone back to what was in the download.
+- **The workflow** in `apps/mobile/.eas/workflows/preview.yml` runs when a change to the app is pushed to `main`. If an app with the same native part exists, it sends an update. If not, it asks before it uses a build.
+- **Free plan, as of 2026-12-30:** 15 Android and 15 iOS builds, 60 workflow minutes and 1,000 people with updates a month. So the workflow leaves out iOS, documents and tests, and a newer push stops an older one. `[eas skip]` in a commit message skips it. Updates sent from this computer cost no minutes: `bunx eas-cli@latest update --channel preview --environment preview --upload-source-maps`. The last part lets Observe show errors in our own code's lines. Updates from the workflow cannot do that yet, builds can.
+- The app finds the server through `EXPO_PUBLIC_API_URL`. In development, without it, the app uses the server on this computer.
+
+## Risks
+
+1. **Reading screenshots correctly.** The three apps use different layouts and change them. OCR may also misread the ₹ sign as a digit, which would make ₹960 look like 7960. The app leaves the amount empty when it cannot be sure, and offers what it may be, to be picked with one tap. PhonePe shows the amount twice, so when one place says 7,960 and the other 27,960, it offers 7,960 first. This must be tested on real images before friends use it.
+2. **Sharing on iOS.** The share extension opens the main app, which Apple does not officially support and Expo marks as experimental. "Add payment" inside the app covers the same job if it stops working.
+3. **Phone numbers.** A contact may have several numbers or no country code. The app asks which to use, and assumes India (+91) for 10-digit numbers.
+4. **Clerk has two sides with separate keys and separate people.** The real server, SlashIt and SlashIt (Preview) use the production side, on `clerk.slashit.saidev.codes`. SlashIt (Dev) uses the test side, which sends 100 emails a month. The production side works only while its DNS records at Namecheap stand. People are signed out after 7 days on both, and longer sessions cost money there.
+5. **Wrong debts.** Anyone who knows your email address can add a share for you. Either side can mark it as paid. Blocking people is left for later.
+6. **Invite links that travel.** Anyone who gets a group's link can join and see its members' numbers. The maker is told about each new member, and can take them out and change the code.
+
+## Build order
+
+1. Shared logic: money, phone numbers, split maths, messages and the payment parser.
+2. Server: accounts, then people, payments and balances.
+3. Text reader on both platforms, checked first on made-up receipts.
+4. Screens, then the share menu.
+5. **Real screenshot check, before inviting friends.** This was planned first. It moved because no real images are available yet.
+   - **Images:** the project owner supplies at least 10 from each of GPay, PhonePe and Paytm, mixing screenshots and shared receipts. They stay outside the repository.
+   - **Pass mark, for each payment app on each reader:** the amount is right in at least 9 of 10, and never wrong in the rest, only empty. Payee, date and UPI reference must also be right or empty, with no minimum.
+   - **First check, 2026-12-30:** one real receipt each from Google Pay, PhonePe, Paytm, BHIM, Slice, Navi and IDFC FIRST. After fixes made from these same images, Apple's reader gives the right amount, payee, date and reference on all seven. New images are still needed to test the pass mark, and Google's reader has not been tried.
+   - **If one payment app fails:** v1 ships with manual entry for it. If two or more fail, revisit the design.
+
+## Testing
+
+- `bun test` covers the parser (against the redacted text fixtures), split maths, message text and links, and every server route against Postgres, including what a stranger must not see.
+- The server tests run on the built-in database, and on a real Postgres when `TEST_DATABASE_URL` names a local one. They empty it, so they refuse any other.
+- The text reader, share menu, contact picker, invite links and WhatsApp hand-off are checked on a real Android phone. Everything that changes data is tried on an emulator with the test account, also without internet and on a small screen with large text.
+- **iPhone:** nobody uses it yet, so for now only that its code builds is checked (the owner's decision, 2026-12-30).
+
+## v2 outline: WhatsApp reminders
+
+v2 gets its own design. This records what is known, so v1 does not block it.
+
+- **Reminders:** sent through WhatsApp's official Business Platform. Kapso is the leading provider option.
+  - WhatsApp requires each person to agree before a business number messages them. v2 asks for this in the app, and people can turn reminders off at any time.
+  - Friends who have not agreed still get the v1 message, sent by the payer.
+  - Reminders use templates that WhatsApp approves in advance. Its policy bans debt collection. Whether a reminder between friends counts is unclear, so the wording should read as a payment update. Get the template approved before building the rest of the reminder feature.
+  - Each reminder costs about ₹0.12 plus GST if WhatsApp classes the template as a utility message, and more if it classes it as marketing. There is a limit on how often one person is reminded.
+- **Undecided:** reminder schedule, and whether to add a WhatsApp bot that accepts forwarded screenshots later. The bot would send screenshots through WhatsApp, so it needs its own privacy decision.
+
+## Release
+
+v1 goes to the owner and friends through the download on the website. A public App Store and Play Store release is not planned for now, because it adds store listings, data-use declarations and review time. The build order is the same either way.
+
+## Left to the builder
+
+Visual style within the platform's native look, animation, empty-screen wording, and file layout.

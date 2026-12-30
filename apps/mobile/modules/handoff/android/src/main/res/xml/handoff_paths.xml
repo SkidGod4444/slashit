@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A picture that was just drawn is in one of these two. Another app can read only the one it is given. -->
+<paths>
+  <cache-path name="cache" path="." />
+  <external-cache-path name="external" path="." />
+</paths>

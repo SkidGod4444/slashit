@@ -1,0 +1,141 @@
+import { formatInvite, formatRupees, type GroupDetail, type GroupPayment } from "@slashit/core";
+import * as Clipboard from "expo-clipboard";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
+import { Share, StyleSheet, View } from "react-native";
+import { Action } from "../../components/action";
+import { AddPayment } from "../../components/add-payment";
+import { Card, ListRow } from "../../components/card";
+import { DateTile } from "../../components/date-tile";
+import { Faces } from "../../components/faces";
+import { GroupBadge, GroupCover } from "../../components/group-look";
+import { Press } from "../../components/motion";
+import { Loading, Page } from "../../components/screen";
+import { SmallButton } from "../../components/small-button";
+import { Text } from "../../components/text";
+import { sheet, useColors } from "../../components/theme";
+import { api } from "../../lib/api";
+import { ask } from "../../lib/dialogs";
+import { formatDay } from "../../lib/format";
+import { friendKey, invitation } from "../../lib/groups";
+import { feel } from "../../lib/haptics";
+import { useMe } from "../../lib/session";
+import { useAction } from "../../lib/use-action";
+import { useLoad } from "../../lib/use-load";
+import { openWhatsApp } from "../../lib/whatsapp";
+
+export default function GroupScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { data, error, reload } = useLoad(() => api.group(id), id);
+  return data ? <Details group={data} /> : <Loading error={error} retry={reload} />;
+}
+
+function Details({ group }: { group: GroupDetail }) {
+  const router = useRouter();
+  const colors = useColors();
+  const me = useMe();
+  const { error, run } = useAction();
+  const [inviting, setInviting] = useState(false);
+  const { id, name, netPaise, spentPaise, members, payments } = group;
+  const alone = members.length === 1;
+
+  async function leave() {
+    if (!(await ask(`Leave ${name}?`, "You keep only the payments you're part of. Unpaid stays unpaid.", "Leave", { danger: true }))) return;
+    await run(async () => {
+      await api.removeFromGroup(id, me.id);
+      router.dismissTo("/");
+    });
+  }
+
+  const side = (paise: number) => (paise > 0 ? { value: formatRupees(paise), valueColor: colors.accent } : paise < 0 ? { value: formatRupees(-paise), valueColor: colors.owe } : {});
+  const payment = (one: GroupPayment) => (
+    <ListRow
+      key={one.id}
+      title={one.title}
+      text={`${one.payer.isMe ? "You" : one.payer.name} paid ${formatRupees(one.amountPaise)}`}
+      start={<DateTile date={new Date(one.paidAt)} />}
+      {...side(one.netPaise)}
+      onPress={() => router.push({ pathname: "/payment/[id]", params: { id: one.id } })}
+    />
+  );
+  return (
+    <Page title={name} float={alone || inviting ? null : <AddPayment group={group} />}>
+      <GroupCover>
+        <View style={styles.row}>
+          <View accessible style={{ flex: 1 }}>
+            <Text style={styles.onCover}>{alone ? "Just you so far" : netPaise > 0 ? "You get back" : netPaise < 0 ? "You owe" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
+              {netPaise ? formatRupees(Math.abs(netPaise)) : name}
+            </Text>
+            {spentPaise ? <Text style={styles.onCover}>{`${formatRupees(spentPaise)} spent together`}</Text> : null}
+          </View>
+          <GroupBadge onOrange name={name} size={76} />
+        </View>
+        {alone ? null : (
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Faces people={members} size={42} />
+            </View>
+            <SmallButton label={inviting ? "Close" : "Invite"} name={inviting ? "Close the invite" : "Invite friends"} onPress={() => setInviting(!inviting)} />
+          </View>
+        )}
+      </GroupCover>
+      {inviting && !alone ? <InviteCard group={group} /> : null}
+      {alone ? <InviteCard group={group} /> : null}
+      {alone ? null : (
+        <Card title={`People (${members.length})`}>
+          {members.map((member) => (
+            <ListRow
+              key={member.userId}
+              title={member.isMe ? "You" : member.name}
+              face={member}
+              text={member.netPaise > 0 ? "Owes you" : member.netPaise < 0 ? "You owe them" : undefined}
+              {...side(member.netPaise)}
+              button={member.netPaise < 0 ? "Repay" : undefined}
+              onPress={member.netPaise ? () => router.push({ pathname: "/friend/[key]", params: { key: friendKey(member) } }) : undefined}
+            />
+          ))}
+        </Card>
+      )}
+      {payments.length ? <Card title="Payments">{payments.map(payment)}</Card> : null}
+      <Card error={error}>{group.mine ? <ListRow title="Edit group" opens onPress={() => router.push({ pathname: "/edit-group", params: { id } })} /> : <ListRow title="Leave group" color={colors.alert} onPress={leave} />}</Card>
+    </Page>
+  );
+}
+
+/** The link and the code, and the ways to send them. */
+function InviteCard({ group }: { group: GroupDetail }) {
+  const colors = useColors();
+  const [copied, setCopied] = useState(false);
+  const message = invitation(group);
+  async function copy() {
+    await Clipboard.setStringAsync(formatInvite(group.code));
+    feel.tap();
+    setCopied(true);
+  }
+  return (
+    <View style={{ gap: 12 }}>
+      <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>
+        Invite your friends
+      </Text>
+      <Press accessibilityLabel={`Code ${[...group.code].join(" ")}. ${copied ? "Copied" : "Copy it"}`} onPress={copy} style={[sheet, styles.code]}>
+        <Text maxFontSizeMultiplier={1.2} style={[styles.letters, { color: colors.ink }]}>
+          {formatInvite(group.code)}
+        </Text>
+        <Text style={{ fontSize: 15, color: copied ? colors.accent : colors.soft }}>{copied ? "Copied" : "Tap to copy the code"}</Text>
+      </Press>
+      <Action label="Send link on WhatsApp" onPress={() => void openWhatsApp(message)} />
+      <Action variant="text" label="Share another way" onPress={() => void Share.share({ message }).catch(() => {})} />
+      <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>Anyone with this can join, and sees everyone's name, number and the group's payments.</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: 14 },
+  onCover: { fontSize: 16, lineHeight: 22, color: "#FFFFFF" },
+  figure: { fontSize: 44, lineHeight: 54, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1, color: "#FFFFFF" },
+  title: { paddingHorizontal: 6, fontSize: 20, fontWeight: "700", letterSpacing: -0.2 },
+  code: { alignItems: "center", gap: 4, paddingVertical: 20, borderRadius: 26 },
+  letters: { fontSize: 38, lineHeight: 46, fontWeight: "700", letterSpacing: 2 },
+});

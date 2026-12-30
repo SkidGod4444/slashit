@@ -1,0 +1,250 @@
+import { z } from "zod";
+import { MAX_PAISE } from "./money";
+import { normalizePhone } from "./phone";
+import { readingSchema } from "./reading";
+import { usernameSchema } from "./username";
+
+// ---------- requests
+
+const phone = z.string().max(40).transform((text, ctx) => {
+  const value = normalizePhone(text);
+  if (value) return value;
+  ctx.addIssue({ code: "custom", message: "Enter a valid phone number" });
+  return z.NEVER;
+});
+const optionalPhone = phone.nullish().transform((value) => value ?? null);
+export const emailSchema = z.string().trim().toLowerCase().max(200).pipe(z.email("Enter an email address like name@example.com"));
+const name = z.string().trim().min(1, "Enter a name").max(60);
+const text = (max: number) => z.string().trim().max(max).nullish().transform((value) => value || null);
+const paise = z.number().int().positive().max(MAX_PAISE);
+
+/** All of it is needed: friends find someone by the number, and pay them back with the UPI ID. */
+export const profileSchema = z.object({
+  name,
+  phone,
+  upiId: z.string().trim().max(100).regex(/^[\w.-]{2,}@[a-zA-Z][\w.-]*$/, "Enter a UPI ID like name@bank"),
+});
+export const personSchema = z.object({ name, phone: optionalPhone, email: emailSchema.nullish().transform((value) => value ?? null) });
+/** `userId` is for someone I share a group with, or who has paid for me. */
+export const newPersonSchema = personSchema.extend({ userId: z.uuid().nullish().transform((value) => value ?? null) });
+export const setUsernameSchema = z.object({ username: usernameSchema });
+/** With `personId` it is about a friend already on my list. Without it they are put there. */
+export const byUsernameSchema = setUsernameSchema.extend({ personId: z.uuid().nullish().transform((value) => value ?? null) });
+export const SEARCH_MIN = 2;
+/** The most people one search finds. */
+export const SEARCH_MOST = 10;
+export const searchSchema = z.object({ text: z.string().trim().min(SEARCH_MIN, `Type at least ${SEARCH_MIN} letters`).max(100) });
+export const groupSchema = z.object({ name });
+export const paymentSchema = z
+  .object({
+    amountPaise: paise,
+    payee: text(100),
+    note: text(100),
+    paidAt: z.iso.datetime({ offset: true }),
+    upiRef: z.string().regex(/^\d{12}$/, "A UPI reference has 12 digits").nullish().transform((value) => value ?? null),
+    sourceApp: z.enum(["gpay", "phonepe", "paytm"]).nullish().transform((value) => value ?? null),
+    /** The group it was made for, if any. */
+    groupId: z.uuid().nullish().transform((value) => value ?? null),
+    shares: z.array(z.object({ personId: z.uuid(), amountPaise: paise })).min(1, "Add at least one friend").max(50),
+  })
+  .refine((p) => new Set(p.shares.map((s) => s.personId)).size === p.shares.length, "Someone is in the split twice")
+  .refine((p) => p.shares.reduce((sum, s) => sum + s.amountPaise, 0) <= p.amountPaise, "The shares add up to more than the total");
+export const newPaymentSchema = z
+  .object({
+    id: z.uuid(),
+    /** Only for a payment from a picture. Something wrong with it must never stop a split, so it is left out then, and the log says which part it was. */
+    reading: readingSchema.optional().catch(({ error }) => {
+      console.error("Left out what was read in a picture. Wrong:", error.issues[0]?.path.join(".") || "all of it");
+      return undefined;
+    }),
+  })
+  .and(paymentSchema);
+export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });
+export const settledSchema = z.object({ settled: z.boolean() });
+export const noticeSettingsSchema = z.object({ splits: z.boolean(), paid: z.boolean(), friends: z.boolean().default(true) });
+export const deviceSchema = z.object({ token: z.string().min(20).max(4096) });
+/** What kind of phone the app runs on, and how it is doing. The app decides what is in it, so that something new needs no change to the server. */
+export const telemetrySchema = z.object({
+  /** The random ID that Expo's parts of the app use too, so that an error in Expo Observe can be found here. It says nothing about the phone. */
+  installId: z.uuid(),
+  data: z
+    .record(z.string().regex(/^[a-zA-Z0-9]{1,40}$/), z.union([z.string().max(200), z.number(), z.boolean()]))
+    .refine((data) => Object.keys(data).length <= 80, "That is too much at once"),
+});
+/** The largest picture that can be sent. */
+export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+
+export type ProfileInput = z.input<typeof profileSchema>;
+export type PersonInput = z.input<typeof personSchema>;
+export type NewPersonInput = z.input<typeof newPersonSchema>;
+export type GroupInput = z.input<typeof groupSchema>;
+export type PaymentInput = z.input<typeof paymentSchema>;
+export type NewPaymentInput = z.input<typeof newPaymentSchema>;
+export type Telemetry = z.input<typeof telemetrySchema>;
+
+// ---------- responses
+
+// `photo` and `image` are links to pictures. They work for some minutes, and each answer has new ones.
+
+export type Me = {
+  id: string;
+  /** Proved with a code. */
+  email: string;
+  /** What they say it is. Nobody has checked it, so it never opens anything by itself. */
+  phone: string | null;
+  name: string;
+  /** Others find them by it. */
+  username: string | null;
+  upiId: string | null;
+  photo: string | null;
+};
+/** Someone new, or from before all of this was needed, fills in these and then picks a username before anything else. */
+export const hasProfile = (me: Me) => Boolean(me.name && me.phone && me.upiId);
+/** A phone that kept its user from before there were usernames has none at all, not null. It asks once the server has said that one is missing, so the app still opens without internet. */
+export const isSetUp = (me: Me) => hasProfile(me) && me.username !== null;
+export type Person = {
+  id: string;
+  /** Their account, if they are linked to one. It then sees the splits with them. */
+  userId: string | null;
+  name: string;
+  /** Of their account. Before they have joined, it is that of the account that got a friend request and has not said yes. */
+  username: string | null;
+  phone: string | null;
+  /** As you typed it. */
+  email: string | null;
+  joined: boolean;
+};
+
+export type GroupMember = Person & {
+  /** `id` is that of the friend on your own list, or "u_" and this one for someone who is not on it yet. */
+  userId: string;
+  photo: string | null;
+  isMe: boolean;
+  /** Above zero when they owe you for payments of this group, below zero when you owe them. */
+  netPaise: number;
+};
+/** People who split together. Everyone in it sees who the others are, and every payment made for it. */
+export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; members: GroupMember[] };
+export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number };
+export type GroupDetail = Group & { /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[] };
+/** What someone sees before they join. */
+export type Invite = {
+  groupId: string;
+  name: string;
+  madeBy: string;
+  madeAt: string;
+  members: number;
+  /** Those of them who are on your own list, by the names you gave them. */
+  known: string[];
+  joined: boolean;
+};
+
+/** Someone on SlashIt, as a stranger sees them: no email address, number or picture, and no number inside the UPI ID. */
+export type Found = { username: string; name: string; upiId: string | null; /** The friend on my own list, if they are one. */ personId: string | null; /** Whether that friend is linked to them. If not, they still have my request. */ joined: boolean };
+
+/** "p_" and a person id for someone you added, or "u_" and a user id for someone who added you. */
+export type FriendKey = string;
+export type Friend = {
+  key: FriendKey;
+  personId: string | null;
+  name: string;
+  username: string | null;
+  phone: string | null;
+  email: string | null;
+  joined: boolean;
+  /** Only people who share a payment or a group see each other's picture. */
+  photo: string | null;
+  /** Above zero when they owe you, below zero when you owe them. */
+  netPaise: number;
+  openCount: number;
+  /** Null when there is no payment between you yet. */
+  lastPaidAt: string | null;
+};
+export type Balances = { owedPaise: number; owePaise: number; friends: Friend[] };
+export type BalanceItem = {
+  shareId: string;
+  paymentId: string;
+  title: string;
+  paidAt: string;
+  amountPaise: number;
+  direction: "owed" | "owe";
+  settledAt: string | null;
+  settledBy: string | null;
+};
+export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[] };
+
+/** What keeps me from changing my username. */
+export type UsernameHeld = { /** Shares that have to be paid first. */ open: number; /** When it has been the same for long enough, if that is still to come. */ from: string | null };
+
+/** What a link sent on WhatsApp opens: what people owe whoever sent it. */
+export type PayRequest = {
+  /** The UPI ID is there as long as something is open. */
+  to: { name: string; upiId: string | null; isMe: boolean };
+  /** One person, or everyone in the split when it was sent to a group. */
+  people: PayRequestPerson[];
+};
+export type PayRequestPerson = {
+  personId: string;
+  name: string;
+  isMe: boolean;
+  /** Someone else's account. Only they can say that they have paid. */
+  taken: boolean;
+  /** Still to pay. Below zero when they are the one to get money. */
+  netPaise: number;
+  /** "owe" is what they owe, "owed" is what they paid for whoever sent the link. */
+  items: { shareId: string; title: string; paidAt: string; amountPaise: number; direction: "owe" | "owed"; settledAt: string | null }[];
+};
+
+/** A payment you are part of, as Home counts it. */
+export type Activity = {
+  paymentId: string;
+  title: string;
+  paidAt: string;
+  /** "given" when you paid for friends, "taken" when a friend paid for you. */
+  kind: "given" | "taken";
+  totalPaise: number;
+  /** Your own part of the bill, whoever paid it. */
+  minePaise: number;
+  /** Who owes you and how much, or the one friend you owe. */
+  friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean }[];
+};
+
+export type PaymentShare = {
+  id: string;
+  /** Only the payer gets the person, their account and their phone number. */
+  personId: string | null;
+  userId: string | null;
+  phone: string | null;
+  name: string;
+  joined: boolean;
+  isMe: boolean;
+  amountPaise: number;
+  settledAt: string | null;
+  settledBy: string | null;
+};
+export type Payment = {
+  id: string;
+  title: string;
+  amountPaise: number;
+  payee: string | null;
+  note: string | null;
+  paidAt: string;
+  upiRef: string | null;
+  sourceApp: "gpay" | "phonepe" | "paytm" | null;
+  /** The screenshot. Only the payer gets it, because it shows more than the split does. */
+  image: string | null;
+  payer: { name: string; upiId: string | null; isMe: boolean };
+  /** Only for someone who is in it. */
+  group: { id: string; name: string } | null;
+  payerPaise: number;
+  shares: PaymentShare[];
+};
+/** Something a friend did to a split you are in, or someone who wants to be your friend. */
+export type Notice = { id: string; title: string; text: string; /** What to open. */ paymentId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; createdAt: string; seen: boolean };
+/** Which notices may also be sent to the phone. */
+export type NoticeSettings = z.infer<typeof noticeSettingsSchema>;
+export type Notices = { list: Notice[]; settings: NoticeSettings };
+/** What Android calls each kind. It never changes how a channel sounds or vibrates once a phone has it, so doing that takes a new name. */
+export const channelId = (kind: keyof NoticeSettings) => `${kind}_3`;
+
+export type ApiError = { error: string; message: string; paymentId?: string };

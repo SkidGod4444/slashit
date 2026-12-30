@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FFD9C0">
+<meta name="color-scheme" content="light">
+<title>SlashIt: split UPI payments with friends</title>
+<meta name="description" content="Share the UPI screenshot. SlashIt splits it with your friends.">
+<meta property="og:title" content="You paid. Now slash it.">
+<meta property="og:description" content="Share the UPI screenshot. SlashIt splits it with your friends.">
+<link rel="icon" href="/icon.png">
+<link rel="preload" href="/fonts/BricolageGrotesque_800ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+  @font-face { font-family: Bricolage; src: url(/fonts/BricolageGrotesque_800ExtraBold.ttf); font-weight: 800; font-display: swap; }
+  @font-face { font-family: Figtree; src: url(/fonts/Figtree_500Medium.ttf); font-weight: 500; font-display: swap; }
+  @font-face { font-family: Figtree; src: url(/fonts/Figtree_700Bold.ttf); font-weight: 700; font-display: swap; }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100svh; background: linear-gradient(142deg, #FFD9C0 0%, #FFE9DA 22%, #F9F7F100 52%) no-repeat #F9F7F1; color: #1E1410; font: 500 19px/1.45 Figtree, system-ui, sans-serif; }
+  main { min-height: 100svh; width: min(100% - 40px, 1120px); margin: auto; padding: 24px 0 32px; display: flex; flex-direction: column; gap: 32px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 700; }
+  .brand img { width: 44px; height: 44px; border-radius: 11px; }
+  .words { margin-top: auto; }
+  h1 { font: 800 clamp(40px, 13.8vw, 122px)/0.92 Bricolage, system-ui, sans-serif; letter-spacing: -0.035em; text-wrap: balance; }
+  .words p { margin-top: 20px; max-width: 26ch; font-size: clamp(19px, 2.2vw, 25px); line-height: 1.35; color: #6E625C; }
+
+  /* One payment that is cut into three shares, with the same slant as the coin in the logo. */
+  .bill { --slant: clamp(26px, 6vw, 84px); --apart: clamp(3px, 0.6vw, 8px); position: relative; display: flex; height: clamp(168px, 30svh, 290px); }
+  .share { flex: 1; min-width: 0; padding: 0 0 clamp(16px, 2.4vw, 28px); display: flex; flex-direction: column; justify-content: flex-end; background: #FFD3B8; }
+  .share + .share { margin-left: calc(var(--slant) * -1); }
+  .share:nth-child(1) { flex: 1.06; border-radius: 34px 0 0 34px; padding-left: clamp(18px, 2.6vw, 32px); background: #E85500; color: #FFF; clip-path: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); transform: translateX(calc(var(--apart) * -1)); }
+  .share:nth-child(2) { padding-left: calc(var(--slant) * 0.5 + 12px); clip-path: polygon(var(--slant) 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); }
+  .share:nth-child(3) { border-radius: 0 34px 34px 0; padding-left: calc(var(--slant) * 0.5 + 12px); clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%); transform: translateX(var(--apart)); }
+  .share b { font: 800 clamp(25px, 5.2vw, 64px)/1 Bricolage, system-ui, sans-serif; letter-spacing: -0.03em; }
+  .share span { font-size: clamp(16px, 4.7vw, 19px); font-weight: 700; }
+  .whole { position: absolute; inset: 0; display: grid; place-items: center; color: #FFF; font: 800 clamp(72px, 15vw, 168px)/1 Bricolage, system-ui, sans-serif; letter-spacing: -0.04em; opacity: 0; }
+  .get { display: inline-block; margin-top: 28px; padding: 17px 30px; border-radius: 30px; background: #E85500; color: #FFF; font-size: 20px; line-height: 1.3; font-weight: 700; text-decoration: none; }
+  .get:hover { background: #CF4B00; }
+  .get:focus-visible { outline: 3px solid #1E1410; outline-offset: 3px; }
+  @media (max-width: 480px) { .get { display: block; text-align: center; } }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .share { animation: cut 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) 0.95s backwards; }
+    .share > * { animation: show 0.3s ease-out 1.15s backwards; }
+    .whole { animation: hide 0.16s ease-in 0.9s backwards; }
+  }
+  @keyframes cut { from { transform: none; background: #E85500; } }
+  @keyframes show { from { opacity: 0; } }
+  @keyframes hide { from { opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icon.png" alt="" width="44" height="44">SlashIt</div>
+  <div class="words">
+    <h1>You paid. Now slash it.</h1>
+    <p>Share the UPI screenshot. SlashIt splits it with your friends.</p>
+    <a class="get" href="/slashit.apk" download>Download for Android</a>
+  </div>
+  <div class="bill" role="img" aria-label="A payment of ₹960 is cut into three shares: you, Sanjana and Shubhr, ₹320 each.">
+    <div class="share"><span>You</span><b>₹320</b></div>
+    <div class="share"><span>Sanjana</span><b>₹320</b></div>
+    <div class="share"><span>Shubhr</span><b>₹320</b></div>
+    <div class="whole">₹960</div>
+  </div>
+</main>
+</body>
+</html>

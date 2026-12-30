@@ -1,0 +1,121 @@
+import { type Activity, type ApiError, Balances, Found, FriendDetail, FriendKey, Group, GroupDetail, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import Constants from "expo-constants";
+import { readPicture } from "./files";
+
+/** In development the server runs on the same Mac that serves the app. */
+const devHost = Constants.expoConfig?.hostUri?.split(":")[0] ?? globalThis.location?.hostname;
+export const BASE = process.env.EXPO_PUBLIC_API_URL || (__DEV__ && devHost ? `http://${devHost}:3000` : "");
+/** What links that people send start with. It is our own short address once there is one, and leads to the same server. */
+export const LINKS = process.env.EXPO_PUBLIC_LINK_URL || BASE;
+
+export class RequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly paymentId?: string,
+  ) {
+    super(message);
+  }
+}
+
+export const offline = () => new RequestError("offline", "Could not reach SlashIt. Check your connection and try again");
+
+type Session = {
+  /** Shows the server who is asking, or is null when nobody is signed in. A new one is made when the last one was refused. */
+  token: (refused: boolean) => Promise<string | null>;
+  onSignedOut: () => void;
+};
+let session: Session = { token: async () => null, onSignedOut: () => {} };
+export const connect = (next: Session) => {
+  session = next;
+};
+
+const call = <T>(method: string, path: string, body?: unknown) => send<T>(method, path, { type: "application/json", body: body === undefined ? undefined : JSON.stringify(body), wait: 15_000 });
+
+/** Sends a picture that is on this phone. */
+async function upload<T>(path: string, uri: string): Promise<T> {
+  const body = await readPicture(uri).catch(() => null);
+  if (!body) throw new RequestError("no_picture", "This picture is not on the phone any more. Choose another one");
+  if (body.byteLength > MAX_PICTURE_BYTES) throw new RequestError("too_large", "This picture is too large. Choose a smaller one");
+  return send("PUT", path, { type: "application/octet-stream", body, wait: 60_000 });
+}
+
+async function send<T>(method: string, path: string, content: { type: string; body?: string | ArrayBuffer; /** How long, in milliseconds. */ wait: number }, refused = false): Promise<T> {
+  if (!BASE) throw new RequestError("no_server", "This build has no server address");
+  const token = await session.token(refused);
+  let response: Response;
+  try {
+    response = await fetch(BASE + path, {
+      method,
+      headers: { "content-type": content.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: content.body,
+      signal: AbortSignal.timeout(content.wait),
+    });
+  } catch {
+    throw offline();
+  }
+  if (response.status === 204) return undefined as T;
+  const data = await response.json().catch(() => null);
+  if (response.ok && data !== null) return data as T;
+  const error = data as ApiError | null;
+  if (response.status === 401) {
+    if (!refused) return send(method, path, content, true); // It may have run out on the way.
+    session.onSignedOut();
+  }
+  throw new RequestError(error?.error ?? "server_error", error?.message ?? "Something went wrong. Try again", error?.paymentId);
+}
+
+export const api = {
+  me: () => call<Me>("GET", "/me"),
+  updateMe: (profile: ProfileInput) => call<Me>("PATCH", "/me", profile),
+  savePhoto: (uri: string) => upload<Me>("/me/photo", uri),
+  removePhoto: () => call<Me>("DELETE", "/me/photo"),
+  people: () => call<Person[]>("GET", "/people"),
+  addPerson: (person: NewPersonInput) => call<Person>("POST", "/people", person),
+  updatePerson: (id: string, person: PersonInput) => call<Person>("PATCH", `/people/${id}`, person),
+  /** Asks whoever has this username to be my friend, or to say that they are this friend on my list. */
+  askByUsername: (who: { username: string; personId?: string }) => call<Person>("POST", "/people/by-username", who),
+  acceptRequest: (id: string) => call<Person>("POST", `/requests/${id}/accept`),
+  rejectRequest: (id: string) => call<void>("POST", `/requests/${id}/reject`),
+  search: (text: string) => call<Found[]>("POST", "/search", { text }),
+  usernameHeldBy: () => call<UsernameHeld>("GET", "/me/username"),
+  setUsername: (username: string) => call<Me>("PUT", "/me/username", { username }),
+  usernameIdeas: () => call<string[]>("GET", "/me/username/ideas"),
+  isUsernameFree: (username: string) => call<{ free: boolean }>("GET", `/usernames/${username}`),
+  groups: () => call<Group[]>("GET", "/groups"),
+  group: (id: string) => call<GroupDetail>("GET", `/groups/${id}`),
+  createGroup: (name: string) => call<GroupDetail>("POST", "/groups", { name }),
+  renameGroup: (id: string, name: string) => call<GroupDetail>("PATCH", `/groups/${id}`, { name }),
+  changeGroupCode: (id: string) => call<GroupDetail>("POST", `/groups/${id}/code`),
+  deleteGroup: (id: string) => call<void>("DELETE", `/groups/${id}`),
+  removeFromGroup: (id: string, userId: string) => call<void>("DELETE", `/groups/${id}/members/${userId}`),
+  invite: (code: string) => call<Invite>("GET", `/invites/${code}`),
+  joinGroup: (code: string) => call<GroupDetail>("POST", `/invites/${code}/join`),
+  activity: () => call<Activity[]>("GET", "/activity"),
+  balances: () => call<Balances>("GET", "/balances"),
+  friend: (key: FriendKey) => call<FriendDetail>("GET", `/balances/${key}`),
+  /** Makes a link for what a friend owes, and gives the same one for the same shares. */
+  payLink: (shareIds: string[]) => call<{ code: string }>("POST", "/pay-links", { shareIds }),
+  payRequest: (code: string) => call<PayRequest>("GET", `/pay-links/${code}`),
+  payRequestPaid: (code: string, personId: string) => call<PayRequest>("POST", `/pay-links/${code}/people/${personId}/paid`),
+  /** Works only once everything between the two is settled. */
+  unfriend: (key: FriendKey) => call<void>("DELETE", `/balances/${key}`),
+  settleAll: (key: FriendKey) => call<FriendDetail>("POST", `/balances/${key}/settle`),
+  payment: (id: string) => call<Payment>("GET", `/payments/${id}`),
+  paymentByRef: (ref: string) => call<{ paymentId: string | null }>("GET", `/payments/by-ref/${ref}`),
+  createPayment: (payment: NewPaymentInput) => call<Payment>("POST", "/payments", payment),
+  updatePayment: (id: string, payment: PaymentInput) => call<Payment>("PUT", `/payments/${id}`, payment),
+  deletePayment: (id: string) => call<void>("DELETE", `/payments/${id}`),
+  saveScreenshot: (id: string, uri: string) => upload<Payment>(`/payments/${id}/image`, uri),
+  removeScreenshot: (id: string) => call<Payment>("DELETE", `/payments/${id}/image`),
+  setSettled: (shareId: string, settled: boolean) => call<Payment>("POST", `/shares/${shareId}/settled`, { settled }),
+  notices: () => call<Notices>("GET", "/notices"),
+  markSeen: () => call<void>("POST", "/notices/seen"),
+  saveNoticeSettings: (settings: NoticeSettings) => call<void>("PUT", "/notices/settings", settings),
+  saveDevice: (token: string) => call<void>("PUT", "/devices", { token }),
+  forgetDevice: () => call<void>("DELETE", "/devices"),
+  saveTelemetry: (telemetry: Telemetry) => call<void>("POST", "/telemetry", telemetry),
+};
+
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Try again");
