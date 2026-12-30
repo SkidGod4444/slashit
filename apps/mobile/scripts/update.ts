@@ -15,4 +15,5 @@ if (runtimeVersion !== inApp) throw new Error("This change needs a new app. Rais
 const out = resolve(mobile, ".expo/update");
 await $`bunx expo export --platform android --output-dir ${out}`.cwd(mobile).env(env);
 for await (const file of new Bun.Glob("**/*.{hbc,js}").scan(out)) refuseTestSettings(await Bun.file(resolve(out, file)).arrayBuffer());
-await $`bunx eas-cli@latest update --channel production --environment production --platform android --input-dir ${out} --skip-bundler --message ${message} --non-interactive`.cwd(mobile).env(env);
+// This repository has the longer names for commits (SHA-256), which Expo refuses. So it is not told which commit this is.
+await $`bunx eas-cli@latest update --channel production --environment production --platform android --input-dir ${out} --skip-bundler --message ${message} --non-interactive`.cwd(mobile).env({ ...env, EAS_NO_VCS: "1" });
