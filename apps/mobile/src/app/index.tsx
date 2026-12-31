@@ -213,7 +213,7 @@ function Link({ label, onPress }: { label: string; onPress: () => void }) {
 /** Marks everything still open between you and your friends in one payment as paid. */
 async function settle(paymentId: string) {
   const { payer, shares } = await api.payment(paymentId);
-  for (const share of shares) if (!share.settledAt && share.claim?.by !== "you" && (payer.isMe || share.isMe)) await api.setSettled(share.id, true);
+  for (const share of shares) if (!share.settledAt && !share.claim?.group && share.claim?.by !== "you" && (payer.isMe || share.isMe)) await api.setSettled(share.id, true);
 }
 
 /** One payment. Swipe it left to mark it as paid, or to repay it. */

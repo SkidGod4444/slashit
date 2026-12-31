@@ -1,4 +1,4 @@
-import { formatInvite, formatRupees, type GroupDetail, type GroupMember, type GroupPayment } from "@slashit/core";
+import { formatInvite, formatRupees, groupTotals, type GroupDetail, type GroupMember, type GroupPayment } from "@slashit/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { DateTile } from "../../components/date-tile";
 import { EarlierCard } from "../../components/earlier";
 import { Faces } from "../../components/faces";
 import { GroupBadge, GroupCover } from "../../components/group-look";
+import { GroupSettlement } from "../../components/group-settlement";
 import { Press } from "../../components/motion";
 import { Loading, Page } from "../../components/screen";
 import { SmallButton } from "../../components/small-button";
@@ -42,9 +43,11 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
   const { error, run } = useAction();
   const [inviting, setInviting] = useState(false);
   const { id, name, spentPaise, members, payments } = group;
-  /** What you two owe each other elsewhere is taken off already. */
-  const left = group.leftPaise ?? group.netPaise;
   const alone = members.length === 1;
+  const plan = group.plan?.active ? group.plan : undefined;
+  const simplified = !!plan;
+  // As everywhere, what waits for an answer still counts as open.
+  const left = plan ? (groupTotals([...plan.transfers, ...plan.pending]).find((one) => one.id === me.id)?.paise ?? 0) : (group.leftPaise ?? group.netPaise);
 
   async function leave() {
     if (!(await ask(`Leave ${name}?`, "You keep only the payments you're part of. Unpaid stays unpaid.", "Leave", { danger: true }))) return;
@@ -78,7 +81,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       <GroupCover>
         <View style={styles.row}>
           <View accessible style={{ flex: 1 }}>
-            <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
+            <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : simplified && (group.netPaise || plan.debts.length) ? "Even in this plan" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
             <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
               {left ? formatRupees(Math.abs(left)) : name}
             </Text>
@@ -97,6 +100,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       </GroupCover>
       {inviting && !alone ? <InviteCard group={group} /> : null}
       {alone ? <InviteCard group={group} /> : <EarlierCard group={group} onChange={onChange} reload={reload} />}
+      {group.plan ? <GroupSettlement key={group.plan.version} group={group} plan={group.plan} onChange={onChange} reload={reload} /> : null}
       {alone ? null : (
         <Card title={`People (${members.length})`}>
           {members.map((member) => (
@@ -104,9 +108,9 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
               key={member.userId}
               title={member.isMe ? "You" : member.name}
               face={member}
-              text={memberText(member)}
-              {...side(member.leftPaise ?? member.netPaise)}
-              button={repays(member) ? "Repay" : undefined}
+              text={simplified ? undefined : memberText(member)}
+              {...(simplified ? {} : side(member.leftPaise ?? member.netPaise))}
+              button={!simplified && repays(member) ? "Repay" : undefined}
               onPress={member.netPaise ? () => open(member) : undefined}
             />
           ))}

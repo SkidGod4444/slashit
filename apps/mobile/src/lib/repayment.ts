@@ -1,9 +1,9 @@
-import type { FriendKey } from "@slashit/core";
+import { fits, type FriendKey, type SettlementInput } from "@slashit/core";
 import { api, RequestError } from "./api";
 import { keep, readKept } from "./files";
 
-/** What was paid back: what was open with a friend, one share, or what a link asked for. */
-export type Repaid = { friend: FriendKey; shareIds: string[] } | { payment: string; share: string } | { code: string; person: string };
+/** What was paid back: what was open with a friend, one share, a group transfer or what a link asked for. */
+export type Repaid = { group: string; transfer: Extract<SettlementInput, { action: "paid" }> } | { friend: FriendKey; shareIds: string[] } | { payment: string; share: string } | { code: string; person: string };
 /**
  * A payment that was handed to a UPI app. Such an app tells nobody whether it went through, and a phone with little memory
  * closes SlashIt in the meantime. So this is written down first, and asked about until there is an answer.
@@ -26,7 +26,7 @@ export function heldRepayment(userId: string): Repayment | null {
   }
 }
 
-const markPaid = (what: Repaid): Promise<unknown> => ("friend" in what ? api.settleAll(what.friend, what.shareIds) : "share" in what ? api.setSettled(what.share, true) : api.payRequestPaid(what.code, what.person));
+const markPaid = (what: Repaid): Promise<unknown> => ("group" in what ? api.settleGroup(what.group, what.transfer) : "friend" in what ? api.settleAll(what.friend, what.shareIds) : "share" in what ? api.setSettled(what.share, true) : api.payRequestPaid(what.code, what.person));
 
 /** Marks it as paid. The yes is kept when there is no connection, so that nobody has to say it twice. */
 export async function confirmRepayment(repayment: Repayment): Promise<void> {
@@ -43,6 +43,11 @@ export async function confirmRepayment(repayment: Repayment): Promise<void> {
 /** Whether any of it still waits for someone to say that it is paid. */
 export async function isUnpaid(what: Repaid): Promise<boolean> {
   try {
+    if ("group" in what) {
+      const { plan, members } = await api.group(what.group);
+      const me = members.find((one) => one.isMe);
+      return !!plan && !!me && fits(plan.transfers, { from: me.userId, to: what.transfer.to, paise: what.transfer.paise });
+    }
     if ("friend" in what) return (await api.friend(what.friend)).items.some((item) => what.shareIds.includes(item.shareId) && !item.settledAt && !item.claim);
     if ("share" in what) return (await api.payment(what.payment)).shares.some((share) => share.id === what.share && !share.settledAt && !share.claim);
     return (await api.payRequest(what.code)).people.some((one) => one.personId === what.person && one.netPaise > 0);

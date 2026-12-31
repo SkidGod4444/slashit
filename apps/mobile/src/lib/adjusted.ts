@@ -7,7 +7,7 @@ const sum = (list: number[]) => list.reduce((total, one) => total + one, 0);
 
 /** What the two owe each other, and how much of it is adjusted on both sides. */
 export function sidesOf(items: BalanceItem[]) {
-  const open = items.filter((item) => !item.settledAt);
+  const open = items.filter((item) => !item.settledAt && !item.claim?.group);
   const side = (direction: BalanceItem["direction"]) => {
     const list = open.filter((item) => item.direction === direction);
     return { count: list.length, paise: sum(list.map((item) => item.amountPaise)) };
@@ -35,7 +35,7 @@ export function standing(name: string, paise: number, onlyGiven = false): string
 export type Place = { groupId: string | null; /** Null outside of groups. */ name: string | null; netPaise: number; leftPaise: number };
 /** What is open in each group and outside of them, and what is left of it. Groups come first. */
 export function placesOf(items: BalanceItem[]): Place[] {
-  const groups = Map.groupBy(items.filter((item) => !item.settledAt), (item) => item.groupId ?? null);
+  const groups = Map.groupBy(items.filter((item) => !item.settledAt && !item.claim?.group), (item) => item.groupId ?? null);
   return [...groups]
     .map(([groupId, all]) => ({
       groupId: all[0]!.group ? groupId : null,

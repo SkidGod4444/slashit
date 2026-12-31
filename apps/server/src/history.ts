@@ -2,6 +2,7 @@ import { titleOf, type FriendKey, type History, type HistoryItem, type Me } from
 import { and, desc, eq, or, type SQL } from "drizzle-orm";
 import { findFriend } from "./balances";
 import type { Db } from "./db";
+import { HttpError } from "./errors";
 import { history, payments, people, shares } from "./schema";
 
 type Row = typeof history.$inferInsert;
@@ -19,13 +20,14 @@ async function look(tx: Db, which: SQL) {
   return new Map(rows.map((row) => [row.share.id, row]));
 }
 
-const openOf = (row: Before | undefined) => (!row || row.share.settledAt ? 0 : row.share.amountPaise);
+const openOf = (row: Before | undefined) => (!row || row.share.settledAt ? 0 : row.share.amountPaise - row.share.groupPaidPaise);
 
 /** What was done to one share, or null when it was nothing that anyone has to know. */
 function kindOf(before: Before | undefined, after: Before | undefined, actorId: string | null, deleted: boolean): Row["kind"] | null {
   if (!after) return deleted ? "deleted" : "removed";
   if (!before) return "added";
   const [was, is] = [before.share, after.share];
+  if (was.groupPaidPaise !== is.groupPaidPaise) return "paid";
   if (was.amountPaise !== is.amountPaise) return "changed";
   if (!was.settledAt && is.settledAt) return !actorId ? "silent" : was.claimedAt && was.claimedBy !== actorId ? "confirmed" : "paid";
   if ((was.settledAt && !is.settledAt) || (was.claimedAt && !is.claimedAt && !is.settledAt)) return "open";
@@ -37,17 +39,21 @@ function kindOf(before: Before | undefined, after: Before | undefined, actorId: 
  * Makes a change to shares and writes down what it did to each of them. It compares them before and after, so whoever makes
  * the change does not have to say. Everything that changes a share has to go through this, in one transaction with the change.
  */
-export async function logged<T>(tx: Db, actorId: string | null, now: Date, which: SQL, change: () => Promise<T>, { deleted = false } = {}): Promise<T> {
+export async function logged<T>(tx: Db, actorId: string | null, now: Date, which: SQL, change: () => Promise<T>, { deleted = false, group = false } = {}): Promise<T> {
   const before = await look(tx, which);
+  if (!group && [...before.values()].some(({ share }) => share.heldPaise))
+    throw new HttpError(409, "group_pending", "Wait for the group repayment to be confirmed first");
   const result = await change();
   const after = await look(tx, which);
   const all = [...new Map([...after, ...before]).keys()].sort((a, b) => (after.get(a)?.share.position ?? -1) - (after.get(b)?.share.position ?? -1));
   const rows = all.flatMap((id): Row[] => {
     const [was, is] = [before.get(id), after.get(id)];
+    if (!group && was?.share.groupPaidPaise && (!is || is.share.amountPaise !== was.share.amountPaise || (was.share.groupPaidPaise === was.share.amountPaise && !is.share.settledAt)))
+      throw new HttpError(409, "group_paid", "A group repayment already covers this share");
     const kind = kindOf(was, is, actorId, deleted);
     if (!kind) return [];
     const { share, payerId, ...payment } = (is ?? was)!;
-    return [{ paymentId: share.paymentId, payerId, personId: share.personId, actorId, kind, title: titleOf(payment), amountPaise: share.amountPaise, wasPaise: kind === "changed" ? was!.share.amountPaise : null, changePaise: openOf(is) - openOf(was), createdAt: now }];
+    return [{ paymentId: share.paymentId, payerId, personId: share.personId, actorId: group ? null : actorId, kind, title: titleOf(payment), amountPaise: group ? openOf(was) - openOf(is) : share.amountPaise - share.groupPaidPaise, wasPaise: kind === "changed" ? was!.share.amountPaise : null, changePaise: openOf(is) - openOf(was), createdAt: now }];
   });
   if (rows.length) await tx.insert(history).values(rows);
   return result;
@@ -77,7 +83,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
       title: still ? titleOf({ ...payment, given: payment.given ?? false }) : step.title,
       at: step.createdAt.toISOString(),
       kind: step.kind,
-      by: step.actorId === me.id ? "you" : step.kind === "silent" ? null : friend.name,
+      by: step.kind === "paid" && !step.actorId ? "The group" : step.actorId === me.id ? "you" : step.kind === "silent" ? null : friend.name,
       direction: mine ? "owed" : "owe",
       amountPaise: step.amountPaise,
       wasPaise: step.wasPaise,

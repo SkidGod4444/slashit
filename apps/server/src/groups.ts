@@ -9,6 +9,7 @@ import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
+import { groupPlan, holdGroup, refuseWaiting } from "./settlement";
 
 const MOST = 50;
 const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS[randomInt(INVITE_LETTERS.length)]).join("");
@@ -75,7 +76,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
   } = await readGroups(db, me, id);
   if (!group) throw notFound();
   const payer = alias(users, "payer");
-  const [[row], made, split, earlier] = await Promise.all([
+  const [[row], made, split, earlier, plan] = await Promise.all([
     db.select({ code: groups.code }).from(groups).where(eq(groups.id, id)),
     db
       .select({ payment: payments, payer: { id: payer.id, name: payer.name, phone: payer.phone }, known: people.name })
@@ -86,13 +87,16 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
       .orderBy(desc(payments.paidAt), payments.id),
     sharesWith(db, me, [id], "all"),
     earlierSplit(db, me, id),
+    groupPlan(db, me, id),
   ]);
   if (!row) throw notFound();
   return {
     ...group,
     code: row.code,
+    // With two there is nothing to save, but one of them may still wait for an answer.
+    ...(group.members.length >= 3 || plan.pending.length ? { plan } : {}),
     earlier,
-    spentPaise: made.reduce((total, { payment }) => total + payment.amountPaise, 0),
+    spentPaise: made.reduce((total, { payment }) => total + (payment.groupCredit ? 0 : payment.amountPaise), 0),
     payments: made.map(({ payment, payer, known }): GroupPayment => {
       const mine = split.filter((debt) => debt.paymentId === payment.id);
       const open = mine.filter((debt) => !debt.settled);
@@ -105,7 +109,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
         netPaise: net(open),
         leftPaise: left(cuts, open),
         restPaise: net(open.filter((debt) => !debt.claimed)),
-        sharePaise: net(mine),
+        sharePaise: mine.reduce((total, debt) => total + debt.originalPaise, 0),
       };
     }),
   };
@@ -136,14 +140,22 @@ export async function changeCode(db: Db, me: Me, id: string): Promise<GroupDetai
 /** Its payments stay with those who are in them, without a group. */
 export async function deleteGroup(db: Db, me: Me, id: string): Promise<void> {
   await checkOwner(db, me, id);
-  await db.delete(groups).where(eq(groups.id, id));
+  await db.transaction(async (tx) => {
+    await holdGroup(tx, id);
+    await refuseWaiting(tx, id);
+    await tx.delete(groups).where(eq(groups.id, id));
+  });
 }
 
 /** Leaves a group, or takes someone out of one that I made. Payments do not change. */
 export async function removeMember(db: Db, me: Me, id: string, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     if (userId !== me.id) await checkOwner(tx, me, id);
+    else if (!(await isIn(tx, me.id, id))) throw notFound();
     else if (await tx.$count(groups, and(eq(groups.id, id), eq(groups.ownerId, me.id)))) throw new HttpError(400, "own_group", "You made this group. Delete it instead of leaving it");
+    await holdGroup(tx, id);
+    // Those in between may go, but the one who has to answer has to see the question.
+    await refuseWaiting(tx, id, userId);
     const gone = await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, userId))).returning({ userId: groupMembers.userId });
     if (!gone.length) throw notFound();
     // They know the code, and could come straight back with it.
