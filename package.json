@@ -3,6 +3,8 @@
   "private": true,
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
+    "setup": "bun scripts/setup.ts",
+    "check": "bun scripts/check.ts",
     "server": "docker compose up --detach --wait && bun run --cwd apps/server dev",
     "mobile": "bun run --cwd apps/mobile start",
     "backup": "bun apps/server/scripts/backup.ts",
@@ -10,7 +12,7 @@
     "deploy:dev": "bun run --cwd apps/server build && url=$(bunx neon@latest connection-string --branch dev) && DATABASE_URL=\"$url\" bun run --cwd apps/server migrate && ANDROID_APPS=com.slashit.app.dev=FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C bunx neon@latest deploy --branch dev --env apps/server/.env.local --no-env-pull",
     "release": "bun run --cwd apps/mobile release",
     "update": "bun run --cwd apps/mobile update",
-    "test": "bun test packages/core apps/server apps/mobile/src apps/web",
+    "test": "bun test packages/core apps/server apps/mobile/src apps/web scripts",
     "typecheck": "bun run --filter '*' typecheck"
   },
   "dependencies": {

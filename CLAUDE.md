@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-SlashIt splits a UPI payment from its screenshot. It is a Bun monorepo: an Expo app, an API, a static website, and shared logic. People use it with real money. `CONTRIBUTING.md` has the project's rules, and `docs/design.md` says why things are the way they are. When you change a decision, change that document too.
+SlashIt splits a UPI payment from its screenshot. It is a Bun monorepo: an Expo app, an API, a static website, and shared logic. People use it with real money. **The rules in @AGENTS.md are strict, and come before anything else here.** `CONTRIBUTING.md` has the steps for each kind of change, and `docs/design.md` says why things are the way they are. When you change a decision, change that document too.
 
 ## Commands
 
@@ -10,11 +10,12 @@ Only Bun: no npm, npx, yarn or pnpm, not even in documents. One-off tools run wi
 
 | Command | What it does |
 |---|---|
+| `bun run setup` | Gets a new computer ready, with the database in Docker. It changes nothing that is there already |
+| `bun run check` | What a computer can check of the rules in `AGENTS.md`, against `main` |
 | `bun run test` | All tests. They need no accounts, no Docker and no internet |
 | `bun test apps/server/test/cut.test.ts` | One file. Add `-t "part of the name"` for one test |
-| `bun run typecheck` | Types in every package. GitHub runs this and the tests. There is no linter |
+| `bun run typecheck` | Types in every package. GitHub runs this, the check and the tests. There is no linter |
 | `bun run server` | API on port 3000, with its database in Docker (port 5433). It restarts on changes |
-| `bun run --cwd apps/server dev` | The same without Docker. With an empty `DATABASE_URL`, the database is in `.data` |
 | `bun run mobile` | Expo's development server, for an installed SlashIt (Dev) |
 | `cd apps/mobile && bun run android` | Builds and installs SlashIt (Dev). Needed again only when the native part changes. After a change to `app.json` or `app.config.ts`, first run `APP_VARIANT=development bunx expo prebuild --platform android --clean` |
 | `cd apps/server && bun run migration --name <name>` | Writes the next step in `drizzle/` after a change to `src/schema.ts` |
