@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # The description counts too, because a native change has to be said there.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -18,9 +20,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The check compares with main.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+      - run: bun run check
+        env:
+          PULL_REQUEST: ${{ github.event.pull_request.body }}
       - run: bun run typecheck
       - run: bun run test

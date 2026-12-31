@@ -61,16 +61,16 @@ You need [Bun](https://bun.sh) 1.4, [Docker](https://docs.docker.com/get-started
 ```sh
 git clone https://github.com/SkidGod4444/slashit.git
 cd slashit
-bun install
-cp apps/server/.env.example apps/server/.env.local
-cp apps/mobile/.env.example apps/mobile/.env.development.local
+bun run setup
 ```
+
+The last line installs everything, makes your settings files and starts the database in Docker, which has to be running. It changes nothing that is there already.
 
 1. In Clerk's dashboard, set up your application like this:
    - Sign-up and sign-in with an **email address**, and with an **email verification code** as the only way to sign in. Password, phone number and username are off
    - On the page **Native applications**, the **Native API** is on
 2. Put your Clerk **secret** key in `apps/server/.env.local`, and the **publishable** key in `apps/mobile/.env.development.local`. The rest can stay as it is: the server then saves no pictures.
-3. Start the server: `bun run server`. It starts its database in Docker, which has to be running. Without Docker, leave `DATABASE_URL` empty and use `bun run --cwd apps/server dev`: the database is then in `.data`
+3. Start the server: `bun run server`. Leave `DATABASE_URL` as it is. The server takes only the database in Docker on your own computer
 4. In a second terminal, build the app and open it on a phone or an emulator: `cd apps/mobile && bun run android`
 5. Sign up with a made-up address such as `asha+clerk_test@example.com`. Clerk sends no email to it, and the code is `424242`
 
@@ -80,6 +80,8 @@ From then on, `bun run mobile` is enough, unless the native part changes. The ph
 
 | Command | What it does |
 |---|---|
+| `bun run setup` | Gets your computer ready, with the database in Docker |
+| `bun run check` | Checks the rules of the project against `main` |
 | `bun run test` | All tests. They need no accounts and no internet |
 | `bun run typecheck` | Checks the types everywhere |
 | `bun run server` | The server on this computer, with its database in Docker |
@@ -89,7 +91,7 @@ The maintainers' commands, for putting a new version online, are in [docs/releas
 
 ## Contribute
 
-Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) goes through your [first change](CONTRIBUTING.md#make-your-first-change) step by step, and says [how to change each part](CONTRIBUTING.md#how-to-change-each-part). The [open issues](https://github.com/SkidGod4444/slashit/issues) have ideas to pick from. A receipt that SlashIt reads wrongly is one of the most useful things to report, but **never attach a real screenshot**: it has names, numbers and UPI IDs in it.
+Ideas, bug reports and pull requests are welcome. If you work with an AI tool, it has to follow [AGENTS.md](AGENTS.md). [CONTRIBUTING.md](CONTRIBUTING.md) goes through your [first change](CONTRIBUTING.md#make-your-first-change) step by step, and says [how to change each part](CONTRIBUTING.md#how-to-change-each-part). The [open issues](https://github.com/SkidGod4444/slashit/issues) have ideas to pick from. A receipt that SlashIt reads wrongly is one of the most useful things to report, but **never attach a real screenshot**: it has names, numbers and UPI IDs in it.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
