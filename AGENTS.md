@@ -47,7 +47,7 @@ There is no other way to run the server. Never point it, a script or a test at a
 
 - Never use npm, npx, yarn or pnpm, not even in a document.
 - Never push to `main`, and never force a push to a branch that is not yours.
-- Never run `bun run deploy`, `deploy:dev`, `update`, `release` or `backup`. They reach real people, and only maintainers run them.
+- Never run `bun run deploy`, `deploy:dev`, `update`, `release` or `backup`. They reach real people. Only a maintainer may ask for one, in their own words and each time again.
 - Never open, print or commit a `.env` file or a key.
 - Never skip, weaken or delete a test to make it pass.
 
