@@ -1,4 +1,4 @@
-import { formatRupees, type Group, type Person } from "@slashit/core";
+import { formatRupees, splitEqually, splitUnchecked, type Group, type Person } from "@slashit/core";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -10,6 +10,7 @@ import { feel } from "../lib/haptics";
 import { useLoad } from "../lib/use-load";
 import { Card, ListRow } from "./card";
 import { GroupBadge } from "./group-look";
+import { How } from "./how";
 import { Segments } from "./segments";
 import { Spinner } from "./spinner";
 import { Text } from "./text";
@@ -28,11 +29,15 @@ export function useWho(draft: Draft) {
   const group = way === "group" ? (groups.find((one) => one.id === draft.group?.id) ?? null) : null;
   const chosen: Person[] = way === "friends" ? draft.split.friends.map((friend) => friend.person) : group ? othersIn(group).filter((member) => !draft.leftOut.includes(member.userId)) : [];
   /** One friend alone can also have been given money. */
-  const canGive = way === "friends" && chosen.length === 1;
-  const given = canGive && draft.given;
+  const given = way === "friends" && chosen.length === 1 && draft.given;
+  const payerIncluded = !given && draft.split.payerIncluded;
+  /** An equal split between them, ready to be saved or changed. */
+  const split = async (): Promise<Pick<Draft, "group" | "split">> => {
+    const friends = await Promise.all(chosen.map(asFriend));
+    return { group: group && { id: group.id, name: group.name }, split: { payerIncluded: draft.split.payerIncluded, custom: false, friends: friends.map((person) => ({ person, amountPaise: null })) } };
+  };
   return {
     way,
-    canGive,
     given,
     setWay,
     people,
@@ -42,10 +47,16 @@ export function useWho(draft: Draft) {
     loaded: Boolean(data),
     error,
     reload,
-    /** An equal split between them, ready to be saved or changed. */
-    split: async (): Promise<Pick<Draft, "group" | "split">> => {
-      const friends = await Promise.all(chosen.map(asFriend));
-      return { group: group && { id: group.id, name: group.name }, split: { payerIncluded: true, custom: false, friends: friends.map((person) => ({ person, amountPaise: null })) } };
+    /** What each one pays when it is split equally. Null when that cannot be done without a look at it. */
+    equal: splitUnchecked(draft, chosen.length, payerIncluded),
+    split,
+    /** The same with an amount for each one, to be typed over. What was typed before stays. */
+    amounts: async (): Promise<Pick<Draft, "group" | "split">> => {
+      const next = await split();
+      const friends = next.split.friends;
+      const equal = splitEqually(draft.amountPaise ?? 0, friends.length, next.split.payerIncluded).friendPaise;
+      const before = draft.split.custom ? draft.split.friends : [];
+      return { ...next, split: { ...next.split, custom: true, friends: friends.map(({ person }, i) => ({ person, amountPaise: before.length ? (before.find((friend) => friend.person.id === person.id)?.amountPaise ?? null) : equal[i]! })) } };
     },
   };
 }
@@ -93,7 +104,7 @@ export function Who({ who, error }: { who: ReturnType<typeof useWho>; error: str
         />
       </View>
       {!who.loaded ? (
-        <Card error={who.error}>{who.error ? <ListRow title="Try again" color={colors.accent} onPress={() => void who.reload()} /> : <View style={styles.loading}><Spinner size={34} /></View>}</Card>
+        <Card error={who.error}>{who.error ? <ListRow title="Try again" color={colors.accent} onPress={() => void who.reload()} /> : <View style={styles.loading}><Spinner size={72} /></View>}</Card>
       ) : way === "group" ? (
         <>
           <Card error={error} help={groups.length ? null : "No groups yet. Make one on Home."}>
@@ -139,13 +150,24 @@ export function BillOrGiven({ given }: { given: boolean }) {
   );
 }
 
-/** What everyone pays, right above the button that makes it so. */
-export function Each({ paise, givenTo }: { paise: number; /** Who gets all of it. */ givenTo?: string }) {
-  const colors = useColors();
+/** How it is split, right above the button that makes it so, with the other ways behind it. */
+export function HowTheyPay({ who, draft, onAmounts }: { who: ReturnType<typeof useWho>; draft: Draft; onAmounts: () => void }) {
+  const { update } = useDraft();
+  if (!draft.amountPaise) return null;
   return (
-    <Text accessibilityLiveRegion="polite" style={{ textAlign: "center", fontSize: 16, fontWeight: "600", color: colors.ink }}>
-      {givenTo ? `All ${formatRupees(paise)} to ${givenTo}, for your share of bills` : `${formatRupees(paise)} each, with you`}
-    </Text>
+    <How
+      total={draft.amountPaise}
+      names={who.chosen.map((person) => person.name)}
+      withMe={draft.split.payerIncluded}
+      custom={draft.split.custom}
+      given={who.given}
+      onPick={(payerIncluded) => update(({ split }) => ({ given: false, split: { ...split, payerIncluded, custom: false } }))}
+      onGiven={() => update({ given: true })}
+      onAmounts={() => {
+        update({ given: false });
+        onAmounts();
+      }}
+    />
   );
 }
 

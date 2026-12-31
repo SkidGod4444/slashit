@@ -23,6 +23,24 @@ const asked = async (who: Client) => (await list(who)).filter((notice) => notice
 const answer = async (who: Client, yes: boolean, i = 0) => who.callNew("POST", `/notices/${(await asked(who))[i]!.id}/answer`, { yes });
 
 describe("marking as paid", () => {
+  test("a repayment settles only what it was for, and nothing that was added in the meantime", async () => {
+    const dinner = await add(asha, [[rahulOfAsha, 32000]]);
+    const cab = await add(asha, [[rahulOfAsha, 9000]]);
+    const path = `/balances/u_${asha.me.id}/settle`;
+    const after = (await rahul.callNew("POST", path, { shareIds: [dinner.shares[0]!.id] })).body as FriendDetail;
+    expect(after).toMatchObject({ netPaise: -41000, restPaise: -9000 });
+    expect((await see(asha, cab.id)).shares[0]).toMatchObject({ settledAt: null, claim: null });
+    // The same answer given twice asks nothing new.
+    await rahul.callNew("POST", path, { shareIds: [dinner.shares[0]!.id] });
+    expect((await asked(asha)).map((notice) => notice.paymentId)).toEqual([dinner.id]);
+    // Someone else's share cannot be reached this way.
+    const other = await add(asha, [[priyaOfAsha, 5000]]);
+    await rahul.callNew("POST", path, { shareIds: [other.shares[0]!.id] });
+    expect((await see(asha, other.id)).shares[0]).toMatchObject({ settledAt: null, claim: null });
+    // Without a list it is still everything.
+    expect((await rahul.callNew("POST", path)).body).toMatchObject({ restPaise: 0 });
+  });
+
   test("counts only once the payer has confirmed it", async () => {
     const dinner = await add(asha, [[rahulOfAsha, 32000]]);
     expect((await mark(rahul, dinner, true)).body.shares[0]).toMatchObject({ settledAt: null, settledBy: null, claim: { by: "you", forMe: false }, agreed: true });
@@ -218,6 +236,20 @@ describe("a new split", () => {
     expect((await asha.callNew("PUT", `/payments/${dinner.id}`, fields)).body.shares.map((share: any) => share.agreed)).toEqual([null, true]);
     expect(await words(rahul)).toContain("Asha says you still owe ₹320 for Dinner | They checked your share again. Is this right?");
     expect(await list(priya)).toHaveLength(1);
+  });
+
+  test("saying later what it was for changes its name for everyone, and asks nobody again", async () => {
+    const dinner = await add(asha, [[rahulOfAsha, 32000]], { note: null, payee: "MR KIRAN RAO" });
+    expect(await list(rahul)).toMatchObject([{ title: "Asha says you owe ₹320 for a payment to Kiran Rao" }]);
+    await rahul.callNew("POST", `/shares/${dinner.shares[0]!.id}/agreed`, { yes: false });
+    t.phones.sent.length = 0;
+    const [before, name] = [await list(rahul), (who: Client, note: string) => who.callNew("POST", `/payments/${dinner.id}/note`, { note })];
+    expect((await name(asha, " Cake ")).body).toMatchObject({ title: "Cake", note: "Cake", payee: "MR KIRAN RAO", shares: [{ agreed: false }] });
+    expect(await see(rahul, dinner.id)).toMatchObject({ title: "Cake" });
+    expect((await name(asha, "")).body).toMatchObject({ title: "Payment to Kiran Rao", note: null });
+    expect((await name(rahul, "Mine")).status).toBe(404);
+    expect(await list(rahul)).toEqual(before);
+    expect(t.phones.sent).toEqual([]);
   });
 
   test("the answer can be changed on the payment, by the friend alone", async () => {

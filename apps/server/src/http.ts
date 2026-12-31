@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, seenSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -13,8 +13,9 @@ import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
-import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, updatePayment } from "./payments";
+import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, setNote, updatePayment } from "./payments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
+import { findSame } from "./same";
 import { answerNotice, setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
 import { saveTelemetry } from "./telemetry";
@@ -99,21 +100,23 @@ const routes: Route[] = [
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => getFriend(c.db, me, c.params[0]!) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/history"), run: (c, me) => getHistory(c.db, me, c.params[0]!) },
   { method: "DELETE", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => unfriend(c.db, me, c.params[0]!, c.now) },
-  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: (c, me) => settleAll(c.db, me, c.params[0]!, c.now, c.confirms) },
+  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: async (c, me) => settleAll(c.db, me, c.params[0]!, c.now, c.confirms, (await c.body(settleSchema))?.shareIds) },
   { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/answer"), run: async (c, me) => answerClaims(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
+  { method: "POST", path: path("/payments/same"), run: async (c, me) => ({ same: await findSame(c.db, me, await c.body(sameSchema, 256 * 1024).then((paid) => ({ ...paid, amountPaise: paid.amountPaise ?? 0 }))) }) },
   { method: "GET", path: path("/payments/by-ref/(\\d{12})"), run: (c, me) => findByRef(c.db, me, c.params[0]!) },
   {
     method: "POST",
     path: path("/payments"),
     run: async (c, me) => {
       // What was read in a long bill takes some room.
-      const { id, reading, ...fields } = await c.body(newPaymentSchema, 256 * 1024);
-      return createPayment(c.db, me, id, fields, c.now, reading);
+      const { id, reading, sure, ...fields } = await c.body(newPaymentSchema, 256 * 1024);
+      return createPayment(c.db, me, id, fields, c.now, reading, sure);
     },
   },
   { method: "GET", path: path("/payments/:id"), run: (c, me) => getPayment(c.db, me, c.params[0]!, c.now) },
   { method: "PUT", path: path("/payments/:id"), run: async (c, me) => updatePayment(c.db, me, c.params[0]!, await c.body(paymentSchema), c.now) },
   { method: "DELETE", path: path("/payments/:id"), run: (c, me) => deletePayment(c.db, c.files, me, c.params[0]!, c.now) },
+  { method: "POST", path: path("/payments/:id/note"), run: async (c, me) => setNote(c.db, me, c.params[0]!, (await c.body(noteSchema)).note, c.now) },
   { method: "POST", path: path("/payments/:id/given"), run: async (c, me) => setGiven(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/payments/:id/image"), run: async (c, me) => changeImage(c.db, c.files, me, c.params[0]!, await c.picture(), c.now) },
   { method: "DELETE", path: path("/payments/:id/image"), run: (c, me) => changeImage(c.db, c.files, me, c.params[0]!, null, c.now) },

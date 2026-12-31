@@ -1,4 +1,4 @@
-import { canBeGiven, formatRupees, IMAGE_DAYS, imageEnded, type Me, type Payment, type Reading } from "@slashit/core";
+import { canBeGiven, formatRupees, forTitle, IMAGE_DAYS, imageEnded, titleOf, type Me, type Payment, type Reading } from "@slashit/core";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cutsWith } from "./cut";
@@ -9,8 +9,9 @@ import { groupFor } from "./groups";
 import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
+import { findSame } from "./same";
 import { groupMembers, groups, notices, payments, people, readings, shares, users } from "./schema";
-import { claimOf, settledBy, forTitle, titleOf } from "./shares";
+import { claimOf, settledBy } from "./shares";
 
 export type PaymentFields = {
   amountPaise: number;
@@ -28,13 +29,19 @@ export type PaymentFields = {
 type Known = PaymentFields & { given: boolean };
 const columns = ({ amountPaise, payee, note, paidAt, upiRef, sourceApp, given }: Known) => ({ amountPaise, payee, note, paidAt: new Date(paidAt), upiRef, sourceApp, given });
 
-export async function createPayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date, reading?: Reading): Promise<Payment> {
+export async function createPayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date, reading?: Reading, sure?: boolean): Promise<Payment> {
   const input: Known = { ...fields, given: fields.given ?? false };
   await db.transaction(async (tx) => {
+    // Two of them at the same moment would not see each other, so one waits.
+    if (sure === false) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${me.id}, 0))`);
     await checkPeople(tx, me, input.shares, null);
     const groupId = await groupFor(tx, me, input.groupId, null);
     const added = await tx.insert(payments).values({ id, payerId: me.id, groupId, ...columns(input) }).onConflictDoNothing().returning({ id: payments.id });
     if (added.length) {
+      if (sure === false) {
+        const same = await findSame(tx, me, { id, ...input, exact: Boolean(reading?.found.paidAt), lines: reading?.lines });
+        if (same) throw new HttpError(409, "maybe_same", "This looks like a payment that is already saved", { paymentId: same.paymentId, same });
+      }
       await saveShares(tx, me, id, input, now);
       const { amountPaise, payee, paidAt, upiRef, sourceApp } = input;
       if (reading) await tx.insert(readings).values({ paymentId: id, ...reading, saved: { amountPaise, payee, paidAt, upiRef, sourceApp } });
@@ -67,6 +74,13 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
     await saveShares(tx, me, id, input, now);
     await tellFriends(tx, me, id, input, before, now);
   });
+  return getPayment(db, me, id, now);
+}
+
+/** The payer says later what it was for. Nothing else changes with it, so nobody is asked again whether their share is right. */
+export async function setNote(db: Db, me: Me, id: string, note: string | null, now: Date): Promise<Payment> {
+  const changed = await db.update(payments).set({ note, updatedAt: sql`now()` }).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ id: payments.id });
+  if (!changed.length) throw notFound();
   return getPayment(db, me, id, now);
 }
 

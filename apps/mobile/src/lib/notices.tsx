@@ -23,6 +23,8 @@ type NoticesState = {
   markSeen: (ids: string[]) => Promise<void>;
   /** Goes up with everything new and every answer, so that the page on screen loads again. */
   changes: number;
+  /** Loads the page on screen again. */
+  renew: () => void;
   /** This phone hears about everything by itself, so there is no need to ask all the time. */
   told: boolean;
   /** Says yes or no to a friend request or a question, and returns the new friend, if there is one. */
@@ -51,6 +53,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const questions = useRef(new Set<string>());
   const told = push === "on" && !!data && Object.values(data.settings).every(Boolean);
   const dismiss = useCallback(() => setFresh(null), []);
+  const renew = useCallback(() => setChanges((count) => count + 1), []);
 
   const reload = useCallback(async () => {
     const turn = ++turns.current.last;
@@ -166,6 +169,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     reload,
     markSeen,
     changes,
+    renew,
     answer,
     save: async (settings) => {
       const before = data?.settings;

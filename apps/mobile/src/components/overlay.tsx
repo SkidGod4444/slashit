@@ -1,9 +1,10 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { BackHandler, Keyboard, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { feel } from "../lib/haptics";
 import { GlassBackdrop } from "./glass";
 
-type Options = { /** Runs when it is closed without a choice: a tap outside it, or Android's back. */ onDismiss?: () => void; /** Darkens the page behind it. */ dim?: boolean };
+type Options = { /** Runs when it is closed without a choice: a tap outside it, or Android's back. */ onDismiss?: () => void; /** It asks something, so only its own buttons close it. */ locked?: boolean; /** Darkens the page behind it. */ dim?: boolean };
 type Entry = Options & { id: number; render: (close: () => void) => ReactNode };
 
 let entries: Entry[] = [];
@@ -46,7 +47,7 @@ export function OverlayHost({ over, children }: { /** Glass above every screen t
       {over}
       {open.map((entry) => (
         <Animated.View key={entry.id} entering={FadeIn.duration(160)} exiting={FadeOut.duration(140)} accessibilityViewIsModal style={StyleSheet.absoluteFill}>
-          <Pressable accessibilityLabel="Close" onPress={() => dismiss(entry)} style={[StyleSheet.absoluteFill, entry.dim === false ? null : styles.dim]} />
+          <Pressable accessible={!entry.locked} accessibilityLabel={entry.locked ? undefined : "Close"} onPress={() => dismiss(entry)} style={[StyleSheet.absoluteFill, entry.dim === false ? null : styles.dim]} />
           {entry.render(() => remove(entry.id))}
         </Animated.View>
       ))}
@@ -55,6 +56,7 @@ export function OverlayHost({ over, children }: { /** Glass above every screen t
 }
 
 function dismiss(entry: Entry) {
+  if (entry.locked) return feel.tick();
   remove(entry.id);
   entry.onDismiss?.();
 }

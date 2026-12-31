@@ -151,16 +151,49 @@ Three kinds of image come in, and all are supported:
 - the receipt image the payment app creates when the user taps its own Share button
 - a photo of a paper bill, taken in the app. Its final total is offered with one tap. It is filled in only if it has a clear ₹ or Rs and nothing else disagrees, because a bill has many amounts and the ₹ can be misread
 
+### What it was for
+
+A bank's name for who got the money, such as "MR RAVI KUMAR", tells friends nothing. So a payment says **who paid what, for what, and to whom** (the owner's rule, 2026-12-31).
+
+- **"What was it for?"** is asked wherever a payment is added: when a screenshot is shared or picked, when it is typed in, and in Edit. One tap on Food, Cab, Groceries, Movie or Rent answers it, or a few words. It can stay empty and never holds anyone up.
+- **Left empty,** the payment is called "Payment to Ravi Kumar", without the bank's title and capitals (`packages/core/src/title.ts`). What the bank wrote is stored as it is.
+- **It can be said later:** the payment's page keeps asking the payer, and one tap saves it. No amount changes with that, so nobody is told or asked again (`POST /payments/:id/note`).
+- The payment's page then reads "₹620 for Cab. You paid Ravi Kumar on 31 Dec 2026".
+
+### Never saved twice
+
+The same payment reaches SlashIt in several ways: the same screenshot again, the one that a UPI app shares from its payment history, the bank's page, a friend's screenshot of it, or an amount typed in (the owner's rule, 2026-12-31: nobody saves the same payment again).
+
+- **What is compared** (`packages/core/src/same.ts`, with `apps/server/src/same.ts` looking for it): the UPI reference, the picture, the amount, the date and time, and who got it.
+- **Certain:** the same UPI reference, because a bank gives it only once. It cannot be saved a second time, and the app offers the one that is there.
+- **Likely:** the very same picture, or the same amount at nearly the same time: one minute apart, or five when the name fits too. What was typed in counts for twelve hours, because its time is only when someone typed it. Two different references are always two payments, except in the same minute with one or two digits that differ, which is a misread one.
+- **A likely one is a question, never a refusal,** because two teas for ₹20 are two payments. The screenshot's page and Review show "This looks like one you already added" with a link to it. Saving anyway asks "Is it the same payment?", and "No, a new one" saves it.
+- **Friends' payments** count only with the same reference or picture, as two people can pay the same amount in the same minute. They are named only to someone who can see that payment. It is a question there too.
+- **Old apps** cannot ask, so for them only the certain ones are refused. An app that can ask sends `sure: false`, gets `409 maybe_same`, and sends `sure: true` after a "no". `POST /payments/same` tells about it earlier, without saving anything.
+- **Not found:** a picture without a date, a time and a reference that is shared more than twelve hours after the payment, unless it is the same picture. Asking about every equal amount would teach people to tap the question away.
+
+### Questions wait for an answer
+
+The owner's rule (2026-12-31): a question with two answers stays until one of them is pressed. The back button and a tap beside it do nothing.
+
+- **After the app was closed** or crashed, the same question opens again on Home: whether a repayment went through, whether a payment was a bill or money given, and whether it is the same as another one. The payment is kept on the phone meanwhile, with who pays what (`hold` in `lib/quick-split.tsx`, `lib/repayment.ts`).
+- **Questions of friends** ("Is this right?") wait on Home under its bar, and the page moves down to make room. On other pages they can be pushed away.
+- **Not brought back:** a question before something is deleted, changed or signed out. Closing the app there means no.
+- "Did it go through?" marks only what the repayment was for, not what was added in the meantime.
+
 ### Home
 
 ```
- You spent in December
+ (  Day  |  Week  |  Month  |  Year  )
+ You spent in December          See more
  ₹3,552
  Jul  Aug  Sep  Oct  Nov  [Dec]      a bar for each month
  ----------------------------------
+ Food ₹724   Fun ₹601   Shopping ₹240
+ ----------------------------------
  Given to friends / Taken from friends
  ₹5,518           / ₹785
- ₹1,692 unpaid    / ₹720 unpaid
+ ₹1,692 unpaid    / ₹217 not used
  ----------------------------------
  Friends         (R) owes ₹1,232   (S) you owe ₹400
  ----------------------------------
@@ -172,9 +205,12 @@ Three kinds of image come in, and all are supported:
 ```
 
 - "You spent" is the user's own part of each split bill, whoever paid it. "Given" is what friends' parts came to when the user paid. "Taken" is the user's part when a friend paid.
-- Tapping a bar, or sliding a finger along the bars, picks that month for the figures and the list. Tapping it again shows all months. With more than six months, the bars scroll instead.
-- The list can be narrowed by month, given or taken, friend, and paid or unpaid, all at once.
+- **Spending by day, week, month or year.** Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
+- **"See more"** opens the Spending page: the bars, the average, where it went, who paid, and each payment. **"How it adds up"** there leads from the bills you paid to what you spent, and the payments below add up to the same figure, to the paisa. Nothing is estimated.
+- **Behind the bars** are short zigzags and our own icons in pale orange. They fade out behind text, and no line there is long enough to look like a chart of its own.
+- The list can be narrowed by time, given or taken, friend, and paid or unpaid, all at once.
 - "Friends" is the balance now, whatever month is picked. Debts in both directions are combined into one figure for each person. Tapping a person lists every payment between you.
+- **Money given is no debt.** What is left of it says "not used" under Given and Taken, and "you have ₹217" or "has your ₹217" at the friend. It is not in "You owe".
 - Home rounds to whole rupees. The friend and payment screens show the exact amount.
 - "Add payment" offers a photo, a screenshot or typing the amount, each with an icon. It shrinks to a plus sign while the list scrolls down.
 - Swiping an unpaid payment to the left says that everything still open between the user and their friends in it is paid. Pulling the list down reloads it.
@@ -190,6 +226,8 @@ Three kinds of image come in, and all are supported:
 - Glass is for what floats: bars, "Add payment", menus, questions and the banner. Pages are cards of warm white on paper, with warm light across it at the angle of the slash.
 - Home's bar has the logo on the left, and the bell and the user's initial on the right. Every other screen has a round back button and its title in the middle. The page fades out under the clock.
 - **Scrolling stays smooth** because a list leaves out what is off screen: each pane of glass draws the whole page once more, so everything on it costs several times. A finger that starts to scroll keeps scrolling, however slanted: a payment moves aside only when the finger goes sideways first (`components/aside.tsx`), and nothing on a page gives way under a finger until it has rested for a tenth of a second.
+- **The coin** that spins while something loads, and when a page is pulled down, is large enough to see its cut: 104 points on a page, and about 70 in a card or above a page that is pulled down.
+- **Buttons** for joining a group, making one and adding a friend each have a drawn icon on orange, like the kinds of payments.
 - What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.
 - Small vibrations (`expo-haptics`) answer a choice, something opening, a payment being saved or marked as paid, and a mistake. On Android they follow the phone's own touch feedback setting.
 - The app opens on the gold coin. It is sliced in two, and the orange behind it parts along the same line to show the app, in about a second and a half. Phones set to reduce motion skip this.
@@ -257,6 +295,8 @@ SlashIt is made for people who do not read screens. So whatever the app can do o
 
 ### Friend
 
+- **Three cards at the top** say how it stands: what they spent for you, what they owe you, and what is adjusted between the two. They always have the same size. Their amounts share one text size, small enough for the longest, and are in whole rupees from ₹1 lakh on. What is left is the large amount below them. It counts what is not paid yet. Once all is paid, it shows what each of you ever spent for the other.
+- When all that is left is money that one gave the other, it says "Your money with Asha" or "Asha's money with you", not that someone owes it. "Give back" is then a small button instead of "Repay".
 - "Send on WhatsApp" shows when they owe you. It covers the full balance (see Send). When you owe them, there is "Repay" instead.
 - Tapping a payment opens it.
 - **"How it adds up"** is there when both of you owe the other something. The open payments then have a plus or a minus, each one names its group, and says "adjusted" or how much of it is left.
@@ -271,7 +311,7 @@ SlashIt is made for people who do not read screens. So whatever the app can do o
 Someone gives you ₹1,000 for a party. You pay for it in the group, and their share of that is ₹783. Nobody should pay anyone ₹1,000 or ₹783: their money went into their share, and ₹217 of it is left.
 
 - **The smaller side is adjusted.** It goes off both sides, wherever it comes from: a group, another group, or a payment without one. What is left between the two does not change, only where it shows. So nobody is asked to confirm it, and nothing about it is stored.
-- **The order:** first everything in one group is taken together, then groups are cleared before what was split outside of them, and the oldest payment goes first. Both people get the same answer, also when one of them has left the group.
+- **The order:** first everything in one group is taken together, then groups are cleared before what was split outside of them, and the oldest payment goes first. **Money given comes last on both sides,** wherever the bills are, so it is used up only by what bills leave open. Otherwise a bill could stay unpaid while money for it counts as used. Both people get the same answer, also when one of them has left the group.
 - **"How it adds up"** explains it with the real amounts: what each of you owes the other, what is adjusted, what is left, and where it is left. It opens from the group, the friend, the payment, and wherever a share that is adjusted would otherwise be asked for in full.
 - **A single adjusted share is not asked for.** Its payment, the page after saving a split and a link for only that share lead to "How it adds up" instead, and from there to the friend, where "Repay" and "Send on WhatsApp" cover everything between the two. Marking such a share as paid still works, after a question. Home counts only what is left as unpaid, and swiping such a payment opens it instead of marking it.
 - **Money that was given and spent together** needs no loan and no write-off: split what it was spent on, and it is used up by their share. If the rest was spent too, "Mark all as paid" on the friend's page closes it, once the other one confirms. See "Money given" below.
@@ -288,6 +328,10 @@ A friend gives you ₹1,000 before a party. That is no bill, so it must not look
 - **The words are different:** the friend hears "Asha says they gave you ₹1,000", not that they owe it, and saving it does not lead to a WhatsApp message. It is also "cleared" and not "paid" in questions, notices and lists, unless it is closed together with a bill.
 - **"Clear it"** on its payment is for money that was spent on things that are not in SlashIt, or handed back. It asks first, because a bill that is added and split uses the money up by itself, and clearing it as well would charge the friend twice. The other one confirms it, as with any payment. Swiping it on Home opens its payment, so the question is not skipped. Once a part is used, "See how it was used" stands there instead, and "Mark all as paid" on the friend's page closes the rest.
 - **It can be said later too.** The payment has a switch, "Money given, not a bill", for the one who gave it and the one who got it. No balance changes with it, so nobody is asked. It is there only for a payment that is all for one friend and in no group (`canBeGiven` in `packages/core`).
+- **A payment that went to a friend is asked about.** Its screenshot names who got it. When that is a friend in the split, the app asks before it saves: "₹1,500 went to Meera. Did Meera pay a bill with it? Or did you just give them the money?" As a bill, everyone would owe a part of it, and whatever Meera then pays for with it would be charged a second time.
+  - The names are compared without titles, middle names and look-alike letters (`sentTo` in `packages/core`). Two friends who both fit, or only a surname in common, count as nobody. It only ever asks, because a shop can have the name of a friend.
+  - A split that is saved before its picture is read asks in the banner at the top, and waits for the answer.
+  - A bill that is saved already has the switch on its payment, for its payer, as long as nobody has paid or marked a share. It then belongs to that friend alone, and the others owe nothing for it. The friend who got it reads why they are asked whether their share is right.
 - An app from before this does not send it, so the server then keeps what it knows, and makes a bill of it only if the payment is split.
 
 ### Payment
@@ -304,13 +348,12 @@ Shows the payment and everyone's share. Only the payer can edit or delete it. Wh
 For a payment without a picture, everything is on one page, in the order people think of it:
 
 1. **How much did you pay?** The keyboard is open already.
-2. **What for?** One tap on Food, Cab, Groceries, Movie or Rent, or typed. It can stay empty. The day is today, and one tap changes it.
+2. **What was it for?** (see above). The day is today, and one tap changes it.
 3. **Who was with you?** The last five friends first, or a group. In a group everyone is ticked, and whoever was not there can be left out.
 
-- The button always works, and says what is missing: "Enter the amount", "Choose friends", then "Split ₹300". What each one pays stands above it.
-- "Different amounts" leads to Split, with everything filled in.
-- With one friend, "Gave money" says that it was no bill (see "Money given").
-- A shared screenshot asks "Who was with you?" with the same part (`apps/mobile/src/components/who.tsx`).
+- The button always works, and says what is missing: "Enter the amount", "Choose friends", then "Split ₹300". What each one pays stands above it: "₹300 each, with you".
+- **Tapping that opens "Who pays what?"**: equally with me, equally without me, or different amounts, which leads to Split with everything filled in. With one friend alone it also has "Gave Ravi money", for what was no bill (see "Money given"). It is beside the button because at the top of a page nobody noticed it.
+- A shared screenshot asks both questions with the same parts (`note-field.tsx` and `who.tsx` in `apps/mobile/src/components`).
 
 ### Review payment
 
@@ -318,8 +361,8 @@ For a payment without a picture, everything is on one page, in the order people 
               Amount
               ₹960
  [screenshot]  From Google Pay
+ What was it for?   Dinner
  ----------------------------------
- What for        Dinner
  Paid to         Pizza Hut
  Date            28 Dec 2026, 9:14 pm
  UPI reference   4512 xxxx xxxx
@@ -333,7 +376,7 @@ For a payment without a picture, everything is on one page, in the order people 
 - If the amount, payee or date is missing, those fields come first, with a line saying what was not found. The payee and date can be skipped with one tap, and a skipped date becomes today. The amount cannot be skipped, because there is nothing to split without it. A missing UPI reference is not asked for, because some receipts never show one.
 - Paytm leaves the year out of new payments. The app fills it in only when that puts the date within the last month.
 - Payment screens carry adverts such as "up to ₹25,000". Offers are skipped, and a larger figure below the payment leaves the amount empty.
-- If the UPI reference is already saved, the app says so and offers to open the existing payment.
+- If the payment is, or may be, saved already, the app says so and offers to open that one (see "Never saved twice").
 - If the screenshot shows a failed, pending or received payment, the app says so before continuing.
 - If nothing can be read, the same screen asks for everything, and only the amount is needed.
 
@@ -342,9 +385,12 @@ For a payment without a picture, everything is on one page, in the order people 
 - Pick one of your groups to bring in everyone in it, or people used before, or add someone new by name, and by email or number.
 - Email and phone number are optional. Someone without them can be in a split and in the group message. Their email can be added later, which also matches them to their account.
 - Two entries with the same email, number or account are the same person. Entries without any of them are kept separate.
-- The payer is included by default and can be removed.
+- **Who pays what** is one list: you and each friend, with a tick, a picture and an amount. Tapping a name takes someone out, and you are in it like anyone else.
+- "Equally" and "Different amounts" are right above the names. Tapping an amount starts to type it, without choosing that first.
+- **The bar** shows the bill cut between people: grey for the payer, and a shade of orange for each friend, light and dark in turns. The same shade is around their picture or in front of their name. On a payment, a tick in a part says that it is paid back (`components/split-bar.tsx`).
+- The payer is included by default and can be taken out.
 - **Equal:** the amount is divided in paise. Leftover paise go to the payer, or to the first person if the payer is not included.
-- **Custom:** type each friend's amount. The payer takes what is left. Without the payer, the amounts must add up to the total. The difference is shown, and Save stays disabled until it is settled. To remove someone, turn "Split equally" back on.
+- **Custom:** type each friend's amount. The payer takes what is left. Without the payer, the amounts must add up to the total. What is missing stands above "Save split", also with the keyboard open, and Save stays disabled until it is settled.
 
 ### Send
 
@@ -437,6 +483,9 @@ The text reader is a local module because the existing community packages have n
 - **Our own address:** `slashit.saidev.codes` for now (the owner's choice, 2026-12-30), for the website and the links. It points to Vercel, which serves `apps/web`: the home page, and the pages that `/p/…` and `/j/…` open in a browser. These need nothing from the server, so the server on Neon has no part in this address, and the app talks to it directly. SlashIt (Dev) has its own links, which start with `/dev/`, because its payments and groups are in another database. `EXPO_PUBLIC_LINK_URL` holds the start of the links, and without it they use the server's long address, which has the same pages. It is built into the app, so a change needs a new build.
 - Neon runs it with Node.js, because it has no Bun. All tools stay Bun, and the same code runs on this computer with Bun: `bun run server`.
 - Neon starts more copies when many people use it, and stops them at any time. So nothing that has to last is kept in memory, and notifications are handed to Neon to finish after the answer.
+- **Connections that die:** a phone keeps a connection for the next request. When it is quiet for some minutes, a router on the way may forget it and tells nobody. The phone then sends into nothing for up to a quarter of an hour, and every new try goes the same way, so the app says that SlashIt cannot be reached although the internet works. It was seen on 2026-12-30, with the connection to Clerk. The time limits that would help are in the native part and cannot be changed by an update, so `apps/mobile/src/lib/reach.ts` does two things:
+  - Every request to Clerk gets a new connection. It is asked only about once a minute while the app is used, and a new connection to it takes about 60 ms.
+  - Our server is farther away, where a new connection takes over half a second, so it is kept. When reading has no answer after 5 seconds, it goes out a second time over other connections, and the first answer counts. The way that worked is used from then on. A change goes out only once.
 - `sharp` has parts made for one kind of computer. The build fetches the ones for Neon's into `apps/server/dist`.
 - It takes only JPEG, PNG and WebP. The app turns other photos, such as HEIC, into JPEG before it sends them. Neon refuses anything over 10 MB, which is also the app's limit.
 - **SlashIt (Dev) uses the server and the database on this computer** (the owner's choice, 2026-12-31), so development uses none of Neon's hours. `bun run server` starts both. Only pictures are on Neon, in the storage of the branch `dev`, which does not wake its database. Links to pay or to join open the app only from an `https` address, so they are tried with the server on the branch `dev`: its address goes into `EXPO_PUBLIC_API_URL` in `apps/mobile/.env.development.local`. `bun run deploy:dev` updates it, and every release is tried there first. The real server changes only for a release.
@@ -484,10 +533,12 @@ The text reader is a local module because the existing community packages have n
 - **Expo Update** sends changes to screens and logic to phones that have the real app. An app takes an update only if its native part is the same, which a fingerprint decides. A change to the native part needs a new build. SlashIt (Dev) gets its code from this computer instead.
 - **Updates for the real app** go out with `bun run update "What changed"` on this Mac, and with nothing else. They use the channel `production`. A push to GitHub sends nothing to any phone.
   - The command stops when the change is in the native part, because installed apps could not take it. Then a new app has to be made with `bun run release` and downloaded again. It compares with the file in `apps/mobile/release`, so that has to be the one people have.
-  - The app looks for an update each time it starts, and when someone comes back to it after an hour. When there is one at the start, the app stays behind its opening until it is there, and starts again with it (`apps/mobile/src/lib/updates.ts`). So nobody stays on an old version for days.
+  - The app looks for an update each time it starts. When there is one, the app stays behind its opening until it is there, and starts again with it (`apps/mobile/src/lib/updates.ts`). So nobody stays on an old version for days.
     - It waits at most 1.5 seconds to hear whether there is one, and at most 10 for it to arrive. When it takes longer, or without internet, the app opens as it is and uses the new version from the next start.
-    - It does not wait when a shared screenshot, a link or a notification opened the app, because starting again would lose that. Once the app is open, it never changes over.
+    - It does not wait when a shared screenshot, a link or a notification opened the app, because starting again would lose that.
     - It waits only once for each version. So a slow connection holds someone up a single time, and a broken version cannot make the app start again for ever.
+    - **In the background:** phones keep an app open for days. So it also looks and downloads while it is open and as someone leaves it, at most every 30 minutes. It changes over when they come back to Home after 10 minutes or more, which looks like any other start. Nothing gets lost there: a payment being added, a UPI app that was opened to pay, or a link is never on Home. An app that a link has opened waits for its next start, because Android would open the old link again.
+    - Downloading while the app is closed needs a native part (`expo-background-task`), so it can only come with a new version of the app.
     - There is no progress bar, because Android counts files and not how big they are. Nearly all of them are on the phone already, so a bar would stand still at almost full.
     - None of this runs in a development build. It can only be tried in a release build.
   - `bunx eas-cli@latest update:roll-back-to-embedded --channel production` takes every phone back to what was in the download.

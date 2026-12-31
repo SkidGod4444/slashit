@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { Appearance, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AskRepaid } from "../components/ask-repaid";
 import { Banner } from "../components/banner";
 import { Broken } from "../components/broken";
 import { COIN, Opening } from "../components/opening";
@@ -19,15 +20,20 @@ import { DraftProvider } from "../lib/draft";
 import { NoticesProvider } from "../lib/notices";
 import { permissionsToAsk, type Permission } from "../lib/permissions";
 import { QuickSplitProvider } from "../lib/quick-split";
+import { alwaysFresh } from "../lib/reach";
 import { SessionProvider, useSession } from "../lib/session";
 import { setHomeOpen } from "../lib/waiting-link";
 import { sendTelemetry } from "../lib/telemetry";
-import { useUpdate } from "../lib/updates";
+import { KeepNew, useUpdate } from "../lib/updates";
 
 // Home stays underneath when the app is opened straight into a shared screenshot.
 export const unstable_settings = { anchor: "index" };
 
 const ANDROID = Platform.OS === "android";
+
+const CLERK_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY!;
+// Clerk's address is in its key, followed by a "$".
+if (CLERK_KEY) alwaysFresh(atob(CLERK_KEY.split("_")[2]!).slice(0, -1));
 
 void SplashScreen.preventAutoHideAsync();
 // The opening starts with the same picture, so the splash screen only has to step aside.
@@ -41,7 +47,7 @@ export default function Layout() {
       {/* Tells Expo Observe how fast the app opens, and about crashes. It is not told which screens are opened, because their links hold numbers and emails. */}
       <ObserveRoot errorBoundaryFallback={({ resetError }) => <Broken onRetry={resetError} />}>
         {/* With its own cache of who is signed in, Clerk also starts without internet, and tries again until there is some. */}
-        <ClerkProvider publishableKey={process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY!} tokenCache={tokenCache} __experimental_resourceCache={resourceCache} updateRequiredViewEnabled={false}>
+        <ClerkProvider publishableKey={CLERK_KEY} tokenCache={tokenCache} __experimental_resourceCache={resourceCache} updateRequiredViewEnabled={false}>
           <SessionProvider>
             <DraftProvider>
               <App />
@@ -68,13 +74,14 @@ function App() {
       {!ready || toAsk.length ? null : (
         <NoticesProvider>
           <QuickSplitProvider>
-            <OverlayHost over={<Banner />}>
+            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}<Banner /></>}>
               <Navigator me={me} />
             </OverlayHost>
           </QuickSplitProvider>
         </NoticesProvider>
       )}
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
+      <KeepNew picture={COIN} color={colors.brand} />
       <Opening ready={ready && !update.wait} updating={update.updating} />
     </>
   );
@@ -112,6 +119,7 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="friend/[key]" />
           <Stack.Screen name="history/[key]" />
           <Stack.Screen name="adjusted/[key]" />
+          <Stack.Screen name="spending" />
           <Stack.Screen name="payment/[id]" />
           <Stack.Screen name="group/[id]" />
           <Stack.Screen name="edit-group" />

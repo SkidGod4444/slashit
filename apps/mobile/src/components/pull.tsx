@@ -8,8 +8,8 @@ import { SPRING } from "./motion";
 import { Coin, Spinner } from "./spinner";
 import { useBarHeight } from "./title-bar";
 
-const COIN = 44;
-const REST = 72;
+const COIN = 68;
+const REST = 96;
 
 /** A list that loads again when it is pulled down. The coin turns with the finger, and spins until the new data is here. */
 export function Pull({ scrolled, onRefresh, children }: { scrolled: SharedValue<number>; onRefresh: () => Promise<void>; children: ReactNode }) {
@@ -43,7 +43,7 @@ export function Pull({ scrolled, onRefresh, children }: { scrolled: SharedValue<
     })
     .onUpdate((event) => {
       // It gets heavier the further it is pulled.
-      pulled.set(150 * (1 - Math.exp(-Math.max(0, event.translationY) / 200)));
+      pulled.set(190 * (1 - Math.exp(-Math.max(0, event.translationY) / 185)));
       const now = pulled.get() >= REST;
       if (now && !enough.get()) scheduleOnRN(tap);
       enough.set(now);
@@ -56,7 +56,7 @@ export function Pull({ scrolled, onRefresh, children }: { scrolled: SharedValue<
 
   const turn = useDerivedValue(() => pulled.get() / 110);
   const list = useAnimatedStyle(() => ({ transform: [{ translateY: pulled.get() }] }));
-  const coin = useAnimatedStyle(() => ({ opacity: Math.min(1, pulled.get() / 50), transform: [{ translateY: pulled.get() - COIN - 8 }, { scale: Math.min(1, 0.5 + pulled.get() / 140) }] }));
+  const coin = useAnimatedStyle(() => ({ opacity: Math.min(1, pulled.get() / 60), transform: [{ translateY: pulled.get() - COIN - 8 }, { scale: Math.min(1, 0.5 + pulled.get() / 140) }] }));
   return (
     <GestureDetector gesture={pull}>
       <View style={styles.fill}>

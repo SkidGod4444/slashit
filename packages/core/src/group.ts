@@ -19,6 +19,7 @@ const WORDS = {
   cart: "grocer\\w*|shopping|kitchen|market",
   car: "car|cab|ride|petrol|fuel|drive|road|uber|ola",
   plane: "trips?|travel|tour|vacation|holidays?|flight",
+  health: "doctor|medicines?|meds|pharmacy|chemist|hospital|clinic|dentist",
   people: "family|parents|cousins?|friends?|gang|squad|boys|girls|bros|crew",
 };
 /** The coin is for every other name. */

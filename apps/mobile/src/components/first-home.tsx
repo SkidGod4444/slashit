@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { Image, StyleSheet, View } from "react-native";
 import { usePictureStart, useTypedStart } from "./add-payment";
-import { GroupBadge, GroupCover } from "./group-look";
+import { GroupCover, StartBadge, type Start } from "./group-look";
 import { Press } from "./motion";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
@@ -38,8 +38,8 @@ export function FirstHome({ alone }: { /** No friends and no groups yet, so thei
       {alone ? (
         <>
           <View style={styles.tiles}>
-            <Tile icon="Friends" label="Add a friend" onPress={() => router.push("/add-friend")} />
-            <Tile icon="Trip" label="Make a group" onPress={() => router.push("/new-group")} />
+            <Tile icon="friend" label="Add a friend" onPress={() => router.push("/add-friend")} />
+            <Tile icon="people" label="Make a group" onPress={() => router.push("/new-group")} />
           </View>
           <Press hitSlop={8} onPress={() => router.push("/join")} style={styles.link}>
             <Text style={{ fontSize: 16, fontWeight: "600", color: colors.accent }}>Got a group code?</Text>
@@ -50,12 +50,12 @@ export function FirstHome({ alone }: { /** No friends and no groups yet, so thei
   );
 }
 
-function Tile({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) {
+function Tile({ icon, label, onPress }: { icon: Start; label: string; onPress: () => void }) {
   const colors = useColors();
   return (
     <View style={{ flex: 1 }}>
       <Press onPress={onPress} style={[sheet, styles.tile]}>
-        <GroupBadge name={icon} size={56} />
+        <StartBadge icon={icon} size={56} />
         <Text style={{ fontSize: 17, fontWeight: "700", color: colors.ink }}>{label}</Text>
       </Press>
     </View>

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BalanceItem } from "@slashit/core";
-import { cutText, memberText, placesOf, sidesOf } from "./adjusted";
+import { cutText, memberText, placesOf, sidesOf, standing, summaryOf } from "./adjusted";
 import { claimText, givenText, paidText, silenceText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
@@ -16,6 +16,20 @@ test("what two people owe each other, in all and in each place", () => {
   ]);
   // There is nothing to open for a group that I have left.
   expect(placesOf([item("owe", 50, 0, null, { groupId: "gone" })])).toEqual([{ groupId: null, name: "A group you left", netPaise: -5000, leftPaise: -5000 }]);
+});
+
+test("three figures about a friend", () => {
+  const say = (items: BalanceItem[]) => summaryOf(items).map(({ label, paise }) => `${label} ${paise / 100}`);
+  const paid = { settledAt: "2026-12-29T10:00:00.000Z" };
+  // ₹1,000 less ₹783 is the ₹217 above them, so what is paid already is left out.
+  expect(say([item("owe", 1000, 783), item("owed", 783, 783, "Weekend"), item("owed", 90, 0, "Weekend", paid)])).toEqual(["Spent for you 1000", "Owes you 783", "Adjusted 783"]);
+  expect(say([item("owed", 300, 0)])).toEqual(["Spent for you 0", "Owes you 300", "Adjusted 0"]);
+  expect(say([item("owed", 300, 0, null, paid), item("owe", 120, 0, null, paid)])).toEqual(["Spent for you 120", "You spent 300", "Left 0"]);
+});
+
+test("who has to pay whom", () => {
+  expect([5000, -5000, 0].map((paise) => standing("Asha", paise))).toEqual(["Asha owes you", "You owe Asha", "You and Asha are settled"]);
+  expect([5000, -5000].map((paise) => standing("Asha", paise, true))).toEqual(["Your money with Asha", "Asha's money with you"]);
 });
 
 test("a friend in a group", () => {

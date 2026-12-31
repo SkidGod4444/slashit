@@ -1,4 +1,4 @@
-import { formatPhone, formatRupees, monthStart, type Person } from "@slashit/core";
+import { formatPhone, formatRupees, forTitle, monthStart, periodBefore, periodOf, periodStart, toWhom, unitOf, type Person } from "@slashit/core";
 
 const full = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -42,6 +42,38 @@ export function monthName(month: string): string {
 }
 export const shortMonth = (date: Date) => monthShort.format(date).slice(0, 3);
 
+const weekday = new Intl.DateTimeFormat("en-IN", { weekday: "short" });
+const dayMonth = (date: Date, now: Date) => `${date.getDate()} ${shortMonth(date)}${date.getFullYear() === now.getFullYear() ? "" : ` ${date.getFullYear()}`}`;
+function weekName(start: Date, now: Date): string {
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+  return `${start.getMonth() === end.getMonth() ? start.getDate() : dayMonth(start, start)} to ${dayMonth(end, now)}`;
+}
+
+/** A period by its name: "Today", "29 Dec", "This week", "20 to 26 Dec", "December" or "2026". */
+export function periodName(period: string, now: Date): string {
+  const unit = unitOf(period);
+  const current = periodOf(unit, now);
+  const start = periodStart(period);
+  if (unit === "day") return period === current ? "Today" : period === periodBefore(current) ? "Yesterday" : dayMonth(start, now);
+  if (unit === "week") return period === current ? "This week" : period === periodBefore(current) ? "Last week" : weekName(start, now);
+  return unit === "month" ? monthName(period) : period;
+}
+
+/** The same in the middle of a sentence: "today", "on 29 Dec", "this week", "from 20 to 26 Dec", "in December". */
+export function inPeriod(period: string, now: Date): string {
+  const name = periodName(period, now);
+  if (/^(Today|Yesterday|This week|Last week)$/.test(name)) return name.toLowerCase();
+  return `${{ day: "on", week: "from", month: "in", year: "in" }[unitOf(period)]} ${name}`;
+}
+
+/** What stands below a bar. A day has a second line for its date. */
+export function underBar(period: string): [string, string?] {
+  const unit = unitOf(period);
+  const start = periodStart(period);
+  if (unit === "day") return [weekday.format(start).slice(0, 3), String(start.getDate())];
+  return [unit === "week" ? `${start.getDate()} ${shortMonth(start)}` : unit === "month" ? shortMonth(start) : period];
+}
+
 /** Whether what was split in a payment is paid: all of it, what is still open, what nobody says is paid yet, and what is left once the rest is adjusted. */
 export const paidText = (paise: number, open: number, rest: number, left = open) =>
   !open ? "paid" : !rest ? "not confirmed" : !left ? "adjusted" : left === paise ? "unpaid" : `${roundRupees(Math.abs(left))} unpaid`;
@@ -62,6 +94,6 @@ export function nameList(names: string[]): string {
   return `${names[0]}, ${names[1]} and ${names.length === 3 ? names[2] : `${names.length - 2} more`}`;
 }
 
-/** "₹300 for Dinner". The server calls a payment without a note or a shop "Payment". */
+/** "₹300 for Dinner", or "₹300 to Rahul" when nobody said what it was for. */
 export const amountFor = ({ amountPaise, title, given }: { amountPaise: number; title: string; given?: boolean }) =>
-  given ? `${formatRupees(amountPaise)} given${title === "Money given" ? "" : ` for ${title}`}` : title === "Payment" ? `${formatRupees(amountPaise)} payment` : `${formatRupees(amountPaise)} for ${title}`;
+  `${formatRupees(amountPaise)}${given ? ` given${title === "Money given" ? "" : forTitle(title)}` : toWhom(title) ? ` to ${toWhom(title)}` : forTitle(title) || " payment"}`;

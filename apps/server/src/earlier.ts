@@ -1,4 +1,4 @@
-import { formatRupees, splitEqually, type EarlierSplit, type GroupDetail, type Me } from "@slashit/core";
+import { formatRupees, forTitle, splitEqually, titleOf, type EarlierSplit, type GroupDetail, type Me } from "@slashit/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
@@ -7,7 +7,6 @@ import { leaveNotice } from "./notices";
 import { saveShares } from "./payments";
 import { holdLists, keepPerson } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
-import { forTitle, titleOf } from "./shares";
 
 type Share = { personId: string; userId: string | null; paise: number; /** Or its friend says so. */ paid: boolean };
 type Earlier = {

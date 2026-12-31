@@ -44,7 +44,7 @@ export function PhotoPicker({ name }: { /** As it is being typed. */ name: strin
         <Face name={name || "+"} photo={photo} size={SIZE} />
         {busy ? (
           <View style={[styles.busy, { backgroundColor: `${colors.background}CC` }]}>
-            <Spinner size={40} />
+            <Spinner size={56} />
           </View>
         ) : null}
       </Press>

@@ -4,12 +4,13 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
+import { FriendSum } from "../../components/friend-sum";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
-import { cutText, sidesOf } from "../../lib/adjusted";
+import { cutText, sidesOf, standing } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
 import { claimText, silenceText, formatDay } from "../../lib/format";
@@ -23,10 +24,10 @@ import { useAskToPay } from "../../lib/whatsapp";
 export default function FriendScreen() {
   const { key } = useLocalSearchParams<{ key: string }>();
   const { data, error, reload, set } = useLoad(() => api.friend(key), key);
-  return data ? <Details friend={data} onChange={set} /> : <Loading error={error} retry={reload} />;
+  return data ? <Details friend={data} onChange={set} reload={reload} /> : <Loading error={error} retry={reload} />;
 }
 
-function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend: FriendDetail) => void }) {
+function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange: (friend: FriendDetail) => void; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
   const me = useMe();
@@ -43,10 +44,10 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
   const asked = open.filter((item) => item.claim?.forMe);
   const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
   const askedGiven = asked.every((item) => item.given);
-  const { owed, owe, adjustedPaise } = sidesOf(items);
+  const { owed, owe } = sidesOf(items);
   const both = owed.count > 0 && owe.count > 0;
   const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
-  const headline = !items.length ? `No splits with ${name} yet` : netPaise > 0 ? `${name} owes you` : netPaise < 0 ? `You owe ${name}` : `You and ${name} are settled`;
+  const headline = items.length ? standing(name, netPaise, friend.onlyGiven) : `No splits with ${name} yet`;
 
   const remind = () =>
     run(async () => {
@@ -107,11 +108,10 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
               <Repay
                 to={{ name, upiId: friend.upiId }}
                 paise={-restPaise}
+                kept={friend.onlyGiven}
                 titles={unpaid.filter((item) => item.direction === "owe").map((item) => item.title)}
-                onPaid={async () => {
-                  onChange(await api.settleAll(friend.key));
-                  feel.done();
-                }}
+                what={{ friend: friend.key, shareIds: unpaid.map((item) => item.shareId) }}
+                onPaid={reload}
               />
             ) : null}
             <Action variant="text" label="Mark all as paid" onPress={settle} />
@@ -136,10 +136,11 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
           />
         </Card>
       ) : null}
+      {items.length ? <FriendSum items={items} /> : null}
       {items.length ? (
         <Card>
-          {both ? <ListRow title="How it adds up" text={`${formatRupees(adjustedPaise)} is adjusted on both sides`} opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
-          <ListRow title="History" text="Every step, and what was left after it" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} />
+          {both ? <ListRow title="How it adds up" opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
+          <ListRow title="History" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} />
         </Card>
       ) : null}
       {open.length ? (

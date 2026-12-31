@@ -1,6 +1,7 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type Same, type SameInput, Telemetry, type UsernameHeld } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
+import { reach, type Answer } from "./reach";
 
 /** In development the server runs on the same Mac that serves the app. */
 const devHost = Constants.expoConfig?.hostUri?.split(":")[0] ?? globalThis.location?.hostname;
@@ -13,6 +14,8 @@ export class RequestError extends Error {
     readonly code: string,
     message: string,
     readonly paymentId?: string,
+    /** The payment that a new one looks like. */
+    readonly same?: Same,
   ) {
     super(message);
   }
@@ -30,6 +33,9 @@ export const connect = (next: Session) => {
   session = next;
 };
 
+/** Only asks, although it sends something. */
+const SAME = "/payments/same";
+
 let saved = () => {};
 /** Runs after a change to a payment or a share was saved, because that can answer a question that waits elsewhere. */
 export function onSaved(run: () => void) {
@@ -41,7 +47,7 @@ export function onSaved(run: () => void) {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const answer = await send<T>(method, path, { type: "application/json", body: body === undefined ? undefined : JSON.stringify(body), wait: 15_000 });
-  if (method !== "GET" && /^\/(payments|shares|balances)\b/.test(path)) saved();
+  if (method !== "GET" && path !== SAME && /^\/(payments|shares|balances)\b/.test(path)) saved();
   return answer;
 }
 
@@ -53,29 +59,33 @@ async function upload<T>(path: string, uri: string): Promise<T> {
   return send("PUT", path, { type: "application/octet-stream", body, wait: 60_000 });
 }
 
+/** Null for anything but JSON, such as a page of a Wi-Fi that wants you to sign in. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 async function send<T>(method: string, path: string, content: { type: string; body?: string | ArrayBuffer; /** How long, in milliseconds. */ wait: number }, refused = false): Promise<T> {
   if (!BASE) throw new RequestError("no_server", "This build has no server address");
   const token = await session.token(refused);
-  let response: Response;
+  let answer: Answer;
   try {
-    response = await fetch(BASE + path, {
-      method,
-      headers: { "content-type": content.type, [CONFIRMS]: "1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: content.body,
-      signal: AbortSignal.timeout(content.wait),
-    });
+    answer = await reach(BASE + path, { method, headers: { "content-type": content.type, [CONFIRMS]: "1", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: content.body, wait: content.wait });
   } catch {
     throw offline();
   }
-  if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
-  if (response.ok && data !== null) return data as T;
+  if (answer.status === 204) return undefined as T;
+  const data = parse(answer.text);
+  if (answer.status >= 200 && answer.status < 300 && data !== null) return data as T;
   const error = data as ApiError | null;
-  if (response.status === 401) {
+  if (answer.status === 401) {
     if (!refused) return send(method, path, content, true); // It may have run out on the way.
     session.onSignedOut();
   }
-  throw new RequestError(error?.error ?? "server_error", error?.message ?? "Something went wrong. Try again", error?.paymentId);
+  throw new RequestError(error?.error ?? "server_error", error?.message ?? "Something went wrong. Try again", error?.paymentId, error?.same);
 }
 
 export const api = {
@@ -116,9 +126,11 @@ export const api = {
   payRequestPaid: (code: string, personId: string) => call<PayRequest>("POST", `/pay-links/${code}/people/${personId}/paid`),
   /** Works only once everything between the two is settled. */
   unfriend: (key: FriendKey) => call<void>("DELETE", `/balances/${key}`),
-  settleAll: (key: FriendKey) => call<FriendDetail>("POST", `/balances/${key}/settle`),
+  /** Everything between the two, or only these shares. */
+  settleAll: (key: FriendKey, shareIds?: string[]) => call<FriendDetail>("POST", `/balances/${key}/settle`, shareIds && { shareIds }),
   payment: (id: string) => call<Payment>("GET", `/payments/${id}`),
-  paymentByRef: (ref: string) => call<{ paymentId: string | null }>("GET", `/payments/by-ref/${ref}`),
+  /** The payment that one that is not saved yet may be the same as. */
+  same: (input: SameInput) => call<{ same: Same | null }>("POST", SAME, input),
   createPayment: (payment: NewPaymentInput) => call<Payment>("POST", "/payments", payment),
   updatePayment: (id: string, payment: PaymentInput) => call<Payment>("PUT", `/payments/${id}`, payment),
   deletePayment: (id: string) => call<void>("DELETE", `/payments/${id}`),
@@ -128,6 +140,8 @@ export const api = {
   setSettled: (shareId: string, settled: boolean) => call<Payment>("POST", `/shares/${shareId}/settled`, { settled }),
   /** Answers everything that a friend says is paid, at once. */
   answerClaims: (key: FriendKey, yes: boolean) => call<FriendDetail>("POST", `/balances/${key}/answer`, { yes }),
+  /** Says what a payment was for. */
+  setNote: (id: string, note: string) => call<Payment>("POST", `/payments/${id}/note`, { note }),
   /** Says that a payment was money given, or that it was a bill. */
   setGiven: (id: string, yes: boolean) => call<Payment>("POST", `/payments/${id}/given`, { yes }),
   /** Says whether my own share is right. */

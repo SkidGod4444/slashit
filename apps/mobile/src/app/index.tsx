@@ -1,4 +1,4 @@
-import { filterActivity, monthOf, spendingByMonth, sumActivity, type Activity, type ActivityFilter, type Balances, type Group } from "@slashit/core";
+import { filterActivity, monthOf, spendingBy, sumActivity, unitOf, type Activity, type ActivityFilter, type Balances, type Group, type Unit } from "@slashit/core";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SectionList, StyleSheet, View } from "react-native";
@@ -11,16 +11,19 @@ import { FirstHome } from "../components/first-home";
 import { Filters } from "../components/filters";
 import { Groups } from "../components/groups";
 import { HomeBar } from "../components/home-bar";
-import { Friends, GivenTaken, Spending, YouOwe } from "../components/home-stats";
+import { RoomForQuestion } from "../components/banner";
+import { Card } from "../components/card";
+import { Friends, GivenTaken, YouOwe } from "../components/home-stats";
 import { Press } from "../components/motion";
 import { Pull } from "../components/pull";
 import { Frame, Loading } from "../components/screen";
+import { current, saysWhatFor, Spending, WhatFor } from "../components/spending";
 import { Text } from "../components/text";
 import { useColors } from "../components/theme";
 import { useBarHeight } from "../components/title-bar";
 import { api, errorText } from "../lib/api";
 import { tell } from "../lib/dialogs";
-import { givenText, monthName, nameList, paidText, roundRupees, shortMonth } from "../lib/format";
+import { givenText, inPeriod, monthName, nameList, paidText, roundRupees, shortMonth } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { clearCode } from "../lib/pay";
 import { hasSharedImage } from "../lib/incoming-share";
@@ -53,6 +56,7 @@ export default function Home() {
 }
 
 function Overview({ activity, balances, groups, error, reload }: { activity: Activity[]; balances: Balances; groups: Group[]; error?: string; reload: () => Promise<void> }) {
+  const router = useRouter();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const barHeight = useBarHeight();
@@ -62,14 +66,17 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
   const alone = fresh && !balances.friends.length && !groups.length;
   // The page has its own large button then.
   const small = useSharedValue(fresh ? 1 : 0);
-  const [filter, setFilter] = useState<ActivityFilter>(() => ({ month: monthOf(new Date()), kind: null, friend: null, settled: null }));
+  const [filter, setFilter] = useState<ActivityFilter>(() => ({ period: current("month"), kind: null, friend: null, settled: null }));
+  const [unit, setUnit] = useState<Unit>("month");
   const change = (part: Partial<ActivityFilter>) => setFilter((old) => ({ ...old, ...part }));
 
-  const { month } = filter;
-  const months = spendingByMonth(activity, new Date());
+  const { period } = filter;
+  const bars = spendingBy(unit, activity, new Date());
   const people = [...new Map(activity.flatMap((entry) => entry.friends.map((friend) => [friend.key, friend.name] as const)))].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
-  // The figures at the top follow the month. The other filters are for the list.
-  const total = sumActivity(filterActivity(activity, { month, kind: null, friend: null, settled: null }));
+  // The figures and charts at the top follow the period. The other filters are for the list.
+  const then = filterActivity(activity, { period, kind: null, friend: null, settled: null });
+  const total = sumActivity(then);
+  const showSpending = () => router.push({ pathname: "/spending", params: period ? { period } : {} });
   const shown = filterActivity(activity, filter);
   const found = sumActivity(shown);
   const narrowed = filter.kind !== null || filter.friend !== null || filter.settled !== null;
@@ -104,7 +111,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
           sections={sections}
           keyExtractor={(entry) => entry.paymentId}
           renderItem={({ item, index, section }) => <Row entry={item} first={index === 0} last={index === section.data.length - 1} reload={reload} />}
-          renderSectionHeader={({ section }) => (month ? null : <Text style={[styles.section, { color: colors.soft }]}>{monthName(section.key)}</Text>)}
+          renderSectionHeader={({ section }) => (period && unitOf(period) !== "year" ? null : <Text style={[styles.section, { color: colors.soft }]}>{monthName(section.key)}</Text>)}
           stickySectionHeadersEnabled={false}
           // Every part of the page is drawn once more for each piece of glass over it, so those out of sight are left out.
           removeClippedSubviews
@@ -116,15 +123,34 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
           contentContainerStyle={{ paddingTop: barHeight + 8, paddingBottom: insets.bottom + ADD_PAYMENT_SPACE }}
           ListHeaderComponent={
             <>
+              <RoomForQuestion />
               {error ? <Text style={[styles.error, { color: colors.alert }]}>{error}</Text> : null}
               {fresh ? (
                 <FirstHome alone={alone} />
               ) : (
                 <>
-                  <Spending months={months} month={month} spentPaise={total.spentPaise} onPick={(picked) => change({ month: picked })} />
+                  <View style={styles.charts}>
+                    <Spending
+                      unit={unit}
+                      bars={bars}
+                      period={period}
+                      figure={roundRupees(total.spentPaise)}
+                      onUnit={(next) => {
+                        setUnit(next);
+                        change({ period: current(next) });
+                      }}
+                      onPick={(picked) => change({ period: picked })}
+                      onMore={showSpending}
+                    />
+                    {saysWhatFor(then) ? (
+                      <Card>
+                        <WhatFor list={then} most={3} onPick={showSpending} />
+                      </Card>
+                    ) : null}
+                  </View>
                   <GivenTaken
-                    given={{ paise: total.givenPaise, openPaise: total.givenOpenPaise }}
-                    taken={{ paise: total.takenPaise, openPaise: total.takenOpenPaise }}
+                    given={{ paise: total.givenPaise, openPaise: total.givenOpenPaise, unusedPaise: total.givenUnusedPaise }}
+                    taken={{ paise: total.takenPaise, openPaise: total.takenOpenPaise, unusedPaise: total.takenUnusedPaise }}
                     onPick={(kind) => {
                       feel.tick();
                       change({ kind: filter.kind === kind ? null : kind });
@@ -144,7 +170,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
                   <Text accessibilityRole="header" style={[styles.heading, { color: colors.ink }]}>
                     Payments
                   </Text>
-                  <Filters filter={filter} months={months.map((m) => m.month).reverse()} friends={people} onChange={change} />
+                  <Filters filter={filter} periods={bars.map((bar) => bar.period).reverse()} friends={people} onChange={change} />
                   {narrowed && shown.length ? (
                     <View style={styles.result}>
                       <Text style={{ flex: 1, fontSize: 15, color: colors.soft }}>
@@ -163,9 +189,9 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
             fresh ? undefined : (
               <View style={styles.empty}>
                 <Text style={{ fontSize: 17, lineHeight: 24, color: colors.soft }}>
-                  {narrowed ? "Nothing matches." : `No payments in ${month ? monthName(month) : "any month"}.`}
+                  {narrowed ? "Nothing matches." : `No payments ${period ? inPeriod(period, new Date()) : "yet"}.`}
                 </Text>
-                <Link label={narrowed ? "Clear filters" : "Show all months"} onPress={() => change(narrowed ? clear : { month: null })} />
+                <Link label={narrowed ? "Clear filters" : "Show all"} onPress={() => change(narrowed ? clear : { period: null })} />
               </View>
             )
           }
@@ -263,8 +289,9 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
 }
 
 const styles = StyleSheet.create({
+  charts: { gap: 12, paddingHorizontal: 16, paddingBottom: 12 },
   error: { paddingHorizontal: 20, paddingBottom: 12, fontSize: 15 },
-  heading: { fontSize: 22, fontWeight: "700", paddingHorizontal: 20, paddingBottom: 12 },
+  heading: { fontSize: 20, fontWeight: "700", paddingHorizontal: 20, paddingBottom: 12 },
   section: { fontSize: 15, fontWeight: "600", paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 },
   result: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12 },
   empty: { paddingHorizontal: 20, paddingVertical: 12, gap: 12, alignItems: "flex-start" },

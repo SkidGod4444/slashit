@@ -1,4 +1,4 @@
-import { canBeGiven, makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading } from "@slashit/core";
+import { canBeGiven, makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading, type SameInput } from "@slashit/core";
 import * as Application from "expo-application";
 import { randomUUID } from "expo-crypto";
 import * as Device from "expo-device";
@@ -37,6 +37,10 @@ export type Draft = {
   split: { payerIncluded: boolean; custom: boolean; friends: { person: Person; amountPaise: number | null }[] };
   /** Money given, and not a bill. It counts only as long as there is one friend and no group. */
   given: boolean;
+  /** Someone said that it is a bill, although it went to one of the people in it. So nobody is asked twice. */
+  isBill: boolean;
+  /** Someone said that it is not the same as one that looks like it. */
+  sure: boolean;
   /** Shares already marked as paid before this edit, confirmed or not. Changing one makes it unpaid again. */
   paid: { personId: string; name: string; amountPaise: number }[];
 };
@@ -60,6 +64,8 @@ const empty = (): Draft => ({
   leftOut: [],
   split: { payerIncluded: true, custom: false, friends: [] },
   given: false,
+  isBill: false,
+  sure: false,
   paid: [],
 });
 
@@ -115,6 +121,18 @@ export const toPayment = (draft: Draft & { amountPaise: number; paidAt: Date }, 
   groupId,
   shares,
   given: draft.given && canBeGiven({ amountPaise: draft.amountPaise, groupId, shares }),
+});
+
+/** What is known of a draft, to find out whether it is saved already. */
+export const toSame = ({ id, amountPaise, paidAt, seen, payee, note, upiRef }: Draft): SameInput => ({
+  id,
+  amountPaise,
+  paidAt: (paidAt ?? new Date()).toISOString(),
+  exact: Boolean(seen?.found.paidAt),
+  payee,
+  note,
+  upiRef: /^\d{12}$/.test(upiRef) ? upiRef : null,
+  lines: seen?.lines,
 });
 
 type DraftState = {
@@ -175,6 +193,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         upiRef: payment.upiRef ?? "",
         group: payment.group,
         given: payment.given ?? false,
+        isBill: !payment.given,
         split: {
           // As a bill it would be split with the payer, like any other.
           payerIncluded: payerIncluded || payment.given === true,

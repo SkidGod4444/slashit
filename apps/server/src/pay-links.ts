@@ -1,4 +1,4 @@
-import { PAY_LENGTH, PAY_LETTERS, type Me, type PayRequest, type PayRequestPerson } from "@slashit/core";
+import { PAY_LENGTH, PAY_LETTERS, titleOf, type Me, type PayRequest, type PayRequestPerson } from "@slashit/core";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 import { cutsOf, sharesWith } from "./cut";
@@ -6,7 +6,7 @@ import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { nameOf } from "./people";
 import { payLinks, payments, people, shares, users } from "./schema";
-import { markPaid, titleOf } from "./shares";
+import { markPaid } from "./shares";
 
 /** The shares between this account and anyone else, out of these. */
 const sharesOf = (db: Db, ownerId: string, ids: string[]) =>

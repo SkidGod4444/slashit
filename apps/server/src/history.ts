@@ -1,9 +1,8 @@
-import type { FriendKey, History, HistoryItem, Me } from "@slashit/core";
+import { titleOf, type FriendKey, type History, type HistoryItem, type Me } from "@slashit/core";
 import { and, desc, eq, or, type SQL } from "drizzle-orm";
 import { findFriend } from "./balances";
 import type { Db } from "./db";
 import { history, payments, people, shares } from "./schema";
-import { titleOf } from "./shares";
 
 type Row = typeof history.$inferInsert;
 type Before = Awaited<ReturnType<typeof look>> extends Map<string, infer One> ? One : never;

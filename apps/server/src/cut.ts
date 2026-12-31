@@ -4,7 +4,7 @@ import type { Db } from "./db";
 import { payments, people, shares } from "./schema";
 
 /** A share between me and someone else. `userId` is their account, if they have one. Below zero is what I owe. */
-export type Debt = { shareId: string; /** What the payment says, also when one of the two has left the group, so that both get the same answer. */ groupId: string | null; userId: string | null; paise: number; paidAt: string };
+export type Debt = { shareId: string; /** What the payment says, also when one of the two has left the group, so that both get the same answer. */ groupId: string | null; userId: string | null; paise: number; paidAt: string; given: boolean };
 
 /** How much of each open share is adjusted with what the two owe each other elsewhere. Shares that stay as they are, are not in it. */
 export function cutsOf(open: Debt[]): Map<string, number> {
@@ -25,7 +25,7 @@ type Found = Debt & { paymentId: string; /** One of the two says it is paid alre
 /** What was split between me and others in these groups, or anywhere, or only what is still open of it. */
 export async function sharesWith(db: Db, me: Pick<Me, "id">, groupIds: string[] | null, which: "open" | "all"): Promise<Found[]> {
   const rows = await db
-    .select({ shareId: shares.id, groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paidAt: payments.paidAt, paise: shares.amountPaise, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
+    .select({ shareId: shares.id, groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paidAt: payments.paidAt, given: payments.given, paise: shares.amountPaise, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .innerJoin(people, eq(people.id, shares.personId))

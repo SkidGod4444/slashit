@@ -1,18 +1,22 @@
-import { formatRupees, splitUnchecked } from "@slashit/core";
+import { formatRupees, niceName } from "@slashit/core";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { AmountGuesses } from "../components/amount-guesses";
+import { NoteField } from "../components/note-field";
+import { SameNotice } from "../components/notice";
 import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
-import { BillOrGiven, Each, useWho, Who } from "../components/who";
+import { HowTheyPay, useWho, Who } from "../components/who";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
 import { formatDay } from "../lib/format";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
 import { useQuickSplits } from "../lib/quick-split";
+import { useSame } from "../lib/same";
+import { sayWhatItWas } from "../lib/sent-to";
 import { useAction } from "../lib/use-action";
 
 /** Opens when another app shares a screenshot. It asks who to split with, while the screenshot is being read. */
@@ -70,23 +74,38 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
   const router = useRouter();
   const colors = useColors();
   const { update, take } = useDraft();
-  const { start } = useQuickSplits();
+  const { start, hold } = useQuickSplits();
   const { busy, error, run } = useAction();
+  const same = useSame(draft);
+  /** There is no doubt that it is saved, so all that is left is to open it. */
+  const saved = same?.certain && !same.by;
   const who = useWho(draft);
   const { group } = who;
   const count = who.chosen.length;
-  const split = splitUnchecked(draft, count, !who.given);
+  const split = who.equal;
   // Saved without another look only when the reading leaves no doubt. Before it is done, that is decided afterwards.
   const quick = draft.reading || split !== null;
 
-  function splitNow() {
-    const mine = take();
-    if (!mine) return;
-    onLeave(mine);
-    // Who is in the group is looked up when it is saved, so nobody is left out who joins until then.
-    start({ ...mine, group: group && { id: group.id, name: group.name }, given: who.given, split: { payerIncluded: true, custom: false, friends: group ? [] : mine.split.friends } });
-    router.dismissTo("/");
-  }
+  const splitNow = () =>
+    run(async () => {
+      // Who is in the group is looked up when it is saved, so nobody is left out who joins until then.
+      const picked: Draft = { ...draft, group: group && { id: group.id, name: group.name }, given: who.given, split: { payerIncluded: draft.split.payerIncluded, custom: false, friends: group ? [] : draft.split.friends } };
+      const said = await sayWhatItWas(picked, who.chosen, hold);
+      const mine = take();
+      if (!mine) return;
+      onLeave(mine);
+      start(said);
+      router.dismissTo("/");
+    });
+  /** Goes on to type what each one pays. Without a date in the screenshot it was paid today, as in a split without a look at it. */
+  const amounts = () =>
+    run(async () => {
+      update({ ...(await who.amounts()), paidAt: draft.paidAt ?? new Date() });
+      onHandOver();
+      // Back leads to the details then.
+      router.replace("/review");
+      router.push("/split");
+    });
   const checkFirst = () =>
     run(async () => {
       update(await who.split());
@@ -99,24 +118,31 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       close
       title="Split payment"
       footer={
-        <>
-          {who.canGive ? <BillOrGiven given={who.given} /> : null}
-          {split && count ? <Each paise={split.friendPaise[0]!} givenTo={who.given ? who.chosen[0]!.name : undefined} /> : null}
-          <Action
-            label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
-            disabled={busy || !count}
-            onPress={quick ? splitNow : checkFirst}
-          />
-          {quick ? <Action variant="text" label="Check details first" disabled={busy || draft.reading} onPress={checkFirst} /> : null}
-        </>
+        saved ? null : (
+          <>
+            {split ? <HowTheyPay who={who} draft={draft} onAmounts={amounts} /> : null}
+            <Action
+              label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
+              disabled={busy || !count}
+              onPress={quick ? splitNow : checkFirst}
+            />
+            {quick ? <Action variant="text" label="Check details first" disabled={busy || draft.reading} onPress={checkFirst} /> : null}
+          </>
+        )
       }
     >
       <View style={{ gap: 9 }}>
         <Shot draft={draft} />
-        <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>The screenshot is saved. Friends can't see it. SlashIt learns from it to read better.</Text>
+        {same ? <SameNotice same={same} /> : null}
+        {saved ? null : <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>SlashIt saves and learns from it. Friends can't see it.</Text>}
       </View>
-      {draft.amountGuesses.length ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
-      <Who who={who} error={error} />
+      {draft.amountGuesses.length && !saved ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
+      {saved ? null : (
+        <>
+          <NoteField value={draft.note} onChange={(note) => update({ note })} />
+          <Who who={who} error={error} />
+        </>
+      )}
     </Page>
   );
 }
@@ -127,7 +153,7 @@ function Shot({ draft }: { draft: Draft }) {
   const { reading, amountPaise, payee, paidAt, status } = draft;
   const warning = status ? STATUS_WARNINGS[status] : undefined;
   const guesses = draft.amountGuesses.length > 0;
-  const details = [payee && `To ${payee}`, paidAt && formatDay(paidAt)].filter(Boolean).join(", ");
+  const details = [payee && `To ${niceName(payee)}`, paidAt && formatDay(paidAt)].filter(Boolean).join(", ");
   return (
     <View style={[sheet, styles.shot]}>
       <Image source={draft.imageUri} contentFit="cover" contentPosition="top" accessibilityLabel="The shared screenshot" style={[styles.thumb, { borderColor: colors.line }]} />
@@ -148,8 +174,8 @@ function Shot({ draft }: { draft: Draft }) {
 }
 
 const styles = StyleSheet.create({
-  shot: { flexDirection: "row", alignItems: "center", gap: 18, padding: 14, borderRadius: 30 },
-  thumb: { width: 84, height: 112, borderRadius: 18, borderWidth: 1 },
+  shot: { flexDirection: "row", alignItems: "center", gap: 16, padding: 12, borderRadius: 28 },
+  thumb: { width: 60, height: 80, borderRadius: 16, borderWidth: 1 },
   words: { flex: 1, gap: 4 },
-  amount: { fontSize: 38, lineHeight: 46, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -0.8 },
+  amount: { fontSize: 34, lineHeight: 41, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -0.8 },
 });

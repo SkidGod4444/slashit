@@ -1,33 +1,43 @@
 import { Asset } from "expo-asset";
 import { getLinkingURL } from "expo-linking";
+import { usePathname } from "expo-router";
 import * as Updates from "expo-updates";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { hasSharedImage } from "./incoming-share";
 import { openedByNotification } from "./push";
 import { loadSecret, saveSecret } from "./storage";
 
-const EVERY = 60 * 60_000;
+/** How often an app that stays open looks for a new version. */
+const EVERY = 30 * 60_000;
+/** How long someone has to be away before the app may start again. Paying in another app or picking a picture takes less. */
+const AWAY = 10 * 60_000;
 /** How long the app waits to hear whether there is a new version. The phone asks before any of this code runs, so it mostly knows by now. */
 const LOOK_MOST = 1_500;
 /** How long it waits for the new version itself. */
 const LOAD_MOST = 10_000;
 /** Restarting takes a moment. If it has not happened by then, it will not. */
 const RESTART_MOST = 5_000;
-/** The version that the app has waited for. */
+/** The version that the app has waited for at a start, and the one that it started again with when someone came back. */
 const WAITED = "slashit.update";
+const CHANGED = "slashit.update.back";
 
 const CAN = !__DEV__ && Updates.isEnabled && !Updates.isEmergencyLaunch;
 /** Whoever comes with a screenshot, a link or a notification wants to get on with that, and it would be lost by starting again. */
 const cameForSomething = () => hasSharedImage() || getLinkingURL() !== null || openedByNotification();
+/** Only once for each version. So a slow connection holds someone up a single time, and a version that does not start cannot make the app start again for ever. */
+async function isFirst(key: string, version: string): Promise<boolean> {
+  if ((await loadSecret(key)) === version) return false;
+  await saveSecret(key, version);
+  return true;
+}
 /** Going back to what was in the download is a new version too, but one without an ID. */
 const versionOf = (update: Updates.UpdateInfo | undefined) => update && (update.updateId ?? `back ${update.createdAt.toISOString()}`);
 
 /**
  * Fetches new versions of the app over the internet. The phone looks for one each time the app starts. When there is one, the
  * app stays behind its opening until it is there, and starts again with it. When that takes too long, or goes wrong, it opens
- * as it is, and the next start uses the new version. Phones keep an app open for days, so this also looks when someone comes
- * back to it, but it never changes over while the app is open.
+ * as it is, and the next start uses the new version. For an app that is not closed in between, see KeepNew.
  *
  * `wait` is whether the app should stay closed, and `updating` whether a new version is on its way in the meantime.
  */
@@ -56,13 +66,7 @@ export function useUpdate(picture: number, color: string): { wait: boolean; upda
   useEffect(() => {
     if (open || !version) return;
     let late = false;
-    // Only once for each version. So a slow connection holds someone up a single time, and a version that does not start cannot make the app start again for ever.
-    const first = async () => {
-      if ((await loadSecret(WAITED)) === version) return false;
-      await saveSecret(WAITED, version);
-      return true;
-    };
-    first()
+    isFirst(WAITED, version)
       .catch(() => false)
       .then((yes) => late || (yes ? setUpdating(true) : setOpen(true)));
     return () => {
@@ -77,19 +81,40 @@ export function useUpdate(picture: number, color: string): { wait: boolean; upda
     return () => clearTimeout(stuck);
   }, [open, updating, here, picture, color]);
 
+  return { wait: !open, updating: updating && !open };
+}
+
+/**
+ * Phones keep an app open for days. So this also fetches new versions in the background, while the app is open and when someone
+ * leaves it. The app changes over when they come back to Home after a while, where nothing they were doing can get lost.
+ */
+export function KeepNew({ picture, color }: { picture: number; color: string }) {
+  const home = usePathname() === "/";
+  const { isUpdatePending, downloadedUpdate, availableUpdate } = Updates.useUpdates();
+  const version = isUpdatePending ? versionOf(downloadedUpdate ?? availableUpdate) : undefined;
+  const now = useRef({ home, version });
+  useEffect(() => void (now.current = { home, version }));
+
   useEffect(() => {
     if (!CAN) return;
-    let last = Date.now();
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state !== "active" || Date.now() - last < EVERY) return;
-      last = Date.now();
+    let looked = Date.now();
+    let left = Date.now();
+    const look = () => {
+      if (Date.now() - looked < EVERY) return;
+      looked = Date.now();
       // Without internet, the next time will do.
       Updates.checkForUpdateAsync().then(({ isAvailable }) => (isAvailable ? Updates.fetchUpdateAsync() : null)).catch(() => {});
+    };
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "background") left = Date.now();
+      if (state === "inactive") return;
+      const { home, version } = now.current;
+      if (state === "active" && home && version && Date.now() - left >= AWAY && !cameForSomething()) void isFirst(CHANGED, version).then((yes) => (yes ? restart(picture, color) : undefined)).catch(() => {});
+      else look();
     });
     return () => listener.remove();
-  }, []);
-
-  return { wait: !open, updating: updating && !open };
+  }, [picture, color]);
+  return null;
 }
 
 /** Starts the app again with the new version, behind the same picture as the opening. */

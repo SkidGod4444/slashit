@@ -58,6 +58,22 @@ describe("money given for something, and a share of what it was spent on", () =>
     expect((await asha.callNew("GET", "/activity")).body.map((one: Activity) => one.friends[0]!.cutPaise)).toEqual([78300, 78300]);
   });
 
+  test("their bills are cleared before the money they gave counts as used, on every page and for both", async () => {
+    const id = await makeGroup("Party", rahul, priya);
+    const given = await add(rahul, [[ashaOfRahul, 100000]], { note: "For the party", amountPaise: 100000, given: true, paidAt: "2026-12-01T10:00:00.000Z" });
+    const cab = await add(rahul, [[ashaOfRahul, 10000]], { note: "Cab", amountPaise: 20000, paidAt: "2026-12-02T10:00:00.000Z" });
+    const cake = await add(asha, [[rahulOfAsha, 78300]], { groupId: id, note: "Cake", amountPaise: 156600, paidAt: "2026-12-03T10:00:00.000Z" });
+    const expected = { Cab: 10000, "For the party": 68300, Cake: 78300 };
+    for (const [who, person, sign] of [[asha, rahulOfAsha, -1], [rahul, ashaOfRahul, 1]] as const) {
+      const { netPaise, items } = await friend(who, person);
+      expect(netPaise).toBe(31700 * sign);
+      expect(Object.fromEntries(items.map((item) => [item.title, item.cutPaise]))).toEqual(expected);
+      expect((await groupOf(who, id)).payments).toMatchObject([{ title: "Cake", leftPaise: 0 }]);
+      expect(Object.fromEntries((await who.callNew("GET", "/activity")).body.map((one: Activity) => [one.title, one.friends[0]!.cutPaise]))).toEqual(expected);
+      for (const [one, cut] of [[given, 68300], [cab, 10000], [cake, 78300]] as const) expect((await see(who, one.id)).shares[0]!.cutPaise).toBe(cut);
+    }
+  });
+
   test("it stays the same for both when one of them leaves the group", async () => {
     const { id } = await party();
     // Without the group, the older one would go first.
@@ -114,7 +130,8 @@ test("whatever three people split in two groups and outside, every page adds up 
     const payer = everyone[random(3)]!;
     const to = known.get(payer)!.filter(() => random(3) > 0).map(([, person]): [Person, number] => [person, 100 + random(90000)]);
     if (!to.length) continue;
-    const made = await add(payer, to, { note: `No. ${i}`, groupId: groups[random(3)] ?? null, amountPaise: 200000, paidAt: `2026-12-${String(1 + random(28)).padStart(2, "0")}T10:00:00.000Z` });
+    const given = to.length === 1 && random(2) === 0;
+    const made = await add(payer, to, { note: `No. ${i}`, ...(given ? { given, amountPaise: to[0]![1] } : { groupId: groups[random(3)] ?? null, amountPaise: 200000 }), paidAt: `2026-12-${String(1 + random(28)).padStart(2, "0")}T10:00:00.000Z` });
     // Some are paid, and some are only said to be paid and still count as open.
     const mark = random(5);
     if (mark < 2) await (mark ? payer.call : payer.callNew)("POST", `/shares/${made.shares[0]!.id}/settled`, { settled: true });
@@ -127,6 +144,7 @@ test("whatever three people split in two groups and outside, every page adds up 
       const { netPaise, items } = await friend(me, person);
       expect(sum(items.map(left))).toBe(netPaise);
       expect(items.every((item) => left(item) * netPaise >= 0)).toBe(true);
+      if (items.some((item) => item.given && item.cutPaise && left(item))) expect(items.every((item) => item.given || !left(item))).toBe(true);
       adjusted += sum(items.map((item) => item.cutPaise ?? 0));
       claimed += items.filter((item) => item.claim && item.cutPaise).length;
       paid += items.filter((item) => item.settledAt).length;

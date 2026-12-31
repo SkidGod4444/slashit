@@ -39,11 +39,12 @@ export async function readPicture(uri: string): Promise<ArrayBuffer | null> {
   return jpeg;
 }
 
-/** Splits that are not saved yet. They outlive the app being closed, and nothing else is kept here. */
-const waiting = () => new File(Paths.document, "waiting-splits.json");
-export function keepWaiting(text: string | null) {
-  const file = waiting();
+/** What still has to be done or answered, and outlives the app being closed: splits that are not saved yet, and a repayment that nobody has confirmed. */
+export type Kept = "waiting-splits" | "repayment";
+const kept = (name: Kept) => new File(Paths.document, `${name}.json`);
+export function keep(name: Kept, text: string | null) {
+  const file = kept(name);
   if (text !== null) file.writeSync(text);
   else if (file.exists) file.delete();
 }
-export const readWaiting = () => (waiting().exists ? waiting().textSync() : null);
+export const readKept = (name: Kept) => (kept(name).exists ? kept(name).textSync() : null);

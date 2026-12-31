@@ -65,10 +65,26 @@ export const newPaymentSchema = z
       console.error("Left out what was read in a picture. Wrong:", error.issues[0]?.path.join(".") || "all of it");
       return undefined;
     }),
+    /** False from an app that can ask when it looks like one that is saved already, and true once someone said that it is another one. */
+    sure: z.boolean().optional(),
   })
   .and(paymentSchema);
+/** What is known of a payment that is not saved yet, to find out whether it already is. */
+export const sameSchema = z.object({
+  id: z.uuid(),
+  amountPaise: paise.nullable(),
+  paidAt: z.iso.datetime({ offset: true }),
+  /** The time was read in a picture. */
+  exact: z.boolean(),
+  payee: text(100),
+  note: text(100),
+  upiRef: z.string().regex(/^\d{12}$/).nullable(),
+  lines: readingSchema.shape.lines.optional(),
+});
 export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });
 export const settledSchema = z.object({ settled: z.boolean() });
+/** What a payment was for, when the payer says it later. */
+export const noteSchema = z.object({ note: text(100) });
 /** Whether a share is right, or was really paid. */
 export const answerSchema = z.object({ yes: z.boolean() });
 /** An app that sends this knows that the other side has to confirm a payment. For an older one a share is paid as soon as someone says so, as it was before. */
@@ -76,6 +92,8 @@ export const CONFIRMS = "x-slashit-confirms";
 export const noticeSettingsSchema = z.object({ splits: z.boolean(), paid: z.boolean(), friends: z.boolean().default(true) });
 /** Which notices were on screen. An older app sends nothing, and means all of them. */
 export const seenSchema = z.object({ ids: z.array(z.uuid()).max(100) }).optional();
+/** What a repayment was for, so that nothing added in the meantime counts as paid too. Without it, everything between the two is meant. */
+export const settleSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) }).optional();
 export const deviceSchema = z.object({ token: z.string().min(20).max(4096) });
 /** What kind of phone the app runs on, and how it is doing. The app decides what is in it, so that something new needs no change to the server. */
 export const telemetrySchema = z.object({
@@ -95,6 +113,7 @@ export type GroupInput = z.input<typeof groupSchema>;
 export type EarlierInput = z.input<typeof earlierSchema>;
 export type PaymentInput = z.input<typeof paymentSchema>;
 export type NewPaymentInput = z.input<typeof newPaymentSchema>;
+export type SameInput = z.input<typeof sameSchema>;
 export type Telemetry = z.input<typeof telemetrySchema>;
 
 // ---------- responses
@@ -189,6 +208,8 @@ export type Friend = {
   openCount: number;
   /** The same without what one of you says is paid already, so that nobody pays twice while the other has not confirmed it. */
   restPaise: number;
+  /** All that is left is money that one of you gave the other. It waits for bills, so nobody has to pay it. An older server does not say. */
+  onlyGiven?: boolean;
   /** Null when there is no payment between you yet. */
   lastPaidAt: string | null;
 };
@@ -336,4 +357,15 @@ export type Notices = { list: Notice[]; settings: NoticeSettings };
 /** What Android calls each kind. It never changes how a channel sounds or vibrates once a phone has it, so doing that takes a new name. */
 export const channelId = (kind: keyof NoticeSettings) => `${kind}_3`;
 
-export type ApiError = { error: string; message: string; paymentId?: string };
+export type ApiError = { error: string; message: string; paymentId?: string; same?: Same };
+/** A payment that is already saved, and that a new one may be the same as. */
+export type Same = {
+  paymentId: string;
+  /** It has the same UPI reference, so there is no doubt. */
+  certain: boolean;
+  title: string;
+  amountPaise: number;
+  paidAt: string;
+  /** The friend who added it, or null when it was me. */
+  by: string | null;
+};
