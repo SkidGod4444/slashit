@@ -355,6 +355,15 @@ For a payment without a picture, everything is on one page, in the order people 
 - **Tapping that opens "Who pays what?"**: equally with me, equally without me, or different amounts, which leads to Split with everything filled in. With one friend alone it also has "Gave Ravi money", for what was no bill (see "Money given"). It is beside the button because at the top of a page nobody noticed it.
 - A shared screenshot asks both questions with the same parts (`note-field.tsx` and `who.tsx` in `apps/mobile/src/components`).
 
+### Repayment from a shared screenshot
+
+<img src="images/repayment-prompt.png" width="250" alt="SlashIt asks whether you paid Test Friend back ₹320 and offers Mark as paid or Split instead.">
+
+- Before a quick split can be saved, the phone checks the finished reading. It needs an exact amount in paise, a successful payment or money received, a clear name on the correct side and a twelve-digit UPI reference. A guess, a partial payment or a rounded amount stays in the usual split flow. Meanwhile people can already say who was with them, and that stays when it is split after all.
+- The app sends the reference and the other person's UPI ID when shown to check the signed-in person's balances. If an ID is present it must match. The phone compares the name ignoring case and extra spaces. Two matching names are ambiguous even if only one balance fits. The whole balance after cuts must match the direction and amount. A pending claim, disputed share or friend without an account rules it out.
+- One question asks “Paid Asha back ₹320?” or “Received ₹320 from Asha?” The person can choose to split instead. Marking it paid checks the shares and balance again and uses the usual confirmation, notices and history. It never saves a new payment or uploads the picture for a repayment.
+- The server keeps the reference for the account that used it, even when the claim is later undone. That account cannot reuse it for a claim or a split. It is never shared with a friend.
+
 ### Review payment
 
 ```

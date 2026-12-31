@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type Same, type SameInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 import { reach, type Answer } from "./reach";
@@ -128,6 +128,9 @@ export const api = {
   unfriend: (key: FriendKey) => call<void>("DELETE", `/balances/${key}`),
   /** Everything between the two, or only these shares. */
   settleAll: (key: FriendKey, shareIds?: string[]) => call<FriendDetail>("POST", `/balances/${key}/settle`, shareIds && { shareIds }),
+  /** Whose balance a screenshot of paying someone back may be about. */
+  repaymentOptions: ({ upiRef, upiId }: RepaymentReceipt) => call<RepaymentOptions>("POST", "/repayments/check", { upiRef, upiId }),
+  repay: (key: FriendKey, input: RepaymentInput) => call<void>("POST", `/balances/${key}/repay`, input),
   payment: (id: string) => call<Payment>("GET", `/payments/${id}`),
   /** The payment that one that is not saved yet may be the same as. */
   same: (input: SameInput) => call<{ same: Same | null }>("POST", SAME, input),

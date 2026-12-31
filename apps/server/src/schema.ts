@@ -273,5 +273,15 @@ export const telemetry = pgTable(
   (t) => [index("telemetry_user").on(t.userId, t.createdAt.desc())],
 ).enableRLS();
 
+/** A receipt already used by this account, even after a claim is answered or undone. */
+export const repayments = pgTable(
+  "repayments",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    upiRef: text("upi_ref").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.upiRef] })],
+).enableRLS();
+
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, history, payLinks, notices, devices, telemetry, readings];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, history, payLinks, notices, devices, telemetry, readings, repayments];

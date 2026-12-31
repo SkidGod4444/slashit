@@ -1,7 +1,7 @@
-import { formatRupees, niceName } from "@slashit/core";
+import { formatRupees, matchRepayment, niceName, readRepayment } from "@slashit/core";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { AmountGuesses } from "../components/amount-guesses";
@@ -11,13 +11,16 @@ import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
 import { HowTheyPay, useWho, Who } from "../components/who";
+import { api, RequestError } from "../lib/api";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
 import { formatDay } from "../lib/format";
+import { feel } from "../lib/haptics";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
 import { useQuickSplits } from "../lib/quick-split";
 import { useSame } from "../lib/same";
 import { sayWhatItWas } from "../lib/sent-to";
 import { useAction } from "../lib/use-action";
+import { useLoad } from "../lib/use-load";
 
 /** Opens when another app shares a screenshot. It asks who to split with, while the screenshot is being read. */
 export default function HandleShare() {
@@ -70,6 +73,76 @@ export default function HandleShare() {
   );
 }
 
+/**
+ * Whether the screenshot is of paying back all of what is open with a friend. The screenshot stays on the phone until that is
+ * answered, and a repayment never uploads it.
+ */
+function useReceipt(draft: Draft) {
+  const { reading, seen } = draft;
+  const receipt = useMemo(() => (reading || !seen ? null : readRepayment(seen)), [reading, seen]);
+  const [split, setSplit] = useState(false);
+  const { data, error, reload } = useLoad(async () => {
+    if (!receipt) return null;
+    try {
+      return { receipt, options: await api.repaymentOptions(receipt) };
+    } catch (problem) {
+      // A server from before repayment receipts still supports ordinary splits.
+      if (problem instanceof RequestError && problem.code === "not_found") return { receipt, options: null };
+      throw problem;
+    }
+  }, receipt?.upiRef);
+  const known = data?.receipt === receipt ? data?.options : undefined;
+  const open = receipt && !split;
+  return {
+    /** Nothing may be split before it is known. */
+    waiting: reading || Boolean(open && known === undefined),
+    failed: open && known === undefined ? error : undefined,
+    used: Boolean(open && known?.used),
+    repaid: open && known ? { receipt, match: matchRepayment(receipt, known.choices) } : null,
+    reload,
+    splitInstead: () => setSplit(true),
+  };
+}
+
+/** What a screenshot of paying someone back asks, or null when it is one to split. */
+function Receipt({ failed, used, repaid, reload, splitInstead }: ReturnType<typeof useReceipt>) {
+  const router = useRouter();
+  const { busy, error, run } = useAction();
+  if (failed)
+    return (
+      <Message close title="Could not check the balance" text={failed}>
+        <Action label="Try again" onPress={reload} />
+        <Action variant="text" label="Split instead" onPress={splitInstead} />
+      </Message>
+    );
+  if (used)
+    return (
+      <Message close title="Receipt already used" text="You already used this receipt for a repayment.">
+        <Action label="Go to home" onPress={() => router.dismissTo("/")} />
+      </Message>
+    );
+  if (!repaid?.match) return null;
+  const { receipt, match } = repaid;
+  const amount = formatRupees(receipt.amountPaise);
+  const confirm = () =>
+    run(async () => {
+      try {
+        await api.repay(match.key, { ...receipt, shareIds: match.shareIds });
+      } catch (problem) {
+        if (problem instanceof RequestError && (problem.code === "balance_changed" || problem.code === "repaid")) await reload();
+        throw problem;
+      }
+      feel.done();
+      router.replace({ pathname: "/friend/[key]", params: { key: match.key } });
+    });
+  return (
+    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `This covers the full balance. ${match.name} will be asked to confirm.`}>
+      <Action label={busy ? "Saving" : "Mark as paid"} disabled={busy} onPress={confirm} />
+      <Action variant="text" label="Split instead" disabled={busy} onPress={splitInstead} />
+    </Message>
+  );
+}
+
 function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft: Draft) => void; onHandOver: () => void }) {
   const router = useRouter();
   const colors = useColors();
@@ -77,13 +150,14 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
   const { start, hold } = useQuickSplits();
   const { busy, error, run } = useAction();
   const same = useSame(draft);
+  const receipt = useReceipt(draft);
   /** There is no doubt that it is saved, so all that is left is to open it. */
   const saved = same?.certain && !same.by;
   const who = useWho(draft);
   const { group } = who;
   const count = who.chosen.length;
   const split = who.equal;
-  // Saved without another look only when the reading leaves no doubt. Before it is done, that is decided afterwards.
+  // Saved without another look only when the reading leaves no doubt.
   const quick = draft.reading || split !== null;
 
   const splitNow = () =>
@@ -113,6 +187,8 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       router.replace("/review");
     });
 
+  // Asked from here, so that whoever was picked in the meantime is still picked when it is split after all.
+  if (receipt.failed || receipt.used || receipt.repaid?.match) return <Receipt {...receipt} />;
   return (
     <Page
       close
@@ -120,13 +196,13 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       footer={
         saved ? null : (
           <>
-            {split ? <HowTheyPay who={who} draft={draft} onAmounts={amounts} /> : null}
+            {split && !receipt.waiting ? <HowTheyPay who={who} draft={draft} onAmounts={amounts} /> : null}
             <Action
-              label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
-              disabled={busy || !count}
+              label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : receipt.waiting ? "Checking the screenshot" : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
+              disabled={busy || receipt.waiting || !count}
               onPress={quick ? splitNow : checkFirst}
             />
-            {quick ? <Action variant="text" label="Check details first" disabled={busy || draft.reading} onPress={checkFirst} /> : null}
+            {quick ? <Action variant="text" label="Check details first" disabled={busy || receipt.waiting} onPress={checkFirst} /> : null}
           </>
         )
       }
@@ -134,7 +210,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       <View style={{ gap: 9 }}>
         <Shot draft={draft} />
         {same ? <SameNotice same={same} /> : null}
-        {saved ? null : <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>SlashIt saves and learns from it. Friends can't see it.</Text>}
+        {saved ? null : <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>When you split, SlashIt saves it to learn from. Friends can't see it.</Text>}
       </View>
       {draft.amountGuesses.length && !saved ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
       {saved ? null : (
