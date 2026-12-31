@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { matchRepayment, type Person, type RepaymentReceipt } from "@slashit/core";
+import { matchRepayment, parsePayment, readRepayment, type Person, type RepaymentReceipt } from "@slashit/core";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -97,4 +97,19 @@ test("a receipt that was used is refused before it is asked whether it looks lik
   expect((await dev.callNew("POST", "/payments", again)).body.error).toBe("repaid");
   // Both sides have their own receipt of the same transfer, so the other one is not refused for it.
   expect((await options(asha)).used).toBe(false);
+});
+
+test("a receipt from a shop is split as before, and only once", async () => {
+  await create();
+  const lines = ["To SHARMA SWEETS", "₹260", "Completed", "UPI transaction ID", "608811330260", "Google Pay • sharmasweets@paytm"].map((text, i) => ({ text, x: 0.1, y: 0.05 * i, width: 0.7, height: 0.025 }));
+  const shop = readRepayment({ lines, found: parsePayment(lines) })!;
+  expect(shop).toMatchObject({ amountPaise: 26000, upiRef: "608811330260" });
+  const known = await options(dev, shop);
+  expect(known.used).toBe(false);
+  expect(matchRepayment(shop, known.choices)).toBeNull();
+  const back = await addFriend(dev, "Asha", asha.me.phone!);
+  const split = () => dev.callNew("POST", "/payments", payment([[back, 13000]], { amountPaise: 26000, payee: "SHARMA SWEETS", note: null, upiRef: shop.upiRef, sure: false }));
+  const { status, body } = await split();
+  expect(status).toBe(200);
+  expect((await split()).body).toMatchObject({ error: "duplicate", paymentId: body.id });
 });
