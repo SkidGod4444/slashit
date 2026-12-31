@@ -114,6 +114,13 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
     if (!old) throw notFound();
     // Another address means another account, or none if it was the old address that linked them.
     const accountId = input.email === old.email ? old.accountId : ((await accountWith(tx, input.email)) ?? (old.email && old.email === old.proved ? null : old.accountId));
+    if (accountId !== old.accountId) {
+      const linked = await tx.select({ held: shares.heldPaise, paid: shares.groupPaidPaise, credit: payments.groupCredit })
+        .from(shares).innerJoin(payments, eq(payments.id, shares.paymentId))
+        .where(eq(shares.personId, id)).orderBy(shares.id).for("update", { of: shares });
+      if (linked.some((one) => one.held || one.paid || one.credit))
+        throw new HttpError(409, "group_paid", "This friend is part of a group repayment. Keep the same account.");
+    }
     const taken = async (what: ReturnType<typeof eq>) => (await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt), ne(people.id, id), what)))[0];
     const byPhone = input.phone && (await taken(eq(people.phone, input.phone)));
     if (byPhone) throw new HttpError(409, "number_in_use", `${byPhone.name} already has that number`);

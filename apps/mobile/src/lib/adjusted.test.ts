@@ -62,3 +62,10 @@ test("what a friend says, which is cleared and not paid when it is money given",
 test("one share", () => {
   expect([cutText(100000), cutText(100000, 0), cutText(100000, 78300), cutText(100000, 100000)]).toEqual([undefined, undefined, "₹217 left", "adjusted"]);
 });
+
+test("a pending group repayment stays out of what the two people can adjust", () => {
+  const direct = item("owe", 300, 0, "Goa");
+  const pending = item("owed", 125, 0, "Movie night", { claim: { by: "the group", group: true, until: null, forMe: false } });
+  expect(sidesOf([direct, pending])).toEqual(sidesOf([direct]));
+  expect(placesOf([direct, pending])).toEqual(placesOf([direct]));
+});

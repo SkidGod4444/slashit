@@ -66,6 +66,8 @@ test("everything can be copied into an empty database, and only into an empty on
   await rahul.call("POST", "/telemetry", { installId: crypto.randomUUID(), data: { model: "Pixel 11", battery: 80, lowPower: false } });
 
   await t.db.insert(schema.repayments).values({ userId: asha.me.id, upiRef: "123456789012" });
+  const [sent] = await t.db.insert(schema.groupTransfers).values({ groupId: group.id, fromId: rahul.me.id, toId: asha.me.id, paise: 48000, covers: [{ shareId: dinner.shares[0].id, paise: 48000 }], restPaise: 0, createdAt: t.clock.now }).returning();
+  await t.db.insert(schema.notices).values({ userId: asha.me.id, kind: "paid", title: "Rahul says they paid you", text: "Did it arrive?", groupId: group.id, transferId: sent!.id, createdAt: t.clock.now });
   const copy = await openLocal();
   const all = (db: Db) => Promise.all(tables.map((table) => db.select().from(table)));
   const before = await all(t.db);

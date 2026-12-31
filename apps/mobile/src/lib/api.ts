@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 import { reach, type Answer } from "./reach";
@@ -106,6 +106,7 @@ export const api = {
   usernameIdeas: () => call<string[]>("GET", "/me/username/ideas"),
   isUsernameFree: (username: string) => call<{ free: boolean }>("GET", `/usernames/${username}`),
   groups: () => call<Group[]>("GET", "/groups"),
+  settleGroup: (id: string, input: SettlementInput) => call<GroupDetail>("POST", `/groups/${id}/settlement`, input),
   group: (id: string) => call<GroupDetail>("GET", `/groups/${id}`),
   createGroup: (name: string) => call<GroupDetail>("POST", "/groups", { name }),
   renameGroup: (id: string, name: string) => call<GroupDetail>("PATCH", `/groups/${id}`, { name }),

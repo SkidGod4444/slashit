@@ -127,6 +127,13 @@
       "when": 1798721661636,
       "tag": "0017_repayment_screenshots",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798723343048,
+      "tag": "0018_group_settlement",
+      "breakpoints": true
     }
   ]
 }

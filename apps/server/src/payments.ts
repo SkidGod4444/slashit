@@ -62,8 +62,9 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
   await db.transaction(async (tx) => {
     if (fields.upiRef) await reserveReference(tx, me, fields.upiRef);
     // Not a full lock: a friend who marks a share as paid right now holds that share and leaves a notice about this payment, and the two would wait for each other.
-    const [current] = await tx.select({ groupId: payments.groupId, given: payments.given }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
+    const [current] = await tx.select({ groupId: payments.groupId, given: payments.given, groupCredit: payments.groupCredit }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
     if (!current) throw notFound();
+    await checkEdit(tx, id, current.groupCredit);
     // An older app does not know what it is, and must not change that by accident.
     const input: Known = { ...fields, given: fields.given ?? (current.given && canBeGiven(fields)) };
     await checkPeople(tx, me, input.shares, id);
@@ -90,9 +91,10 @@ export async function setNote(db: Db, me: Me, id: string, note: string | null, n
 /** Either of the two says whether it was money given or a bill. No balance changes with it, so nobody has to confirm it. */
 export async function setGiven(db: Db, me: Me, id: string, given: boolean, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
-    const [found] = await tx.select({ payerId: payments.payerId, amountPaise: payments.amountPaise, groupId: payments.groupId }).from(payments).where(eq(payments.id, id)).for("no key update");
+    const [found] = await tx.select({ payerId: payments.payerId, groupCredit: payments.groupCredit, amountPaise: payments.amountPaise, groupId: payments.groupId }).from(payments).where(eq(payments.id, id)).for("no key update");
     const split = found ? [...(await sharesOf(tx, id)).values()] : [];
     if (!found || (found.payerId !== me.id && !split.some((share) => share.userId === me.id))) throw notFound();
+    await checkEdit(tx, id, found.groupCredit);
     if (given && !canBeGiven({ ...found, shares: split.map((share) => ({ amountPaise: share.paise })) })) throw new HttpError(400, "invalid", "This was split, so it is a bill");
     await tx.update(payments).set({ given, updatedAt: sql`now()` }).where(eq(payments.id, id));
   });
@@ -122,8 +124,9 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
   const image = await db.transaction(async (tx) => {
     const mine = and(eq(payments.id, id), eq(payments.payerId, me.id));
     // As when it is changed: whoever is marking a share as paid right now goes first.
-    const [gone] = await tx.select({ note: payments.note, payee: payments.payee, given: payments.given, image: payments.image }).from(payments).where(mine).for("no key update");
+    const [gone] = await tx.select({ groupCredit: payments.groupCredit, note: payments.note, payee: payments.payee, given: payments.given, image: payments.image }).from(payments).where(mine).for("no key update");
     if (!gone) throw notFound();
+    await checkEdit(tx, id, gone.groupCredit);
     const split = await sharesOf(tx, id);
     // Whatever anyone was told about it is over. Those with a share in it hear that it is gone.
     await tx.delete(notices).where(eq(notices.paymentId, id));
@@ -133,6 +136,12 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
     return gone.image;
   });
   await removePicture(files, "image", image);
+}
+
+/** A group transfer can span several payments. Editing just one would undo only part of it. */
+async function checkEdit(tx: Db, id: string, credit: boolean) {
+  const own = await tx.select({ paid: shares.groupPaidPaise, held: shares.heldPaise }).from(shares).where(eq(shares.paymentId, id)).orderBy(shares.id).for("update");
+  if (credit || own.some((row) => row.paid || row.held)) throw new HttpError(409, "group_paid", "This payment is part of a group settlement. Add a correction separately.");
 }
 
 type Shares = Map<string, { id: string; userId: string | null; paise: number; agreed: boolean | null }>;
@@ -212,6 +221,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
     id: payment.id,
     title: titleOf(payment),
     given: payment.given,
+    ...(payment.groupCredit || rows.some(({ share }) => share.heldPaise || share.groupPaidPaise) ? { groupLocked: true } : {}),
     amountPaise: payment.amountPaise,
     payee: payment.payee,
     note: payment.note,
@@ -236,7 +246,8 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
       settledBy: settledBy(me, share, settlerName),
       claim: claimOf(me, share, settlerName, mine || userId === me.id),
       agreed: share.agreed,
-      cutPaise: cuts.get(share.id) ?? 0,
+      ...(share.groupPaidPaise ? { groupPaidPaise: share.groupPaidPaise } : {}),
+      cutPaise: (cuts.get(share.id) ?? 0) + (share.settledAt ? 0 : share.groupPaidPaise),
     })),
   };
 }

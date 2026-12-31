@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_PAISE } from "./money";
 import { normalizePhone } from "./phone";
 import { readingSchema } from "./reading";
+import type { GroupPlan } from "./settlement";
 import { usernameSchema } from "./username";
 
 // ---------- requests
@@ -41,6 +42,13 @@ export const SEARCH_MIN = 2;
 export const SEARCH_MOST = 10;
 export const searchSchema = z.object({ text: z.string().trim().min(SEARCH_MIN, `Type at least ${SEARCH_MIN} letters`).max(100) });
 export const groupSchema = z.object({ name });
+export const settlementSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("vote"), yes: z.boolean() }),
+  z.object({ action: z.literal("paid"), /** Made by the phone, so that trying again after a lost answer is not a second payment. */ id: z.uuid().optional(), to: z.uuid(), paise: z.number().int().positive(), version: z.string().max(100) }),
+  z.object({ action: z.literal("answer"), id: z.uuid(), yes: z.boolean() }),
+  z.object({ action: z.literal("clear"), version: z.string().max(100) }),
+]);
+export type SettlementInput = z.output<typeof settlementSchema>;
 /** Payments of mine to split again, with people who joined their group later. */
 export const earlierSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(50), paymentIds: z.array(z.uuid()).min(1).max(500) });
 /** Money given is all for one friend, and belongs to no group. */
@@ -172,7 +180,7 @@ export type GroupMember = Person & {
 /** People who split together. Everyone in it sees who the others are, and every payment made for it. */
 export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; /** What is left of it, see GroupMember. */ leftPaise?: number; members: GroupMember[] };
 export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** What is left of that, see GroupMember. */ leftPaise?: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
-export type GroupDetail = Group & { /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
+export type GroupDetail = Group & { plan?: GroupPlan; /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
 /** Payments of yours from before someone joined, which can be split equally with them too. `paid` counts those that stay as they are, because someone has paid their share. */
 export type EarlierSplit = { payments: EarlierPayment[]; paid: number };
 export type EarlierPayment = {
@@ -271,7 +279,7 @@ export type HistoryItem = {
 /** Everything that changed what is left between you and one friend, the newest first. */
 export type History = { name: string; netPaise: number; list: HistoryItem[] };
 /** Someone says that a share is paid, and the other side has not confirmed it yet. */
-export type Claim = { /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
+export type Claim = { group?: boolean; /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
 export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[] };
 
 /** What keeps me from changing my username. */
@@ -315,6 +323,8 @@ export type Activity = {
 };
 
 export type PaymentShare = {
+  /** Included in cutPaise while open. */
+  groupPaidPaise?: number;
   id: string;
   /** Only the payer gets the person, their account and their phone number. */
   personId: string | null;
@@ -340,6 +350,7 @@ export function imageEnded(shares: { settledAt: Date | string | null }[], now: D
 }
 
 export type Payment = {
+  groupLocked?: boolean;
   id: string;
   title: string;
   amountPaise: number;

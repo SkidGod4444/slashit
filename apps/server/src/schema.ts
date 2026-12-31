@@ -1,4 +1,4 @@
-import { HISTORY_KINDS, type Reading, type RepaymentReceipt } from "@slashit/core";
+import { HISTORY_KINDS, type Cover, type Reading, type RepaymentReceipt } from "@slashit/core";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -99,6 +99,7 @@ export const groupMembers = pgTable(
   {
     groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    simplify: boolean("simplify").notNull().default(false),
     joinedAt: time("joined_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("group_members_user").on(t.userId)],
@@ -115,6 +116,8 @@ export const payments = pgTable(
     note: text("note"),
     paidAt: time("paid_at").notNull(),
     upiRef: text("upi_ref"),
+    /** A confirmed group transfer that still offsets other debts. Never spending. */
+    groupCredit: boolean("group_credit").notNull().default(false),
     sourceApp: text("source_app", { enum: ["gpay", "phonepe", "paytm"] }),
     groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
     /** The name of the file with the screenshot. */
@@ -140,6 +143,10 @@ export const shares = pgTable(
     personId: uuid("person_id").notNull().references(() => people.id),
     position: integer("position").notNull(),
     amountPaise: integer("amount_paise").notNull(),
+    /** The original amount stays intact for spending and receipts. */
+    groupPaidPaise: integer("group_paid_paise").notNull().default(0),
+    /** How much of it a group repayment covers that nobody has confirmed yet. As long as there is any, only that answer changes the share. */
+    heldPaise: integer("held_paise").notNull().default(0),
     settledAt: time("settled_at"),
     settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
     /** One side says that it is paid, and the other has not confirmed it yet. Until then it still counts as open. */
@@ -150,7 +157,7 @@ export const shares = pgTable(
     /** What the friend says about their share: that it is right, or that it is not. Null as long as they have not said. */
     agreed: boolean("agreed"),
   },
-  (t) => [check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
+  (t) => [check("shares_group_paid_check", sql`${t.groupPaidPaise} >= 0 AND ${t.heldPaise} >= 0 AND ${t.heldPaise} <= ${t.amountPaise} - ${t.groupPaidPaise}`), check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
 ).enableRLS();
 
 /**
@@ -195,6 +202,24 @@ export const payLinks = pgTable(
   (t) => [index("pay_links_owner").on(t.ownerId)],
 ).enableRLS();
 
+/** Someone says that they sent money to another member, which settles shares across a group. The row goes away with the answer. */
+export const groupTransfers = pgTable(
+  "group_transfers",
+  {
+    id: id(),
+    groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+    fromId: uuid("from_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    toId: uuid("to_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    paise: bigint("paise", { mode: "number" }).notNull(),
+    /** What it settles, worked out when it was sent. In a chain the same money settles several shares, so this can add up to more. */
+    covers: jsonb("covers").$type<Cover[]>().notNull(),
+    /** What found nothing to settle, and becomes a credit. */
+    restPaise: bigint("rest_paise", { mode: "number" }).notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [check("group_transfers_paise_check", sql`${t.paise} > 0 AND ${t.restPaise} BETWEEN 0 AND ${t.paise}`), index("group_transfers_group").on(t.groupId)],
+).enableRLS();
+
 /** What happened to someone's splits because of what a friend did, and who wants to be their friend. */
 export const notices = pgTable(
   "notices",
@@ -211,6 +236,8 @@ export const notices = pgTable(
     requestId: uuid("request_id").references(() => friendRequests.id, { onDelete: "cascade" }),
     /** It asks whether these shares are right, or are really paid. The buttons show only as long as one of them waits for an answer. */
     shareIds: uuid("share_ids").array(),
+    /** It asks whether this group repayment arrived, and goes away with it. */
+    transferId: uuid("transfer_id").references(() => groupTransfers.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
@@ -223,6 +250,7 @@ export const notices = pgTable(
     index("notices_payment").on(t.paymentId),
     index("notices_request").on(t.requestId),
     index("notices_group").on(t.groupId),
+    index("notices_transfer").on(t.transferId),
   ],
 ).enableRLS();
 
@@ -293,4 +321,4 @@ export const repayments = pgTable(
 ).enableRLS();
 
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, history, payLinks, notices, devices, telemetry, readings, repayments];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, history, payLinks, notices, devices, telemetry, readings, repayments];

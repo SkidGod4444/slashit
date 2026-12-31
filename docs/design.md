@@ -132,6 +132,20 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - All of the payments change, or none. If someone pays in the meantime, the app says so and shows what is left.
   - The server works this out each time from when people joined and when payments were saved, so nothing about it is stored (`apps/server/src/earlier.ts`).
 
+### Fewer payments
+
+- Groups of three or more can opt in. Everyone must agree, including anyone who joins later. Members then see the same list of transfers and can open “How it adds up” to see the shares and each person's total. Only the person sending a transfer gets its recipient's UPI ID in the plan.
+- Only open shares between current members in this group count. Private bills, disputes and individual payments awaiting confirmation stay separate. For example, if Asha owes Rahul ₹300 and Rahul owes Priya ₹300, Asha pays Priya ₹300. Rahul pays nothing.
+- The server works in whole paise. After pairing equal and opposite balances, it finds the most zero-sum sets of people for up to 16 remaining balances. This gives the fewest transfers. For larger sets it matches the largest balances first and labels the result “Suggested payments”.
+- The sender marks a transfer as paid. Only its recipient can confirm it. The sender can take it back, and the recipient can say that it did not arrive.
+- **What a waiting transfer holds:** only the shares on the way from the sender to the recipient, and only as much of each as it covers (`coverOf`, the shortest way first). That is worked out when it is sent and kept with it, in `group_transfers` and as `held_paise` on the shares. So confirming it does not depend on anything that happened since: new bills, votes, or people who joined or left.
+- **Nobody waits for someone else's answer.** Everyone else can pay, edit, join, leave and vote, and several transfers can wait at once. The plan counts those that wait as if they had arrived, so nobody is asked for the same money twice. Only the two people of a waiting transfer cannot leave, and the group cannot be deleted. (The first version locked the whole group until one person answered.)
+- **Without an answer**, the recipient is asked again after 3 days and after 6. After 7 days the transfer is let go, and the sender hears about it. Nothing counts as paid then, because only the one who got the money can know. The question in the notifications goes away with the transfer.
+- Money that was really sent has to count. So when someone adds a bill while it is on its way, it is still accepted, as long as the sender still owes that much and the recipient still gets it (`fits`).
+- Confirmation records the amount covered on each share in its history. What found nothing to settle on the way is kept as money given, and a later transfer uses it up. It adds nothing to spending. Debts that go round in a circle are settled at the same time. If everyone's balance is zero from the start, a member can clear the shares without sending money.
+- A test sends, confirms and declines transfers at random in hundreds of made-up groups, and checks that nobody's total ever differs from what was billed and paid (`settlement.test.ts` in `packages/core`).
+- A covered bill keeps its original amount and only the remainder is payable. Add corrections separately so changing one bill cannot undo a confirmed transfer across several bills.
+
 ## v1 user flow
 
 ```

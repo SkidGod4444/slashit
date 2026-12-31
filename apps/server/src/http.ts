@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me, settlementSchema } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -17,6 +17,7 @@ import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGi
 import { keepReceipt, repay, repaymentOptions } from "./repayments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { findSame } from "./same";
+import { endTransfers, settleGroup } from "./settlement";
 import { answerNotice, setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
 import { saveTelemetry } from "./telemetry";
@@ -77,6 +78,14 @@ const routes: Route[] = [
   { method: "PATCH", path: path("/groups/:id"), run: async (c, me) => renameGroup(c.db, me, c.params[0]!, (await c.body(groupSchema)).name) },
   { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/groups/:id/code"), run: (c, me) => changeCode(c.db, me, c.params[0]!) },
+  {
+    method: "POST", path: path("/groups/:id/settlement"),
+    run: async (c, me) => {
+      const id = c.params[0]!;
+      await settleGroup(c.db, me, id, await c.body(settlementSchema), c.now);
+      return getGroup(c.db, me, id);
+    },
+  },
   { method: "POST", path: path("/groups/:id/earlier"), run: async (c, me) => splitEarlierPayments(c.db, me, c.params[0]!, await c.body(earlierSchema), c.now) },
   { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!) },
   { method: "GET", path: path("/invites/([0-9A-Za-z-]{1,20})"), run: (c, me) => getInvite(c.db, me, c.params[0]!) },
@@ -150,9 +159,14 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
 
   /** Looks now and then for questions that nobody answers and notifications that did not get out. Nothing on Neon runs by itself, so the requests of others keep it going. */
   let looked: { at: number; news: Promise<boolean> } | null = null;
+  const whatIsDue = async (at: Date) => {
+    const answers = await endSilence(db, at);
+    const transfers = await endTransfers(db, at);
+    return (await hasUnsent(db, at)) || answers || transfers;
+  };
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)
-      looked = { at: at.getTime(), news: endSilence(db, at).then(async (news) => (await hasUnsent(db, at)) || news).catch((error) => (console.error("Could not look for unanswered questions:", reason(error)), false)) };
+      looked = { at: at.getTime(), news: whatIsDue(at).catch((error) => (console.error("Could not look for unanswered questions:", reason(error)), false)) };
     return looked.news;
   };
 
