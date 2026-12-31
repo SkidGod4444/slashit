@@ -1,4 +1,4 @@
-import { formatRupees, splitUnchecked } from "@slashit/core";
+import { formatRupees, matchRepayment, readRepayment, splitUnchecked, type RepaymentReceipt } from "@slashit/core";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,11 +9,13 @@ import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
 import { BillOrGiven, Each, useWho, Who } from "../components/who";
+import { api, RequestError } from "../lib/api";
 import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
 import { formatDay } from "../lib/format";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
 import { useQuickSplits } from "../lib/quick-split";
 import { useAction } from "../lib/use-action";
+import { useLoad } from "../lib/use-load";
 
 /** Opens when another app shares a screenshot. It asks who to split with, while the screenshot is being read. */
 export default function HandleShare() {
@@ -58,10 +60,64 @@ export default function HandleShare() {
 
   if (!looked) return <Message busy />;
   const current = draft ?? leaving;
-  if (current?.imageUri) return <Choose key={current.id} draft={current} onLeave={setLeaving} onHandOver={() => (handedOver.current = true)} />;
+  if (current?.imageUri) {
+    const choose = <Choose key={current.id} draft={current} onLeave={setLeaving} onHandOver={() => (handedOver.current = true)} />;
+    const receipt = current.seen && readRepayment(current.seen);
+    return receipt ? <CheckReceipt key={current.id} receipt={receipt}>{choose}</CheckReceipt> : choose;
+  }
   return (
     <Message title="No image came through" text="Share the screenshot again.">
       <Action label="Go to home" onPress={() => router.dismissTo("/")} />
+    </Message>
+  );
+}
+
+/** Keep the screenshot in the draft until the user chooses. A repayment never uploads it. */
+function CheckReceipt({ receipt, children }: { receipt: RepaymentReceipt; children: React.ReactNode }) {
+  const router = useRouter();
+  const [split, setSplit] = useState(false);
+  const { busy, error, run } = useAction();
+  const lookup = useLoad(async () => {
+    try {
+      return await api.repaymentOptions(receipt);
+    } catch (problem) {
+      // A server from before repayment receipts still supports ordinary splits.
+      if (problem instanceof RequestError && problem.code === "not_found") return null;
+      throw problem;
+    }
+  });
+  if (split) return children;
+  if (lookup.data === undefined) {
+    if (!lookup.error) return <Message close busy title="Checking the balance" />;
+    return (
+      <Message close title="Could not check the balance" text={lookup.error}>
+        <Action label="Try again" onPress={lookup.reload} />
+        <Action variant="text" label="Split instead" onPress={() => setSplit(true)} />
+      </Message>
+    );
+  }
+  if (lookup.data?.used) return (
+    <Message close title="Receipt already used" text="You already used this receipt for a repayment.">
+      <Action label="Go to home" onPress={() => router.dismissTo("/")} />
+    </Message>
+  );
+  const match = lookup.data && matchRepayment(receipt, lookup.data.choices);
+  if (!match) return children;
+  const amount = formatRupees(receipt.amountPaise);
+  const question = receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`;
+  const confirm = () => run(async () => {
+    try {
+      await api.repay(match.key, { ...receipt, shareIds: match.shareIds });
+    } catch (problem) {
+      if (problem instanceof RequestError && (problem.code === "balance_changed" || problem.code === "repaid")) await lookup.reload();
+      throw problem;
+    }
+    router.replace({ pathname: "/friend/[key]", params: { key: match.key } });
+  });
+  return (
+    <Message close bar="Repayment" title={question} text={error ?? `This covers the full balance. ${match.name} will be asked to confirm.`}>
+      <Action label={busy ? "Saving" : "Mark as paid"} disabled={busy} onPress={confirm} />
+      <Action variant="text" label="Split instead" disabled={busy} onPress={() => setSplit(true)} />
     </Message>
   );
 }
@@ -76,7 +132,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
   const { group } = who;
   const count = who.chosen.length;
   const split = splitUnchecked(draft, count, !who.given);
-  // Saved without another look only when the reading leaves no doubt. Before it is done, that is decided afterwards.
+  // Wait for the receipt check before handing anything to the background split queue.
   const quick = draft.reading || split !== null;
 
   function splitNow() {
@@ -104,7 +160,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
           {split && count ? <Each paise={split.friendPaise[0]!} givenTo={who.given ? who.chosen[0]!.name : undefined} /> : null}
           <Action
             label={!count ? (who.way === "group" ? "Choose a group" : "Choose friends") : !quick ? "Continue" : draft.amountPaise ? `${who.given ? "Save" : "Split"} ${formatRupees(draft.amountPaise)}` : who.given ? "Save" : "Split"}
-            disabled={busy || !count}
+            disabled={busy || draft.reading || !count}
             onPress={quick ? splitNow : checkFirst}
           />
           {quick ? <Action variant="text" label="Check details first" disabled={busy || draft.reading} onPress={checkFirst} /> : null}
@@ -113,7 +169,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
     >
       <View style={{ gap: 9 }}>
         <Shot draft={draft} />
-        <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>The screenshot is saved. Friends can't see it. SlashIt learns from it to read better.</Text>
+        <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>When you split, SlashIt saves the screenshot to learn from it. Friends can't see it.</Text>
       </View>
       {draft.amountGuesses.length ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
       <Who who={who} error={error} />

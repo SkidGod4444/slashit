@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, searchSchema, seenSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, searchSchema, seenSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -14,6 +14,7 @@ import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
 import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, updatePayment } from "./payments";
+import { repay, repaymentOptions } from "./repayments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { answerNotice, setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
@@ -95,6 +96,8 @@ const routes: Route[] = [
   // Android asks for this before it opens links to this address in the app, without a question in between.
   { method: "GET", path: path("/.well-known/assetlinks.json"), open: async (c) => c.androidApps.map(({ id, print }) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: id, sha256_cert_fingerprints: [print] } })) },
   { method: "GET", path: path("/activity"), run: (c, me) => getActivity(c.db, me) },
+  { method: "POST", path: path("/repayments/check"), run: async (c, me) => repaymentOptions(c.db, me, await c.body(repaymentLookupSchema)) },
+  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/repay"), run: async (c, me) => repay(c.db, me, c.params[0]!, await c.body(repaymentSchema), c.now) },
   { method: "GET", path: path("/balances"), run: (c, me) => getBalances(c.db, me) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => getFriend(c.db, me, c.params[0]!) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/history"), run: (c, me) => getHistory(c.db, me, c.params[0]!) },

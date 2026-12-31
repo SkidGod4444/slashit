@@ -67,6 +67,12 @@ export const newPaymentSchema = z
     }),
   })
   .and(paymentSchema);
+/** A screenshot can propose paying the whole balance. Only the reference is kept. */
+export const repaymentLookupSchema = z.object({ upiRef: z.string().regex(/^\d{12}$/), upiId: profileSchema.shape.upiId.nullable() });
+export const repaymentReceiptSchema = repaymentLookupSchema.extend({ name, amountPaise: paise, received: z.boolean() });
+export const repaymentSchema = repaymentReceiptSchema.extend({ shareIds: z.array(z.uuid()).min(1).max(500) });
+export type RepaymentReceipt = z.output<typeof repaymentReceiptSchema>;
+export type RepaymentInput = z.output<typeof repaymentSchema>;
 export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });
 export const settledSchema = z.object({ settled: z.boolean() });
 /** Whether a share is right, or was really paid. */

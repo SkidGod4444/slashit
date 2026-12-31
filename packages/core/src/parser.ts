@@ -320,12 +320,16 @@ function findUpiRef(lines: TextLine[]): string | null {
     for (const line of lines) {
       const label = pattern.exec(line.text);
       if (!label) continue;
-      const same = twelveDigits(line.text.slice(label.index + label[0].length));
-      const found = same ?? twelveDigits(besideOf(lines, line)?.text ?? "") ?? twelveDigits(lineBelow(lines, line)?.text ?? "");
+      const found = referenceAt(lines, line, label);
       if (found) return found;
     }
   }
   return null;
+}
+
+function referenceAt(lines: TextLine[], line: TextLine, label: RegExpExecArray) {
+  const same = twelveDigits(line.text.slice(label.index + label[0].length));
+  return same ?? twelveDigits(besideOf(lines, line)?.text ?? "") ?? twelveDigits(lineBelow(lines, line)?.text ?? "");
 }
 
 function twelveDigits(text: string): string | null {
@@ -351,4 +355,49 @@ function findSource(lines: TextLine[]): SourceApp | null {
   if (/phone\s?pe\b/i.test(text) || (/\butr\b/i.test(text) && /\bT\d{15,}\b/.test(text))) return "phonepe";
   if (/\bpaytm\b/i.test(text)) return "paytm";
   return null;
+}
+
+// ---------- repayments
+
+const FROM = /^(?:(?:money |payment )?received )?from\b\s*:?\s*(.*)$/i;
+const UPI_ADDRESS = /^[\w.-]{2,}@[a-zA-Z][\w.-]*$/;
+
+/** Read only the other end of a completed transfer. A receipt may show both people's names and UPI IDs. */
+export function readRepayment({ lines, found }: { lines: TextLine[]; found: ParsedPayment }) {
+  const { status, amountPaise, upiRef } = found;
+  if ((status !== "success" && status !== "received") || !amountPaise || !upiRef || found.amountGuesses.length) return null;
+  const received = status === "received";
+  let name: string | null = null;
+  const ids = new Set<string>();
+  const ordered = [...lines].sort((a, b) => a.y - b.y || a.x - b.x);
+  let other = false;
+  for (const line of ordered) {
+    const text = line.text.trim().replace(/\s+/g, " ");
+    const to = PAID_TO.exec(text) ?? TO.exec(text);
+    const from = FROM.exec(text);
+    if (to || from) {
+      other = received ? !!from : !!to;
+      if (!other) continue;
+      const label = (received ? from : to)!;
+      const value = label[1] || valueOf(ordered, line)?.text || "";
+      const candidate = cleanName(value.replace(/\s+to you$/i, ""));
+      if (candidate) {
+        if (name && name.toLowerCase() !== candidate.toLowerCase()) return null;
+        name ??= candidate;
+      } else if (!value.includes("@")) return null;
+    } else if (/^(?:debited from|credited to)\b/i.test(text)) {
+      other = false;
+    }
+    if (other && text.includes("@")) {
+      for (const word of text.split(/\s+/).filter((word) => word.includes("@"))) {
+        const id = word.replace(/^.*?:(?=[^:]+@)/, "");
+        if (!UPI_ADDRESS.test(id) || id.length > 100) return null;
+        ids.add(id.toLowerCase());
+      }
+    }
+    const ref = REF_LABEL.exec(line.text);
+    if (ref && referenceAt(ordered, line, ref) !== upiRef) return null;
+  }
+  if (!name || name.length > 60 || ids.size > 1) return null;
+  return { name, upiId: [...ids][0] ?? null, received, amountPaise, upiRef };
 }

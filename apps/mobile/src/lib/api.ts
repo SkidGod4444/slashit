@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, Telemetry, type UsernameHeld } from "@slashit/core";
+import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, Telemetry, type UsernameHeld } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 
@@ -116,6 +116,8 @@ export const api = {
   payRequestPaid: (code: string, personId: string) => call<PayRequest>("POST", `/pay-links/${code}/people/${personId}/paid`),
   /** Works only once everything between the two is settled. */
   unfriend: (key: FriendKey) => call<void>("DELETE", `/balances/${key}`),
+  repaymentOptions: ({ upiRef, upiId }: RepaymentReceipt) => call<RepaymentOptions>("POST", "/repayments/check", { upiRef, upiId }),
+  repay: (key: FriendKey, input: RepaymentInput) => call<void>("POST", `/balances/${key}/repay`, input),
   settleAll: (key: FriendKey) => call<FriendDetail>("POST", `/balances/${key}/settle`),
   payment: (id: string) => call<Payment>("GET", `/payments/${id}`),
   paymentByRef: (ref: string) => call<{ paymentId: string | null }>("GET", `/payments/by-ref/${ref}`),

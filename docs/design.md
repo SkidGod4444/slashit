@@ -312,6 +312,15 @@ For a payment without a picture, everything is on one page, in the order people 
 - With one friend, "Gave money" says that it was no bill (see "Money given").
 - A shared screenshot asks "Who was with you?" with the same part (`apps/mobile/src/components/who.tsx`).
 
+### Repayment from a shared screenshot
+
+<img src="images/repayment-prompt.png" width="250" alt="SlashIt asks whether you paid Test Friend back ₹320 and offers Mark as paid or Split instead.">
+
+- Before a quick split can be saved, the phone checks the finished reading. It needs an exact amount in paise, a successful payment or money received, a clear name on the correct side and a twelve-digit UPI reference. A guess, a partial payment or a rounded amount stays in the usual split flow.
+- The app sends the reference and the other person's UPI ID when shown to check the signed-in person's balances. If an ID is present it must match. The phone compares the name ignoring case and extra spaces. Two matching names are ambiguous even if only one balance fits. The whole balance after cuts must match the direction and amount. A pending claim, disputed share or friend without an account rules it out.
+- One question asks “Paid Asha back ₹320?” or “Received ₹320 from Asha?” The person can choose to split instead. Marking it paid checks the shares and balance again and uses the usual confirmation, notices and history. It never saves a new payment or uploads the picture for a repayment.
+- The server keeps the reference for the account that used it, even when the claim is later undone. That account cannot reuse it for a claim or a split. It is never shared with a friend.
+
 ### Review payment
 
 ```

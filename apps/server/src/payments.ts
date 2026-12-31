@@ -9,6 +9,7 @@ import { groupFor } from "./groups";
 import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
+import { reserveReference } from "./repayments";
 import { groupMembers, groups, notices, payments, people, readings, shares, users } from "./schema";
 import { claimOf, settledBy, forTitle, titleOf } from "./shares";
 
@@ -31,6 +32,7 @@ const columns = ({ amountPaise, payee, note, paidAt, upiRef, sourceApp, given }:
 export async function createPayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date, reading?: Reading): Promise<Payment> {
   const input: Known = { ...fields, given: fields.given ?? false };
   await db.transaction(async (tx) => {
+    if (input.upiRef) await reserveReference(tx, me, input.upiRef);
     await checkPeople(tx, me, input.shares, null);
     const groupId = await groupFor(tx, me, input.groupId, null);
     const added = await tx.insert(payments).values({ id, payerId: me.id, groupId, ...columns(input) }).onConflictDoNothing().returning({ id: payments.id });
@@ -51,6 +53,7 @@ export async function createPayment(db: Db, me: Me, id: string, fields: PaymentF
 
 export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
+    if (fields.upiRef) await reserveReference(tx, me, fields.upiRef);
     // Not a full lock: a friend who marks a share as paid right now holds that share and leaves a notice about this payment, and the two would wait for each other.
     const [current] = await tx.select({ groupId: payments.groupId, given: payments.given }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
     if (!current) throw notFound();
