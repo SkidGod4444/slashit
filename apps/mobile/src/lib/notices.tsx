@@ -6,12 +6,14 @@ import { api, errorText, onSaved } from "./api";
 import { tell } from "./dialogs";
 import { feel } from "./haptics";
 import { clearAsked, clearLastNotificationResponse, NO, onPhone, onPush, pushState, turnOnPush, useLastNotificationResponse, YES, type PushState } from "./push";
+import { useReminders } from "./use-reminders";
 import { useSession } from "./session";
 
 /** A notification from the phone brings news at once. This is for when none comes. */
 const EVERY = 15_000;
 
 type NoticesState = {
+  repayments: ReturnType<typeof useReminders>;
   data?: Notices;
   push?: PushState;
   /** One that came in while the app was open, until it is closed or opened. */
@@ -45,6 +47,8 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const [push, setPush] = useState<PushState>();
   const [fresh, setFresh] = useState<Notice | null>(null);
   const [changes, setChanges] = useState(0);
+  const repayments = useReminders(id, changes);
+  const { changed } = repayments;
   /** Everything loaded so far. Null until the first list, which is old news. */
   const known = useRef<Set<string> | null>(null);
   /** Counts the requests for the list. When two are on their way at once, the older one must not undo the newer one. */
@@ -97,12 +101,12 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
       load();
       check(); // It may have been changed in the phone's settings.
     });
-    const stops = [onPush(load), onSaved(load)];
+    const stops = [onPush(load), onSaved(() => { changed(); load(); })];
     return () => {
       listener.remove();
       stops.forEach((stop) => stop());
     };
-  }, [id, reload]);
+  }, [id, reload, changed]);
 
   useEffect(() => {
     if (!id || told) return;
@@ -135,11 +139,15 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const tapped = useLastNotificationResponse();
   useEffect(() => {
     if (!id || !tapped) return;
-    const { paymentId, groupId, requestId, noticeId } = tapped.notification.request.content.data ?? {};
+    const { paymentId, groupId, requestId, noticeId, repayFriend, repayOwner } = tapped.notification.request.content.data ?? {};
     const action = tapped.actionIdentifier;
     const answers = YES.includes(action) || NO.includes(action);
     const notice = typeof requestId === "string" ? { id: "", requestId } : typeof noticeId === "string" ? { id: noticeId, requestId: null } : null;
     clearLastNotificationResponse();
+    if (typeof repayFriend === "string") {
+      if (repayOwner === id) router.push({ pathname: "/friend/[key]", params: { key: repayFriend } });
+      return;
+    }
     const open = () => {
       if (typeof paymentId === "string") router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
       else if (typeof groupId === "string") router.push({ pathname: "/group/[id]", params: { id: groupId } });
@@ -155,6 +163,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   }, [id, tapped, router, answer]);
 
   const state: NoticesState = {
+    repayments,
     data,
     push,
     fresh,

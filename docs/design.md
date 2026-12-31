@@ -261,6 +261,16 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - **Sending:** the server writes the notice together with the change, and sends it after that is saved, so a failed notification never fails the change. When Firebase is busy or out of reach, it is tried again after 1, 4 and 15 seconds, and after that with the next request of anyone, for up to an hour. Two requests at once never both send it, and nobody gets it again because another of their phones missed it. Signing out on a phone stops notifications there. If a session is ended from outside, in Clerk, that phone still gets them until someone signs in or out on it.
 - **Firebase:** connected on 2026-12-30, with an Android app named `com.slashit.app`. Its `google-services.json` is in `apps/mobile` and needs a new build when it changes. The key of its service account is in `apps/server`, and `FIREBASE_KEY_FILE` holds the path. Neither goes into the repository. A copy of the project without these files still works, but new ones then show only while the app is open. On iOS, notifications with the app closed need Apple's service, which is not set up.
 
+### Reminders to pay back
+
+- Whoever owes money gets "A gentle reminder" on their own phone, one for each friend: "You have ₹350 left to repay Asha. Tap to check the balance." The person who paid does nothing. A tap opens the friend's page.
+- **When:** 3 days after the oldest split that is still open, then once a week, and only from 9 in the morning until 9 at night. Android may be up to an hour late, so none is set for after 8. An old debt does not come up while the app is being opened, but an hour later at the earliest.
+- **What counts:** only what is left after cuts on bills that I owe. Shares that are paid, claimed or disputed are left out, and so is money given.
+- **How:** the phone works it out from the payments that Home loads anyway, and `expo-notifications` keeps the next four weeks for each friend. They come while the app is closed and without the internet, on Android and on iPhone, and no job runs on the server for them. An iPhone keeps 64 at most, so the soonest 60 are set. (The first version had a worker in Kotlin. That made it Android only, and it would have needed a new APK.)
+- **What it knows** is from the last time the app was open. After a change in the app, the old ones are taken away before the new amount is loaded. A change on another phone counts the next time the app is opened. Each phone keeps its own times.
+- "When I owe money" in Settings turns them off on this phone, and a friend's page turns off theirs. Signing out takes them away.
+- For an incoming split, `GET /activity` also says when it was saved and whether I said it is wrong. An older server leaves that out, and then nothing is set.
+
 ### Few words, few taps
 
 SlashIt is made for people who do not read screens. So whatever the app can do or know by itself, it does:
