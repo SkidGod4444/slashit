@@ -16,7 +16,7 @@ Only Bun: no npm, npx, yarn or pnpm, not even in documents. One-off tools run wi
 | `bun run server` | API on port 3000, with its database in Docker (port 5433). It restarts on changes |
 | `bun run --cwd apps/server dev` | The same without Docker. With an empty `DATABASE_URL`, the database is in `.data` |
 | `bun run mobile` | Expo's development server, for an installed SlashIt (Dev) |
-| `cd apps/mobile && bun run android` | Builds and installs SlashIt (Dev). Needed again only when the native part changes |
+| `cd apps/mobile && bun run android` | Builds and installs SlashIt (Dev). Needed again only when the native part changes. After a change to `app.json` or `app.config.ts`, first run `APP_VARIANT=development bunx expo prebuild --platform android --clean` |
 | `cd apps/server && bun run migration --name <name>` | Writes the next step in `drizzle/` after a change to `src/schema.ts` |
 
 Run these only when asked to, because they are for real users: `bun run deploy` (changes the server and its tables), `bun run update "…"` (changes the app on every phone) and `bun run release` (makes the APK to publish). `docs/releasing.md` has the steps. A push to `main` puts only the website online.

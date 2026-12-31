@@ -56,7 +56,7 @@ Sign-in is by email code through Clerk. Notifications go through Firebase.
 
 ## Run it on your computer
 
-You need [Bun](https://bun.sh) 1.4, a free [Clerk](https://clerk.com) application with sign-in by email code, and Android Studio with JDK 17.
+You need [Bun](https://bun.sh) 1.4, [Docker](https://docs.docker.com/get-started/get-docker/), a free [Clerk](https://clerk.com) application, and Android Studio with JDK 17. For the tests alone, Bun is enough.
 
 ```sh
 git clone https://github.com/SkidGod4444/slashit.git
@@ -66,11 +66,15 @@ cp apps/server/.env.example apps/server/.env.local
 cp apps/mobile/.env.example apps/mobile/.env.development.local
 ```
 
-1. Put your Clerk **secret** key in `apps/server/.env.local`, and the **publishable** key in `apps/mobile/.env.development.local`. The rest can stay as it is: the server then saves no pictures.
-2. Start the server: `bun run server`. It starts its database in [Docker](https://docs.docker.com/get-started/get-docker/), which has to be running. Without Docker, leave `DATABASE_URL` empty and use `bun run --cwd apps/server dev`: the database is then in `.data`
-3. In a second terminal, build the app and open it on a phone or an emulator: `cd apps/mobile && bun run android`
+1. In Clerk's dashboard, set up your application like this:
+   - Sign-up and sign-in with an **email address**, and with an **email verification code** as the only way to sign in. Password, phone number and username are off
+   - On the page **Native applications**, the **Native API** is on
+2. Put your Clerk **secret** key in `apps/server/.env.local`, and the **publishable** key in `apps/mobile/.env.development.local`. The rest can stay as it is: the server then saves no pictures.
+3. Start the server: `bun run server`. It starts its database in Docker, which has to be running. Without Docker, leave `DATABASE_URL` empty and use `bun run --cwd apps/server dev`: the database is then in `.data`
+4. In a second terminal, build the app and open it on a phone or an emulator: `cd apps/mobile && bun run android`
+5. Sign up with a made-up address such as `asha+clerk_test@example.com`. Clerk sends no email to it, and the code is `424242`
 
-From then on, `bun run mobile` is enough, unless the native part changes. The phone and the computer have to be in the same Wi-Fi.
+From then on, `bun run mobile` is enough, unless the native part changes. The phone and the computer have to be in the same Wi-Fi. If something does not work, [CONTRIBUTING.md](CONTRIBUTING.md#when-something-does-not-work) has the usual reasons.
 
 ## Commands
 
@@ -85,7 +89,7 @@ The maintainers' commands, for putting a new version online, are in [docs/releas
 
 ## Contribute
 
-Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). A receipt that SlashIt reads wrongly is one of the most useful things to report, but **never attach a real screenshot**: it has names, numbers and UPI IDs in it.
+Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) goes through your [first change](CONTRIBUTING.md#make-your-first-change) step by step, and says [how to change each part](CONTRIBUTING.md#how-to-change-each-part). The [open issues](https://github.com/SkidGod4444/slashit/issues) have ideas to pick from. A receipt that SlashIt reads wrongly is one of the most useful things to report, but **never attach a real screenshot**: it has names, numbers and UPI IDs in it.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
