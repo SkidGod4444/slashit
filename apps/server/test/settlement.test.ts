@@ -316,6 +316,39 @@ test("a payment that is sent again is not a second one", async () => {
   expect(await plan(a)).toMatchObject({ pending: [{ id: once.id }], transfers: [{ paise: 30000 }] });
 });
 
+test("an ID that was used for one payment is never taken for another", async () => {
+  await owe(a, b, 30000);
+  await owe(a, c, 20000);
+  await agree(a, b, c);
+  const first = { action: "paid", id: crypto.randomUUID(), to: b.me.id, paise: 30000, version: (await plan(a)).version } as const;
+  expect((await send(a, first)).status).toBe(200);
+  const { version } = await plan(a);
+  expect((await send(a, { ...first, to: c.me.id, paise: 20000, version })).status).toBe(409);
+  expect((await send(a, { ...first, paise: 20000, version })).status).toBe(409);
+  expect(await plan(a)).toMatchObject({ pending: [{ id: first.id, paise: 30000 }], transfers: [{ to: c.me.id, paise: 20000 }] });
+});
+
+test("what is on hold stays so while another payment with the same friend is answered or shared", async () => {
+  await owe(a, b, 30000);
+  await owe(b, c, 30000);
+  await agree(a, b, c);
+  const claim = await pay(a, c, 30000);
+  await owe(a, b, 4000, null);
+  for (const yes of [false, true]) {
+    expect((await a.callNew("POST", `/balances/u_${b.me.id}/settle`)).status).toBe(200);
+    expect((await b.callNew("POST", `/balances/u_${a.me.id}/answer`, { yes })).status).toBe(200);
+    expect(await debts(a)).toMatchObject({ owePaise: yes ? 30000 : 34000 });
+  }
+  await owe(a, b, 4000, null);
+  // A screenshot of a repayment finds no sure match then, so it is not an error and nothing is marked.
+  const receipt = { upiRef: "123456789012", upiId: b.me.upiId, name: b.me.name, amountPaise: 34000, received: false };
+  const found = await a.callNew("POST", "/repayments/check", receipt);
+  expect(found.status).toBe(200);
+  expect(found.body).toMatchObject({ used: false, choices: [{ netPaise: null, shareIds: [] }] });
+  expect((await answer(c, claim)).status).toBe(200);
+  expect(await debts(a)).toMatchObject({ owePaise: 4000 });
+});
+
 test("two at the same moment do not count twice or get in each other's way", async () => {
   await d.callNew("POST", `/invites/${code}/join`);
   await owe(a, b, 30000);

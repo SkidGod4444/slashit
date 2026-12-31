@@ -143,7 +143,11 @@ export async function settleGroup(db: Db, me: Me, id: string, input: SettlementI
     }
 
     // The phone tries again when the answer got lost.
-    if (input.action === "paid" && input.id && (await getSent(tx, id, input.id))?.fromId === me.id) return;
+    const before = input.action === "paid" && input.id ? await getSent(tx, id, input.id) : undefined;
+    if (before && input.action === "paid") {
+      if (before.fromId === me.id && before.toId === input.to && before.paise === input.paise) return;
+      throw changed();
+    }
     const plan = await groupPlan(tx, me, id, true);
     if (input.action === "clear") {
       if (!plan.debts.length || plan.transfers.length || plan.pending.length || plan.version !== input.version) throw changed();
