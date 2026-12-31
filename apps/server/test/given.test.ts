@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { sumActivity, type Activity, type FriendDetail, type History, type Notice, type Payment, type Person } from "@slashit/core";
+import { sumActivity, type Activity, type Balances, type FriendDetail, type History, type Notice, type Payment, type Person } from "@slashit/core";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -34,7 +34,7 @@ describe("money given", () => {
 
   test("a bill that was paid for one friend alone is still that friend's spending", async () => {
     const bill = await add(asha, advance(rahulOfAsha));
-    expect(bill).toMatchObject({ given: false, title: "Rahul Kumar" });
+    expect(bill).toMatchObject({ given: false, title: "Payment to Rahul Kumar" });
     expect([await spent(asha), await spent(rahul)]).toEqual([0, 100000]);
   });
 
@@ -130,6 +130,41 @@ describe("money given", () => {
     await asha.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: true });
     await Bun.sleep(20);
     expect(t.phones.sent).toMatchObject([{ title: "Asha says the ₹1,000 they gave is cleared", text: "Party. Is this right? If you don't answer, it counts as cleared in 7 days", asks: true }]);
+  });
+
+  test("what is left between two friends says when it is only money given", async () => {
+    const says = async (who: Client, other: Client) => {
+      const friend = ((await who.callNew("GET", "/balances")).body as Balances).friends.find((one) => one.name === other.me.name)!;
+      expect(((await who.callNew("GET", `/balances/${friend.key}`)).body as FriendDetail).onlyGiven).toBe(friend.onlyGiven);
+      return friend.onlyGiven;
+    };
+    const both = async () => [await says(asha, rahul), await says(rahul, asha)];
+    await add(asha, advance(rahulOfAsha, { given: true }));
+    expect(await both()).toEqual([true, true]);
+    // A bill of the giver is not cleared by it, because both are for the friend to give back.
+    const cab = await add(asha, payment([[rahulOfAsha, 5000]], { amountPaise: 10000, note: "Cab" }));
+    expect(await both()).toEqual([false, false]);
+    // What the friend pays clears that bill first.
+    await add(rahul, payment([[ashaOfRahul, 40000]], { amountPaise: 80000, note: "Cake" }));
+    expect(await both()).toEqual([true, true]);
+    expect((await rahul.callNew("GET", `/payments/${cab.id}`)).body).toMatchObject({ shares: [{ cutPaise: 5000 }] });
+    await add(rahul, payment([[ashaOfRahul, 90000]], { amountPaise: 90000, note: "Hall" }));
+    expect(await both()).toEqual([false, false]);
+  });
+
+  test("a group bill that was really money for one of them can be made so, and the others owe nothing for it", async () => {
+    const { body: group } = await asha.callNew("POST", "/groups", { name: "Party" });
+    for (const one of [rahul, priya]) await one.callNew("POST", `/invites/${group.code}/join`);
+    const input = payment([[rahulOfAsha, 50000], [priyaOfAsha, 50000]], { amountPaise: 150000, note: null, payee: "MR RAHUL KUMAR", groupId: group.id });
+    const bill = await add(asha, input);
+    expect(bill).toMatchObject({ given: false, group: { id: group.id } });
+    expect([await net(asha, rahul), await net(asha, priya), await spent(asha)]).toEqual([50000, 50000, 50000]);
+    const { status, body } = await asha.callNew("PUT", `/payments/${input.id}`, { ...input, groupId: null, given: true, shares: [{ personId: rahulOfAsha.id, amountPaise: 150000 }] });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ given: true, group: null, payerPaise: 0, shares: [{ amountPaise: 150000 }] });
+    expect([await net(asha, rahul), await net(rahul, asha), await spent(asha), await spent(rahul), await spent(priya)]).toEqual([150000, -150000, 0, 0, 0]);
+    expect((await asha.callNew("GET", `/balances/p_${priyaOfAsha.id}`)).body).toMatchObject({ netPaise: 0, items: [] });
+    expect((await priya.callNew("GET", `/groups/${group.id}`)).body).toMatchObject({ netPaise: 0, spentPaise: 0, payments: [] });
   });
 
   test("says so in the history of the two", async () => {

@@ -1,14 +1,16 @@
-import { canBeGiven, formatRupees, IMAGE_DAYS, imageEnded, type Payment, type PaymentShare } from "@slashit/core";
+import { canBeGiven, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow, ToggleRow } from "../../components/card";
 import { Intro } from "../../components/intro";
+import { NoteField } from "../../components/note-field";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Screenshot } from "../../components/screenshot";
-import { piecesOf, SplitBar } from "../../components/split-bar";
+import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
 import { useColors } from "../../components/theme";
 import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
@@ -20,20 +22,23 @@ import { feel } from "../../lib/haptics";
 import { pickPicture } from "../../lib/pick";
 import { fromLink } from "../../lib/picture";
 import { useAction } from "../../lib/use-action";
+import { useMe } from "../../lib/session";
 import { useLoad } from "../../lib/use-load";
 
 export default function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, error, reload, set } = useLoad(() => api.payment(id), id);
-  return data ? <Details payment={data} onChange={set} /> : <Loading error={error} retry={reload} />;
+  return data ? <Details payment={data} onChange={set} reload={reload} /> : <Loading error={error} retry={reload} />;
 }
 
-function Details({ payment, onChange }: { payment: Payment; onChange: (payment: Payment) => void }) {
+function Details({ payment, onChange, reload }: { payment: Payment; onChange: (payment: Payment) => void; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
+  const me = useMe();
   const { startFromPayment } = useDraft();
   const { busy, error, run } = useAction();
   const picture = useAction();
+  const [note, setNote] = useState("");
   const { payer, image, given = false } = payment;
 
   const setPaid = (share: PaymentShare, paid: boolean) =>
@@ -58,7 +63,6 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
     // Paying it as well would be paying twice, so that takes a second look.
     if (!share.settledAt && !share.claim && share.cutPaise && friendOf(share)) {
       const answer = await ask(share.cutPaise >= share.amountPaise ? "Already adjusted" : `Only ${formatRupees(share.amountPaise - share.cutPaise)} is left`, `You and ${payer.isMe ? share.name : payer.name} owe each other, so ${formatRupees(share.cutPaise)} of this needs no paying.`, "Show me", { no: "Mark as paid" });
-      if (answer === null) return;
       if (answer) return showSum(share);
     }
     await setPaid(share, !share.settledAt && share.claim?.by !== "you");
@@ -81,6 +85,23 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
     });
   /** Only the two it is between can say what it was. */
   const canSay = payment.given !== undefined && (payer.isMe || !!myShare) && canBeGiven({ ...payment, groupId: payment.group?.id ?? null });
+  /** The one who got the money, when a bill was split with them as well. Then it may be theirs, and no bill at all. */
+  const gotIt = payer.isMe && !given && !canSay && payment.given !== undefined && payment.shares.every((share) => share.personId && !share.settledAt && !share.claim) ? sentTo(payment.payee ?? "", payment.shares) : null;
+  async function makeGiven({ personId, name }: PaymentShare) {
+    const others = payment.shares.length > 1 ? ` The others owe you nothing for it.` : "";
+    if (!(await ask(`Was this money for ${name}?`, `${name} then has all of it, for your share of bills.${others}`, "Gave money"))) return;
+    const { amountPaise, payee, note, paidAt, upiRef, sourceApp } = payment;
+    await run(async () => {
+      onChange(await api.updatePayment(payment.id, { amountPaise, payee: payee ?? "", note: note ?? "", paidAt, upiRef, sourceApp, groupId: null, shares: [{ personId: personId!, amountPaise }], given: true }));
+      feel.done();
+    });
+  }
+  const saveNote = (text: string) =>
+    text.trim() &&
+    run(async () => {
+      onChange(await api.setNote(payment.id, text.trim()));
+      feel.done();
+    });
   const canMark = (share: PaymentShare) => payer.isMe || share.isMe;
   const remove = async () => {
     if (!(await ask("Delete this payment?", "It's gone for everyone. You can't undo this.", "Delete", { danger: true }))) return;
@@ -115,7 +136,7 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
   /** What a friend says, and waits for me to answer. */
   const questions = [
     ...payment.shares.filter((share) => share.claim?.forMe).map((share) => <Question key={share.id} title={claimText(payer.isMe ? share.name : payer.name, payer.isMe ? share.amountPaise : -share.amountPaise, given)} text={silenceText(share.claim!.until, given)} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setPaid(share, yes)} />),
-    ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
+    ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} text={!given && sentTo(payment.payee ?? "", [me]) ? `${payer.name} sent this to you. Say no if it was only money for you, and not a bill.` : undefined} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
   ];
   const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];
   return (
@@ -125,14 +146,15 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
         !myShare || myShare.settledAt || myShare.claim || (given && !myShare.cutPaise) ? null : myShare.cutPaise && payer.key ? (
           <Action label={given ? "See how it was used" : "See what's left to pay"} onPress={() => showSum(myShare)} />
         ) : (
-          <Repay to={{ name: payer.name, upiId: payer.upiId }} paise={myShare.amountPaise} titles={[payment.title]} onPaid={async () => (onChange(await api.setSettled(myShare.id, true)), feel.done())} />
+          <Repay to={{ name: payer.name, upiId: payer.upiId }} paise={myShare.amountPaise} titles={[payment.title]} what={{ payment: payment.id, share: myShare.id }} onPaid={reload} />
         )
       }
     >
       <View style={{ gap: 18 }}>
-        <Intro title={amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
+        <Intro title={amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
         {given ? null : <SplitBar pieces={piecesOf(payment)} />}
       </View>
+      {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}
       {questions.length ? (
         <Card marked title="Is this right?">
           {questions}
@@ -151,10 +173,11 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
         </Card>
       ) : null}
       <Card title={given ? "Who has it" : "Shares"} error={error} help={!payment.shares.some(canMark) ? null : given && payment.shares.every((share) => !share.settledAt && !share.claim) ? (payer.isMe ? `Bills that ${payment.shares[0]!.name} splits with you use it up.` : `Bills that you split with ${payer.name} use it up.`) : given ? "Tap to undo." : "Tap to mark as paid, or to undo."}>
-        {payment.payerPaise > 0 ? <ListRow title={payer.isMe ? "You" : payer.name} text="Paid the bill" value={formatRupees(payment.payerPaise)} valueColor={colors.soft} /> : null}
-        {payment.shares.map((share) => (
+        {payment.payerPaise > 0 ? <ListRow start={<Shade friend={null} />} title={payer.isMe ? "You" : payer.name} text="Paid the bill" value={formatRupees(payment.payerPaise)} valueColor={colors.soft} /> : null}
+        {payment.shares.map((share, i) => (
           <ListRow
             key={share.id}
+            start={given ? undefined : <Shade friend={i} />}
             title={share.isMe ? "You" : share.name}
             text={status(share)}
             ticked={share.settledAt !== null}
@@ -166,11 +189,11 @@ function Details({ payment, onChange }: { payment: Payment; onChange: (payment: 
         ))}
         {given ? payment.shares.filter((share) => canMark(share) && !share.settledAt && !share.claim && !share.cutPaise).map((share) => <ListRow key="clear" title="Clear it" text="All spent, or paid back" color={colors.accent} onPress={busy ? undefined : () => clear(share)} />) : null}
       </Card>
-      {canSay || payment.group || payment.payee || payment.upiRef ? (
+      {canSay || gotIt || payment.group || payment.upiRef ? (
         <Card title="Details">
+          {gotIt ? <ToggleRow title="Money given, not a bill" text={`It went to ${gotIt.name}`} value={false} disabled={busy} onChange={() => makeGiven(gotIt)} /> : null}
           {canSay ? <ToggleRow title="Money given, not a bill" text="Used for bills later. Not your spending" value={given} disabled={busy} onChange={setGiven} /> : null}
           {payment.group ? <ListRow title="Group" text={payment.group.name} /> : null}
-          {payment.payee ? <ListRow title="Paid to" text={payment.payee} /> : null}
           {payment.upiRef ? <ListRow title="UPI reference" text={payment.upiRef} /> : null}
         </Card>
       ) : null}

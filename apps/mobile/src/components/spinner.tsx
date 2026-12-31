@@ -3,7 +3,8 @@ import { Image } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from "react-native-reanimated";
 
 const COIN = require("../../assets/images/opening/coin.png");
-const SIZE = 52;
+/** Large enough to be the one thing on a page that is loading. */
+const SIZE = 104;
 
 /** The coin, turned by hand: 1 is one full turn. */
 export function Coin({ turn, size = SIZE }: { turn: SharedValue<number>; size?: number }) {

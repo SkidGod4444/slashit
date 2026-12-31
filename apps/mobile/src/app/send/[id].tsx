@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
 import { Loading, Page } from "../../components/screen";
-import { piecesOf, SplitBar } from "../../components/split-bar";
+import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
 import { useColors } from "../../components/theme";
 import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
@@ -53,8 +53,8 @@ function SendList({ payment }: { payment: Payment }) {
       {picture}
       <SplitBar pieces={piecesOf(payment)} caption={`${amountFor(payment)}, saved`} />
       <Card title="One by one">
-        {payment.shares.map((share) => (
-          <ListRow key={share.id} title={share.name} text={status(share)} value={formatRupees(share.amountPaise)} state={cutText(share.amountPaise, share.cutPaise)} valueColor={(share.cutPaise ?? 0) >= share.amountPaise ? colors.soft : colors.accent} onPress={() => sendOne(share)} />
+        {payment.shares.map((share, i) => (
+          <ListRow key={share.id} start={<Shade friend={i} />} title={share.name} text={status(share)} value={formatRupees(share.amountPaise)} state={cutText(share.amountPaise, share.cutPaise)} valueColor={(share.cutPaise ?? 0) >= share.amountPaise ? colors.soft : colors.accent} onPress={() => sendOne(share)} />
         ))}
       </Card>
       <Card title="All together" error={error}>

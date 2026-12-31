@@ -1,5 +1,5 @@
 /** One open share between two people. Above zero is what the other one owes me, below zero what I owe them. */
-export type OpenShare = { id: string; /** The group it was made for, or null. */ groupId: string | null; paise: number; paidAt: string };
+export type OpenShare = { id: string; /** The group it was made for, or null. */ groupId: string | null; paise: number; paidAt: string; /** Money given, and not a bill. */ given?: boolean };
 
 const sum = (shares: OpenShare[]) => shares.reduce((total, { paise }) => total + paise, 0);
 const oldestFirst = (a: { paidAt: string; id: string }, b: { paidAt: string; id: string }) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id);
@@ -10,16 +10,18 @@ const oldestFirst = (a: { paidAt: string; id: string }, b: { paidAt: string; id:
  *
  * First everything in one group is taken together, so a group where only one of the two owes something stays as it is unless
  * the other one owes something elsewhere. Then groups are cleared before what was split outside of them, and the oldest goes
- * first. Both of them get the same answer, each with their own sign.
+ * first. Money given comes after every bill, so it only counts as used once the bills on its side are cleared. Both of them
+ * get the same answer, each with their own sign.
  */
 export function cutShares(shares: OpenShare[]): Map<string, number> {
-  const places = [...Map.groupBy([...shares].sort(oldestFirst), (share) => share.groupId)].map(([groupId, all]) => ({ groupId, all, net: sum(all) }));
+  // Money that each of the two gave is apart from the bills, and from what the other one gave.
+  const places = [...Map.groupBy([...shares].sort(oldestFirst), ({ given, paise, groupId }) => (given ? Math.sign(paise) : groupId))].map(([key, all]) => ({ turn: typeof key === "number" ? 2 : key === null ? 1 : 0, all, net: sum(all) }));
   const total = sum(shares);
   const cuts = new Map<string, number>();
   /** What is cut of the places on the side that owes more. The other side goes completely. */
   let budget = places.reduce((most, { net }) => most + (net * total <= 0 ? Math.abs(net) : 0), 0);
-  // Those outside groups come last. Otherwise the order is that of the oldest share, which sorting has done already.
-  for (const { all, net } of places.toSorted((a, b) => Number(a.groupId === null) - Number(b.groupId === null))) {
+  // Within a turn the order is that of the oldest share, which sorting has done already.
+  for (const { all, net } of places.toSorted((a, b) => a.turn - b.turn)) {
     const paid = net * total <= 0 ? Math.abs(net) : Math.min(budget, Math.abs(net));
     if (net * total > 0) budget -= paid;
     const left = Math.abs(net) - paid;

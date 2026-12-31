@@ -27,12 +27,14 @@ const ICONS: Record<GroupIcon, ImageRequireSource> = {
   cart: require("../../assets/images/groups/cart.png"),
   car: require("../../assets/images/groups/car.png"),
   plane: require("../../assets/images/groups/plane.png"),
+  health: require("../../assets/images/groups/health.png"),
   people: require("../../assets/images/groups/people.png"),
 };
 
 /** A group's icon on an orange tile, like the app's own. It jumps when another icon takes its place. */
-export function GroupBadge({ name, size, onOrange }: { name: string; size: number; onOrange?: boolean }) {
-  const icon = groupIcon(name);
+export const GroupBadge = ({ name, ...look }: { name: string; size: number; onOrange?: boolean }) => <IconBadge icon={groupIcon(name)} {...look} />;
+
+export function IconBadge({ icon, size, onOrange }: { icon: GroupIcon; size: number; onOrange?: boolean }) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, { width: size, height: size, borderRadius: size * 0.32 }, onOrange ? styles.glass : styles.orange]}>
       <Animated.View key={icon} entering={ZoomIn.springify(BOUNCE.duration).dampingRatio(BOUNCE.dampingRatio)}>
@@ -41,6 +43,22 @@ export function GroupBadge({ name, size, onOrange }: { name: string; size: numbe
     </View>
   );
 }
+
+/** What buttons and the cards of a friend show, drawn in the same way. They come from assets/logo/buttons. */
+const STARTS = {
+  friend: require("../../assets/images/buttons/friend.png"),
+  ticket: require("../../assets/images/buttons/ticket.png"),
+  swap: require("../../assets/images/buttons/swap.png"),
+  people: ICONS.people,
+  cart: ICONS.cart,
+  coin: ICONS.coin,
+} satisfies Record<string, ImageRequireSource>;
+export type Start = keyof typeof STARTS;
+export const StartBadge = ({ icon, size }: { icon: Start; size: number }) => (
+  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
+    <Image source={STARTS[icon]} fadeDuration={0} style={{ width: size * 0.74, height: size * 0.74 }} />
+  </View>
+);
 
 /** The orange panel at the top of a group, cut by the slash. */
 export function GroupCover({ children }: { children: ReactNode }) {

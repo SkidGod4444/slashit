@@ -1,16 +1,10 @@
-import { formatRupees, type Claim, type Me } from "@slashit/core";
+import { formatRupees, titleOf, type Claim, type Me } from "@slashit/core";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { logged } from "./history";
 import { leaveNotice } from "./notices";
 import { notices, payments, people, shares } from "./schema";
-
-const UNNAMED = "Payment";
-/** The payee of money given is the friend, whom everyone can see anyway. */
-export const titleOf = (row: { note: string | null; payee: string | null; given: boolean }) => row.note ?? (row.given ? "Money given" : row.payee) ?? UNNAMED;
-/** " for Dinner", or nothing when the payment has no name. */
-export const forTitle = (title: string) => (title === UNNAMED ? "" : ` for ${title}`);
 
 /** How long someone has to say that they did not pay what the other one has marked as received. */
 export const ANSWER_DAYS = 7;

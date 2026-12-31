@@ -1,4 +1,4 @@
-import { INVITE_LENGTH, INVITE_LETTERS, readInvite, type Group, type GroupDetail, type GroupMember, type GroupPayment, type Invite, type Me } from "@slashit/core";
+import { INVITE_LENGTH, INVITE_LETTERS, readInvite, titleOf, type Group, type GroupDetail, type GroupMember, type GroupPayment, type Invite, type Me } from "@slashit/core";
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -9,7 +9,6 @@ import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
-import { titleOf } from "./shares";
 
 const MOST = 50;
 const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS[randomInt(INVITE_LETTERS.length)]).join("");

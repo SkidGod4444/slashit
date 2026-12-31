@@ -10,7 +10,6 @@ import { Text } from "../components/text";
 import { useColors } from "../components/theme";
 import { api, RequestError } from "../lib/api";
 import { formatDay } from "../lib/format";
-import { feel } from "../lib/haptics";
 import { useLoad } from "../lib/use-load";
 import { forgetLink } from "../lib/waiting-link";
 
@@ -32,8 +31,8 @@ const find = (code: string) =>
 const Gone = () => <Message close bar="Repay" title="This link does not work" text="Ask your friend to send it again." />;
 
 function Linked({ code }: { code: string }) {
-  const { data, error, reload, set } = useLoad(() => find(code), code);
-  if (data) return <Owed code={code} request={data} onChange={set} />;
+  const { data, error, reload } = useLoad(() => find(code), code);
+  if (data) return <Owed code={code} request={data} reload={reload} />;
   if (data === null) return <Gone />;
   if (!error) return <Message close bar="Repay" busy />;
   return (
@@ -43,7 +42,7 @@ function Linked({ code }: { code: string }) {
   );
 }
 
-function Owed({ code, request, onChange }: { code: string; request: PayRequest; onChange: (request: PayRequest) => void }) {
+function Owed({ code, request, reload }: { code: string; request: PayRequest; reload: () => Promise<void> }) {
   const router = useRouter();
   const colors = useColors();
   const { to, people } = request;
@@ -89,10 +88,8 @@ function Owed({ code, request, onChange }: { code: string; request: PayRequest; 
             to={{ name: to.name, upiId: to.upiId }}
             paise={netPaise}
             titles={unpaid.filter((item) => item.direction === "owe").map((item) => item.title)}
-            onPaid={async () => {
-              onChange(await api.payRequestPaid(code, person.personId));
-              feel.done();
-            }}
+            what={{ code, person: person.personId }}
+            onPaid={reload}
           />
         ) : (
           <Action label="Done" variant={netPaise > 0 ? "outlined" : "filled"} onPress={() => router.dismissTo("/")} />

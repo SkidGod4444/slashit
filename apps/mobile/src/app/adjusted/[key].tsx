@@ -6,7 +6,7 @@ import { Card, ListRow } from "../../components/card";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
-import { placesOf, sidesOf } from "../../lib/adjusted";
+import { placesOf, sidesOf, standing } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { signed } from "../../lib/history";
 import { useLoad } from "../../lib/use-load";
@@ -18,14 +18,14 @@ export default function AdjustedScreen() {
   return data ? <Sum friend={data} fromFriend={from === "friend"} /> : <Loading error={error} retry={reload} />;
 }
 
-function Sum({ friend: { key, name, items }, fromFriend }: { friend: FriendDetail; fromFriend: boolean }) {
+function Sum({ friend: { key, name, items, onlyGiven }, fromFriend }: { friend: FriendDetail; fromFriend: boolean }) {
   const router = useRouter();
   const colors = useColors();
   const { owed, owe, adjustedPaise, leftPaise } = sidesOf(items);
   const places = placesOf(items);
   const tint = (paise: number) => (paise > 0 ? colors.accent : paise < 0 ? colors.owe : colors.soft);
   const count = (many: number) => (many === 1 ? "1 payment" : `${many} payments`);
-  const result = leftPaise > 0 ? `${name} owes you` : leftPaise < 0 ? `You owe ${name}` : "Nothing left to pay";
+  const result = leftPaise ? standing(name, leftPaise, onlyGiven) : "Nothing left to pay";
   return (
     <Page title="How it adds up" footer={fromFriend ? null : <Action label={`Open ${name}`} onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} />}>
       <View accessible style={styles.header}>
@@ -34,8 +34,8 @@ function Sum({ friend: { key, name, items }, fromFriend }: { friend: FriendDetai
         {adjustedPaise ? <Text style={styles.why}>{`You and ${name} owe each other. ${formatRupees(adjustedPaise)} is the same on both sides, so nobody pays it.`}</Text> : null}
       </View>
       <Card title="In all">
+        <ListRow title={`${name} spent for you`} text={count(owe.count)} value={formatRupees(owe.paise)} valueColor={tint(-owe.paise)} />
         <ListRow title={`${name} owes you`} text={count(owed.count)} value={formatRupees(owed.paise)} valueColor={tint(owed.paise)} />
-        <ListRow title={`You owe ${name}`} text={count(owe.count)} value={formatRupees(owe.paise)} valueColor={tint(-owe.paise)} />
         <ListRow title="Adjusted" text="Taken off both sides" value={formatRupees(adjustedPaise)} valueColor={colors.soft} />
         <ListRow title={result} value={formatRupees(Math.abs(leftPaise))} valueColor={tint(leftPaise)} />
       </Card>

@@ -1,4 +1,5 @@
 import { INVITE_LETTERS } from "./invite";
+import { toWhom } from "./title";
 
 /**
  * The code at the end of a link that asks someone to pay back. Whoever has it and is signed in sees what is owed, so it is
@@ -17,7 +18,7 @@ export function readPayLink(text: string): string | null {
 /** UPI allows 50 letters, and some apps refuse a payment with anything unusual in its note. */
 const NOTE_MOST = 50;
 export function upiNote(titles: string[]): string {
-  const plain = [...new Set(titles.map((title) => title.normalize("NFKD").replace(/[^A-Za-z0-9 .-]+/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean))];
+  const plain = [...new Set(titles.map((title) => (toWhom(title) ?? title).normalize("NFKD").replace(/[^A-Za-z0-9 .-]+/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean))];
   let note = "";
   for (const [i, title] of plain.entries()) {
     const longer = note ? `${note} and ${title}` : title;

@@ -4,28 +4,34 @@ import { AppState, Share } from "react-native";
 import { handoff, type PhoneApp } from "../../modules/handoff";
 import { ask, tell } from "../lib/dialogs";
 import { feel } from "../lib/haptics";
-import { clearCode, keepApp, lastApp, payers, SCANNERS, wayInto } from "../lib/pay";
+import { keepApp, lastApp, payers, SCANNERS, wayInto } from "../lib/pay";
+import { confirmRepayment, holdRepayment, isPassing, type Repaid, type Repayment } from "../lib/repayment";
+import { useMe } from "../lib/session";
 import { useAction } from "../lib/use-action";
 import { Action } from "./action";
 import { pickApp } from "./app-sheet";
+import { didItGoThrough, setAsking } from "./ask-repaid";
 import { useDrawing } from "./drawn";
 import { PayCode } from "./pay-code";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
-type Props = { to: { name: string; upiId: string | null }; paise: number; /** What it is for, which goes into the payment's note. */ titles: string[]; /** They say that it went through. */ onPaid: () => Promise<void> };
+type Props = { to: { name: string; upiId: string | null }; paise: number; /** What it is for, which goes into the payment's note. */ titles: string[]; /** It is their money, kept for bills. It can go back, but nobody has to pay it. */ kept?: boolean; what: Repaid; /** They say that it went through, and it is marked as paid. */ onPaid: () => Promise<void> };
 
 /** Pays someone in one of the phone's UPI apps, with a QR code that has everything in it. The app that worked last time is taken again. */
-export function Repay({ to: { name, upiId }, paise, titles, onPaid }: Props) {
+export function Repay({ to: { name, upiId }, paise, titles, kept, what, onPaid }: Props) {
+  const { id: userId } = useMe();
   const { busy, error, run } = useAction();
   const colors = useColors();
   const { draw, picture } = useDrawing();
   const amount = formatRupees(paise);
 
-  /** Hands the payment to the app. Null when they stop on the way, and false when they want another app. */
-  async function handOver(app: PhoneApp, id: string, code: () => Promise<string>): Promise<boolean | null> {
+  /** Hands the payment to the app. False when they want another one. Just before that, it is written down that there is something to ask. */
+  async function handOver(app: PhoneApp, id: string, code: () => Promise<string>, hold: () => void): Promise<boolean> {
     if (wayInto(app.id, paise) === "shared") {
-      await handoff!.send(app.id, null, await code(), null);
+      const picture = await code();
+      hold();
+      await handoff!.send(app.id, null, picture, null);
       return true;
     }
     const drawn = wayInto(app.id, paise) === "gallery" ? await code() : undefined;
@@ -35,7 +41,10 @@ export function Repay({ to: { name, upiId }, paise, titles, onPaid }: Props) {
     const answer = saved
       ? await ask(`Pick this in ${app.name}`, scanner ? `Tap ${scanner.button}. It's your newest picture.` : "Tap Scan, then the gallery. It's your newest picture.", `Open ${app.name}`, { no: "Other app", picture: drawn })
       : await ask("UPI ID copied", `Paste it in ${app.name} and type ${amount}.${paise > QR_MOST_PAISE ? ` QR pictures work only up to ${formatRupees(QR_MOST_PAISE)}.` : ""}`, `Open ${app.name}`, { no: "Other app" });
-    if (answer) await handoff!.open(app.id, scanner?.link ?? null);
+    if (answer) {
+      hold();
+      await handoff!.open(app.id, scanner?.link ?? null);
+    }
     return answer;
   }
 
@@ -57,28 +66,37 @@ export function Repay({ to: { name, upiId }, paise, titles, onPaid }: Props) {
         app ??= await pickApp(`Pay ${amount} with`, apps, { label: "Copy UPI ID", onPress: () => void copy() });
         if (!app) return;
         const back = returned();
-        const opened = await handOver(app, upiId, code).catch(() => undefined);
-        if (opened) {
-          await back.wait;
-          break;
+        const repayment: Repayment = { userId, app: app.id, name, paise, what };
+        setAsking(true);
+        try {
+          const opened = await handOver(app, upiId, code, () => holdRepayment(repayment)).catch(() => null);
+          if (opened) {
+            await back.wait;
+            // A UPI app does not tell anyone else for certain whether a payment went through.
+            if (!(await didItGoThrough(repayment))) return;
+            const waits = await confirmRepayment(repayment).then(() => false, (problem) => {
+              if (isPassing(problem)) return true;
+              throw problem;
+            });
+            // They have paid, so nothing here may look as if they should do it again.
+            if (waits) return tell("No internet", "It's marked as paid as soon as you're online.");
+            feel.done();
+            return await onPaid();
+          }
+          holdRepayment(null);
+          if (opened === null) return keepApp(null), tell(`${app.name} did not open`, "Try another app.");
+        } finally {
+          back.stop();
+          setAsking(false);
         }
-        back.stop();
-        if (opened === null) return;
-        if (opened === undefined) return keepApp(null), tell(`${app.name} did not open`, "Try another app.");
         app = null;
       }
-      // A UPI app does not tell anyone else for certain whether a payment went through.
-      const paid = await ask("Did it go through?", `${amount} to ${name}`, "Yes, paid", { no: "Not yet" });
-      if (paid !== null) keepApp(paid ? app.id : null);
-      if (!paid) return;
-      clearCode();
-      await onPaid();
     });
   return (
     <>
       {picture}
       {error ? <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, textAlign: "center", color: colors.alert }}>{error}</Text> : null}
-      <Action label={`Repay ${amount}`} disabled={busy} onPress={start} />
+      {kept ? <Action variant="text" label={`Give back ${amount}`} disabled={busy} onPress={start} /> : <Action label={`Repay ${amount}`} disabled={busy} onPress={start} />}
     </>
   );
 }

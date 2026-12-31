@@ -5,7 +5,7 @@ import { roundRupees } from "../lib/format";
 import { Faces } from "./faces";
 import { GroupBadge } from "./group-look";
 import { Press } from "./motion";
-import { SmallButton } from "./small-button";
+import { StartButton } from "./small-button";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -19,8 +19,8 @@ export function Groups({ groups }: { groups: Group[] }) {
         <Text accessibilityRole="header" style={[styles.heading, { color: colors.ink }]}>
           Groups
         </Text>
-        <SmallButton label="Join" name="Join a group with a code" onPress={() => router.push("/join")} />
-        <SmallButton label="New group" onPress={() => router.push("/new-group")} />
+        <StartButton icon="ticket" label="Join" name="Join a group with a code" onPress={() => router.push("/join")} />
+        <StartButton icon="people" label="New group" onPress={() => router.push("/new-group")} />
       </View>
       {groups.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.cards}>

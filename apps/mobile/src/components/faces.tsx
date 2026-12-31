@@ -7,10 +7,10 @@ import { useColors } from "./theme";
 
 const MOST = 4;
 
-export type Someone = { name: string; photo?: string | null };
+export type Someone = { name: string; photo?: string | null; /** A colour around it, that stands for them somewhere else on the page. */ ring?: string };
 
 /** Someone's picture, or their first letter as long as there is none to show. */
-export function Face({ name, photo, size, color, letter }: Someone & { size: number; /** Behind the letter. */ color?: string; letter?: string }) {
+export function Face({ name, photo, ring, size, color, letter }: Someone & { size: number; /** Behind the letter. */ color?: string; letter?: string }) {
   const colors = useColors();
   const picture = photo ? fromLink(photo) : null;
   /** The picture that could be loaded. The letter goes away then, because a picture can be see-through. */
@@ -23,6 +23,7 @@ export function Face({ name, photo, size, color, letter }: Someone & { size: num
         </Text>
       )}
       {picture ? <Image source={picture} onLoad={() => setLoaded(picture.cacheKey)} contentFit="cover" cachePolicy="memory-disk" style={StyleSheet.absoluteFill} /> : null}
+      {ring ? <View style={[StyleSheet.absoluteFill, { borderRadius: size / 2, borderWidth: 3, borderColor: ring }]} /> : null}
     </View>
   );
 }

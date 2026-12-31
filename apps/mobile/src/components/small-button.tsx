@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { StartBadge, type Start } from "./group-look";
 import { Press } from "./motion";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
@@ -13,6 +14,20 @@ export function SmallButton({ label, name = label, filled, disabled, onPress }: 
   );
 }
 
+/** The same with a drawing, for a friend or a group to add. It is a little larger, because it starts something new. */
+export function StartButton({ icon, label, name = label, onPress }: { icon: Start; label: string; name?: string; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Press accessibilityLabel={name} hitSlop={4} onPress={onPress} style={[sheet, styles.start]}>
+      <StartBadge icon={icon} size={32} />
+      <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "700", color: colors.ink }}>
+        {label}
+      </Text>
+    </Press>
+  );
+}
+
 const styles = StyleSheet.create({
+  start: { height: 46, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 7, paddingRight: 15, borderRadius: 23 },
   button: { height: 40, justifyContent: "center", paddingHorizontal: 16, borderRadius: 20 },
 });

@@ -16,6 +16,22 @@ export function sidesOf(items: BalanceItem[]) {
   return { owed, owe, adjustedPaise: Math.min(owed.paise, owe.paise), leftPaise: owed.paise - owe.paise };
 }
 
+type Part = { label: string; paise: number; /** Whose money it was. */ side: "theirs" | "mine" | "none" };
+/** Three figures about a friend that add up to what is left between the two. Once everything is paid, they look back on all of it. */
+export function summaryOf(items: BalanceItem[]): [Part, Part, Part] {
+  const { owed, owe, adjustedPaise } = sidesOf(items);
+  if (owed.count + owe.count) return [{ label: "Spent for you", paise: owe.paise, side: "theirs" }, { label: "Owes you", paise: owed.paise, side: "mine" }, { label: "Adjusted", paise: adjustedPaise, side: "none" }];
+  const all = (direction: BalanceItem["direction"]) => sum(items.filter((item) => item.direction === direction).map((item) => item.amountPaise));
+  return [{ label: "Spent for you", paise: all("owe"), side: "theirs" }, { label: "You spent", paise: all("owed"), side: "mine" }, { label: "Left", paise: 0, side: "none" }];
+}
+
+/** Who has to pay whom, above the amount. When all that is left is money given, it says who has it, because nobody has to pay it. */
+export function standing(name: string, paise: number, onlyGiven = false): string {
+  if (!paise) return `You and ${name} are settled`;
+  if (onlyGiven) return paise > 0 ? `Your money with ${name}` : `${name}'s money with you`;
+  return paise > 0 ? `${name} owes you` : `You owe ${name}`;
+}
+
 export type Place = { groupId: string | null; /** Null outside of groups. */ name: string | null; netPaise: number; leftPaise: number };
 /** What is open in each group and outside of them, and what is left of it. Groups come first. */
 export function placesOf(items: BalanceItem[]): Place[] {
