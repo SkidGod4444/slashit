@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, expect, test } from "bun:test";
-import { matchRepayment, parsePayment, readRepayment, type Person, type RepaymentReceipt } from "@slashit/core";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { makeSeen, matchRepayment, parsePayment, readRepayment, type Person, type Reading, type RepaymentReceipt } from "@slashit/core";
+import { repayments } from "../src/schema";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -112,4 +113,52 @@ test("a receipt from a shop is split as before, and only once", async () => {
   const { status, body } = await split();
   expect(status).toBe(200);
   expect((await split()).body).toMatchObject({ error: "duplicate", paymentId: body.id });
+});
+
+describe("the screenshot of a repayment", () => {
+  const lines = [{ text: "To Asha", x: 0.1, y: 0.05, width: 0.7, height: 0.025 }, { text: "₹320", x: 0.1, y: 0.1, width: 0.7, height: 0.05 }];
+  const reading: Reading = { ...makeSeen(lines, parsePayment(lines)), checked: true, reader: "mlkit", phone: "Pixel 9", app: "0.1.1", timeZone: "Asia/Kolkata" };
+  const picture = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+  const address = `/repayments/${receipt.upiRef}/image`;
+  const kept = () => [...t.storage.kept.keys()];
+
+  test("is kept to learn from, with what was read in it and what was confirmed", async () => {
+    await create();
+    const { path, body } = await proposal(dev);
+    expect((await dev.callNew("POST", path, { ...body, reading })).status).toBe(204);
+    expect((await dev.callNew("PUT", address, picture)).status).toBe(204);
+    const [row] = await t.db.select().from(repayments);
+    expect(row).toMatchObject({ userId: dev.me.id, reading, saved: { amountPaise: 32000, name: "Asha", received: false } });
+    expect(kept()).toEqual([`images/${row!.image}`]);
+    // Sent again after a lost answer, it takes the place of the first one.
+    expect((await dev.callNew("PUT", address, picture)).status).toBe(204);
+    expect(kept()).toHaveLength(1);
+    // Friends never get to it.
+    for (const about of ["/activity", "/balances", `/balances/p_${friend.id}`, `/balances/p_${friend.id}/history`, "/notices"]) expect(JSON.stringify((await asha.callNew("GET", about)).body)).not.toContain("files.test/images");
+  });
+
+  test("is taken only from the one who used it", async () => {
+    await create();
+    expect((await dev.callNew("PUT", address, picture)).status).toBe(404);
+    const { path, body } = await proposal(dev);
+    expect((await dev.callNew("POST", path, body)).status).toBe(204);
+    expect((await stranger.callNew("PUT", address, picture)).status).toBe(404);
+    expect((await asha.callNew("PUT", address, picture)).status).toBe(404);
+    expect((await t.call("PUT", address, picture)).status).toBe(401);
+    expect(kept()).toEqual([]);
+  });
+
+  test("never holds up the repayment", async () => {
+    await create();
+    const { path, body } = await proposal(dev);
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    expect((await dev.callNew("POST", path, { ...body, reading: { lines: "wrong" } })).status).toBe(204);
+    t.storage.state.down = true;
+    expect((await dev.callNew("PUT", address, picture)).body.error).toBe("server_error");
+    t.storage.state.down = false;
+    quiet.mockRestore();
+    expect((await dev.callNew("PUT", address, picture)).status).toBe(204);
+    expect(await t.db.select({ reading: repayments.reading }).from(repayments)).toEqual([{ reading: null }]);
+    expect((await dev.callNew("GET", "/balances")).body).toMatchObject({ friends: [{ netPaise: -32000, restPaise: 0 }] });
+  });
 });
