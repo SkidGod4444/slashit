@@ -2,7 +2,8 @@ import { matchRepayment, type Me, type RepaymentInput, type RepaymentOptions, ty
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { entries, findFriend, net } from "./balances";
 import type { Db } from "./db";
-import { HttpError } from "./errors";
+import { HttpError, notFound } from "./errors";
+import { replacePicture, type Files } from "./files";
 import { holdLists, listPeople } from "./people";
 import { payments, repayments, shares, users } from "./schema";
 import { markPaid } from "./shares";
@@ -56,7 +57,22 @@ export async function repay(db: Db, me: Me, key: string, input: RepaymentInput, 
     const options = await repaymentOptions(tx, me, input);
     const match = matchRepayment(input, options.choices);
     if (match?.key !== key || match.shareIds.join() !== ids.join()) throw changed();
-    await tx.insert(repayments).values({ userId: me.id, upiRef: input.upiRef });
+    const { upiRef, amountPaise, name, received, reading } = input;
+    await tx.insert(repayments).values({ userId: me.id, upiRef, reading, saved: { amountPaise, name, received } });
     await markPaid(tx, me, ids, now, { confirms: true, all: true });
   });
+}
+
+/** The screenshot comes after the repayment, so that one that does not get through never holds it up. No answer ever has it. */
+export async function keepReceipt(db: Db, files: Files | undefined, me: Me, ref: string, bytes: Uint8Array) {
+  const mine = and(eq(repayments.userId, me.id), eq(repayments.upiRef, ref));
+  if (!(await db.$count(repayments, mine))) throw notFound();
+  await replacePicture(files, "image", bytes, (image) =>
+    db.transaction(async (tx) => {
+      const [old] = await tx.select({ image: repayments.image }).from(repayments).where(mine).for("update");
+      if (!old) throw notFound();
+      await tx.update(repayments).set({ image }).where(mine);
+      return old.image;
+    }),
+  );
 }

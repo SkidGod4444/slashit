@@ -1,11 +1,12 @@
 import { formatRupees, isSetUp, splitEqually, splitUnchecked, type Same } from "@slashit/core";
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
-import { api, errorText, RequestError } from "./api";
+import { api, errorText, passes, RequestError } from "./api";
 import { readScreenshot, STATUS_WARNINGS, toPayment, toReading, type Draft } from "./draft";
 import { keep, readKept, removeCopy } from "./files";
 import { nameList } from "./format";
 import { asFriend, friendsIn } from "./groups";
+import { sendReceipts } from "./receipts";
 import { askAbout, unclear } from "./sent-to";
 import { useSession } from "./session";
 
@@ -36,8 +37,6 @@ export type QuickSplit = {
 type Result = Pick<QuickSplit, "draft" | "step" | "text" | "paymentId" | "made" | "same">;
 export const LOOKS_SAME = "It looks like one that is saved already. Tap to say if it is.";
 const SPLIT_BEFORE = "This payment was split before. Tap to open it.";
-/** Errors that go away by themselves. */
-const PASSING = ["offline", "server_error", "signed_out"];
 
 const isOver = ({ step }: QuickSplit) => step === "saved" || step === "known";
 export const withWhom = (draft: Draft) => draft.group?.name ?? nameList(draft.split.friends.map((friend) => friend.person.name));
@@ -66,7 +65,7 @@ async function work({ draft: given, made }: QuickSplit): Promise<Result | null> 
     const { code, paymentId, same } = problem instanceof RequestError ? problem : { code: "", paymentId: undefined, same: undefined };
     if (same) return { draft, step: "check", same, text: LOOKS_SAME };
     if (code === "duplicate" && paymentId) return { draft, step: "known", paymentId, text: SPLIT_BEFORE };
-    if (PASSING.includes(code)) return { draft, step: "waiting", text: "SlashIt tries again by itself. Tap to try now." };
+    if (passes(problem)) return { draft, step: "waiting", text: "SlashIt tries again by itself. Tap to try now." };
     return { draft, step: "check", text: `${errorText(problem)}. Tap to check it.` };
   }
   return sendScreenshot(draft);
@@ -84,7 +83,7 @@ async function sendScreenshot(draft: Draft): Promise<Result | null> {
     const code = problem instanceof RequestError ? problem.code : "";
     // The payment was deleted since.
     if (code === "not_found") return null;
-    if (PASSING.includes(code)) return { ...saved, step: "waiting", text: "Its screenshot follows by itself. Tap to try now." };
+    if (passes(problem)) return { ...saved, step: "waiting", text: "Its screenshot follows by itself. Tap to try now." };
     return { ...saved, text: `${each}The screenshot could not be saved.` };
   }
 }
@@ -175,10 +174,12 @@ export function QuickSplitProvider({ children }: { children: ReactNode }) {
       for (const one of open()) if (one.step !== "check" && (tries.current.get(one.draft.id) ?? 0) < MOST_TRIES) void run(one.draft.id);
     };
     again();
+    void sendReceipts(userId);
     const timer = setInterval(again, RETRY);
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
       tries.current.clear();
+      void sendReceipts(userId);
       for (const one of open()) if (one.hidden) change(one.draft.id, { hidden: false });
       again();
     });

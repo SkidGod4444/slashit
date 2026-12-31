@@ -131,6 +131,7 @@ export const api = {
   /** Whose balance a screenshot of paying someone back may be about. */
   repaymentOptions: ({ upiRef, upiId }: RepaymentReceipt) => call<RepaymentOptions>("POST", "/repayments/check", { upiRef, upiId }),
   repay: (key: FriendKey, input: RepaymentInput) => call<void>("POST", `/balances/${key}/repay`, input),
+  saveReceipt: (upiRef: string, uri: string) => upload<void>(`/repayments/${upiRef}/image`, uri),
   payment: (id: string) => call<Payment>("GET", `/payments/${id}`),
   /** The payment that one that is not saved yet may be the same as. */
   same: (input: SameInput) => call<{ same: Same | null }>("POST", SAME, input),
@@ -158,5 +159,7 @@ export const api = {
   saveTelemetry: (telemetry: Telemetry) => call<void>("POST", "/telemetry", telemetry),
 };
 
+/** Errors that go away by themselves. */
+export const passes = (problem: unknown) => problem instanceof RequestError && ["offline", "server_error", "signed_out"].includes(problem.code);
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Try again");

@@ -12,13 +12,15 @@ import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
 import { HowTheyPay, useWho, Who } from "../components/who";
 import { api, RequestError } from "../lib/api";
-import { STATUS_WARNINGS, useDraft, type Draft } from "../lib/draft";
+import { STATUS_WARNINGS, toReading, useDraft, type Draft } from "../lib/draft";
 import { formatDay } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { hasSharedImage, takeSharedImage } from "../lib/incoming-share";
 import { useQuickSplits } from "../lib/quick-split";
 import { useSame } from "../lib/same";
+import { sendReceipt } from "../lib/receipts";
 import { sayWhatItWas } from "../lib/sent-to";
+import { useSession } from "../lib/session";
 import { useAction } from "../lib/use-action";
 import { useLoad } from "../lib/use-load";
 
@@ -73,10 +75,7 @@ export default function HandleShare() {
   );
 }
 
-/**
- * Whether the screenshot is of paying back all of what is open with a friend. The screenshot stays on the phone until that is
- * answered, and a repayment never uploads it.
- */
+/** Whether the screenshot is of paying back all of what is open with a friend. It stays on the phone until that is answered. */
 function useReceipt(draft: Draft) {
   const { reading, seen } = draft;
   const receipt = useMemo(() => (reading || !seen ? null : readRepayment(seen)), [reading, seen]);
@@ -105,8 +104,10 @@ function useReceipt(draft: Draft) {
 }
 
 /** What a screenshot of paying someone back asks, or null when it is one to split. */
-function Receipt({ failed, used, repaid, reload, splitInstead }: ReturnType<typeof useReceipt>) {
+function Receipt({ failed, used, repaid, reload, splitInstead, draft, onLeave }: ReturnType<typeof useReceipt> & { draft: Draft; onLeave: (draft: Draft) => void }) {
   const router = useRouter();
+  const { me } = useSession();
+  const { take } = useDraft();
   const { busy, error, run } = useAction();
   if (failed)
     return (
@@ -127,16 +128,19 @@ function Receipt({ failed, used, repaid, reload, splitInstead }: ReturnType<type
   const confirm = () =>
     run(async () => {
       try {
-        await api.repay(match.key, { ...receipt, shareIds: match.shareIds });
+        await api.repay(match.key, { ...receipt, shareIds: match.shareIds, reading: toReading(draft, true) });
       } catch (problem) {
         if (problem instanceof RequestError && (problem.code === "balance_changed" || problem.code === "repaid")) await reload();
         throw problem;
       }
+      const mine = take();
+      if (mine) onLeave(mine);
+      if (mine?.imageUri && me) sendReceipt({ userId: me.id, upiRef: receipt.upiRef, uri: mine.imageUri });
       feel.done();
       router.replace({ pathname: "/friend/[key]", params: { key: match.key } });
     });
   return (
-    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `This covers the full balance. ${match.name} will be asked to confirm.`}>
+    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `This covers the full balance. ${match.name} will be asked to confirm.\n\nSlashIt saves and learns from the screenshot. Friends can't see it.`}>
       <Action label={busy ? "Saving" : "Mark as paid"} disabled={busy} onPress={confirm} />
       <Action variant="text" label="Split instead" disabled={busy} onPress={splitInstead} />
     </Message>
@@ -188,7 +192,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
     });
 
   // Asked from here, so that whoever was picked in the meantime is still picked when it is split after all.
-  if (receipt.failed || receipt.used || receipt.repaid?.match) return <Receipt {...receipt} />;
+  if (receipt.failed || receipt.used || receipt.repaid?.match) return <Receipt {...receipt} draft={draft} onLeave={onLeave} />;
   return (
     <Page
       close
@@ -210,7 +214,7 @@ function Choose({ draft, onLeave, onHandOver }: { draft: Draft; onLeave: (draft:
       <View style={{ gap: 9 }}>
         <Shot draft={draft} />
         {same ? <SameNotice same={same} /> : null}
-        {saved ? null : <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>When you split, SlashIt saves it to learn from. Friends can't see it.</Text>}
+        {saved ? null : <Text style={{ paddingHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.soft }}>SlashIt saves and learns from it. Friends can't see it.</Text>}
       </View>
       {draft.amountGuesses.length && !saved ? <AmountGuesses guesses={draft.amountGuesses} value={draft.amountPaise} onPick={(amountPaise) => update({ amountPaise })} /> : null}
       {saved ? null : (

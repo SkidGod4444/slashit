@@ -14,7 +14,7 @@ import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
 import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, setNote, updatePayment } from "./payments";
-import { repay, repaymentOptions } from "./repayments";
+import { keepReceipt, repay, repaymentOptions } from "./repayments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { findSame } from "./same";
 import { answerNotice, setAgreed, setSettled } from "./shares";
@@ -98,7 +98,8 @@ const routes: Route[] = [
   { method: "GET", path: path("/.well-known/assetlinks.json"), open: async (c) => c.androidApps.map(({ id, print }) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: id, sha256_cert_fingerprints: [print] } })) },
   { method: "GET", path: path("/activity"), run: (c, me) => getActivity(c.db, me) },
   { method: "POST", path: path("/repayments/check"), run: async (c, me) => repaymentOptions(c.db, me, await c.body(repaymentLookupSchema)) },
-  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/repay"), run: async (c, me) => repay(c.db, me, c.params[0]!, await c.body(repaymentSchema), c.now) },
+  { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/repay"), run: async (c, me) => repay(c.db, me, c.params[0]!, await c.body(repaymentSchema, 256 * 1024), c.now) },
+  { method: "PUT", path: path("/repayments/(\\d{12})/image"), run: async (c, me) => keepReceipt(c.db, c.files, me, c.params[0]!, await c.picture()) },
   { method: "GET", path: path("/balances"), run: (c, me) => getBalances(c.db, me) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => getFriend(c.db, me, c.params[0]!) },
   { method: "GET", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/history"), run: (c, me) => getHistory(c.db, me, c.params[0]!) },

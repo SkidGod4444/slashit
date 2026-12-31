@@ -18,6 +18,12 @@ const name = z.string().trim().min(1, "Enter a name").max(60);
 const text = (max: number) => z.string().trim().max(max).nullish().transform((value) => value || null);
 const paise = z.number().int().positive().max(MAX_PAISE);
 
+/** Only for what comes from a picture. Something wrong with it must never stop anything from being saved, so it is left out then, and the log says which part it was. */
+const reading = readingSchema.optional().catch(({ error }) => {
+  console.error("Left out what was read in a picture. Wrong:", error.issues[0]?.path.join(".") || "all of it");
+  return undefined;
+});
+
 /** All of it is needed: friends find someone by the number, and pay them back with the UPI ID. */
 export const profileSchema = z.object({
   name,
@@ -60,11 +66,7 @@ export const paymentSchema = z
 export const newPaymentSchema = z
   .object({
     id: z.uuid(),
-    /** Only for a payment from a picture. Something wrong with it must never stop a split, so it is left out then, and the log says which part it was. */
-    reading: readingSchema.optional().catch(({ error }) => {
-      console.error("Left out what was read in a picture. Wrong:", error.issues[0]?.path.join(".") || "all of it");
-      return undefined;
-    }),
+    reading,
     /** False from an app that can ask when it looks like one that is saved already, and true once someone said that it is another one. */
     sure: z.boolean().optional(),
   })
@@ -81,10 +83,10 @@ export const sameSchema = z.object({
   upiRef: z.string().regex(/^\d{12}$/).nullable(),
   lines: readingSchema.shape.lines.optional(),
 });
-/** A screenshot can propose paying the whole balance. Only the reference is kept. */
+/** A screenshot can propose paying the whole balance. */
 export const repaymentLookupSchema = z.object({ upiRef: z.string().regex(/^\d{12}$/), upiId: profileSchema.shape.upiId.nullable() });
 export const repaymentReceiptSchema = repaymentLookupSchema.extend({ name, amountPaise: paise, received: z.boolean() });
-export const repaymentSchema = repaymentReceiptSchema.extend({ shareIds: z.array(z.uuid()).min(1).max(500) });
+export const repaymentSchema = repaymentReceiptSchema.extend({ shareIds: z.array(z.uuid()).min(1).max(500), reading });
 export type RepaymentReceipt = z.output<typeof repaymentReceiptSchema>;
 export type RepaymentInput = z.output<typeof repaymentSchema>;
 export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });

@@ -120,6 +120,13 @@
       "when": 1798704741286,
       "tag": "0016_repayment_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798721661636,
+      "tag": "0017_repayment_screenshots",
+      "breakpoints": true
     }
   ]
 }

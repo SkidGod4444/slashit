@@ -357,11 +357,12 @@ For a payment without a picture, everything is on one page, in the order people 
 
 ### Repayment from a shared screenshot
 
-<img src="images/repayment-prompt.png" width="250" alt="SlashIt asks whether you paid Test Friend back ₹320 and offers Mark as paid or Split instead.">
+<img src="images/repayment-prompt.png" width="250" alt="SlashIt asks whether you paid Meera Test back ₹280, says that it saves the screenshot, and offers Mark as paid or Split instead.">
 
 - Before a quick split can be saved, the phone checks the finished reading. It needs an exact amount in paise, a successful payment or money received, a clear name on the correct side and a twelve-digit UPI reference. A guess, a partial payment or a rounded amount stays in the usual split flow. Meanwhile people can already say who was with them, and that stays when it is split after all.
 - The app sends the reference and the other person's UPI ID when shown to check the signed-in person's balances. If an ID is present it must match. The phone compares the name ignoring case and extra spaces. Two matching names are ambiguous even if only one balance fits. The whole balance after cuts must match the direction and amount. A pending claim, disputed share or friend without an account rules it out.
-- One question asks “Paid Asha back ₹320?” or “Received ₹320 from Asha?” The person can choose to split instead. Marking it paid checks the shares and balance again and uses the usual confirmation, notices and history. It never saves a new payment or uploads the picture for a repayment.
+- One question asks “Paid Asha back ₹320?” or “Received ₹320 from Asha?” The person can choose to split instead. Marking it paid checks the shares and balance again and uses the usual confirmation, notices and history. It never saves a new payment.
+- The screenshot is kept to learn from, like that of a split (the owner's rule, 2026-12-31), and the question says so. It is sent after the repayment is saved. If it does not get through, the app tries again each time it is opened, without a word about it. When "Split instead" or the close button is tapped, nothing of the repayment is kept.
 - The server keeps the reference for the account that used it, even when the claim is later undone. That account cannot reuse it for a claim or a split. It is never shared with a friend.
 
 ### Review payment
@@ -518,9 +519,10 @@ The text reader is a local module because the existing community packages have n
 - **The goal** is a reader of our own that runs on the phone. It learns from payments that people save from a picture. There is no switch for it, or for the telemetry. The owner decided that on 2026-12-30.
 - **What one example has:** the picture in the bucket `images`, and one row in the table `readings` with every line the phone's text reader gave and where it stood, what the app understood, what was saved, which reader and phone and app version it was, and whether someone checked the details by hand. Only checked ones are safe as the right answer. A quick split saves what the app found by itself.
 - Who a payment was split with is in `shares` and `groups`, so a model that suggests friends can learn from those.
+- **Repayments too:** when someone marks a debt as paid from a screenshot, the picture goes into the same bucket. Its row in `repayments` has what the phone read and what the question said: the amount, the name, and whether the money was paid or received. That was confirmed by hand, so it counts as checked.
 - **Not kept:** pictures of splits that were never saved, and what the phone reads in a picture that is added to a payment later. That one can still be read again from the picture.
 - **Leaving the app is not deleting.** 30 days after everything is paid, the payer does not see the screenshot any more. The file and the row stay for training, and nothing removes them by itself. The app, the website and the README say so. The owner decided that on 2026-12-30.
-- **Deleting wins.** Deleting the picture of a payment, also one that has left the app, or deleting the payment, deletes the picture and the row. Nobody gets the row through the app. It never goes to Expo.
+- **Deleting wins.** Deleting the picture of a payment, also one that has left the app, or deleting the payment, deletes the picture and the row. The screenshot of a repayment is shown nowhere in the app, so it cannot be deleted there. Settings, the website and the README say so. Nobody gets the row through the app. It never goes to Expo.
 - The app says this where a picture is shared, checked and shown, and in Settings under "Payment pictures".
 - **Before a store release:** pictures hold names, UPI IDs and parts of account numbers, also of people who do not use SlashIt. Using them for training has to be in the privacy policy and the store forms, and India's data protection law may ask for a clear yes from each person. Get advice on that first.
 

@@ -1,4 +1,4 @@
-import { HISTORY_KINDS, type Reading } from "@slashit/core";
+import { HISTORY_KINDS, type Reading, type RepaymentReceipt } from "@slashit/core";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -273,12 +273,21 @@ export const telemetry = pgTable(
   (t) => [index("telemetry_user").on(t.userId, t.createdAt.desc())],
 ).enableRLS();
 
-/** A receipt already used by this account, even after a claim is answered or undone. */
+/**
+ * A receipt already used by this account, even after a claim is answered or undone. The picture and what the phone read in it are
+ * kept as with a payment, to train a reader of our own.
+ */
 export const repayments = pgTable(
   "repayments",
   {
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     upiRef: text("upi_ref").notNull(),
+    /** The name of the file with the screenshot. */
+    image: text("image"),
+    reading: jsonb("reading").$type<Reading>(),
+    /** What the app asked about, and someone said yes to. */
+    saved: jsonb("saved").$type<Pick<RepaymentReceipt, "amountPaise" | "name" | "received">>(),
+    createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.upiRef] })],
 ).enableRLS();

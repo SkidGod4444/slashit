@@ -39,8 +39,8 @@ export async function readPicture(uri: string): Promise<ArrayBuffer | null> {
   return jpeg;
 }
 
-/** What still has to be done or answered, and outlives the app being closed: splits that are not saved yet, and a repayment that nobody has confirmed. */
-export type Kept = "waiting-splits" | "repayment";
+/** What still has to be done or answered, and outlives the app being closed: splits that are not saved yet, a repayment that nobody has confirmed, and screenshots of repayments that are not sent yet. */
+export type Kept = "waiting-splits" | "repayment" | "receipts";
 const kept = (name: Kept) => new File(Paths.document, `${name}.json`);
 export function keep(name: Kept, text: string | null) {
   const file = kept(name);
