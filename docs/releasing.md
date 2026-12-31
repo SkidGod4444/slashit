@@ -76,7 +76,3 @@ Two things depend on this address:
 **What search engines and chats show** is in the `<head>` of each page in `apps/web/public`. The pictures for links are drawn in `apps/web/share-images.html`, which says how to save them. Only the home page is meant to be found: the pages behind links that people send to each other have `noindex`.
 
 When the logo changes with the season, change `icon.png`, `icon-96.png`, `apple-touch-icon.png` and `favicon.ico` there too, and save the pictures again.
-
-## Preview builds
-
-A push to `main` that changes the app runs `apps/mobile/.eas/workflows/preview.yml` at Expo. It updates SlashIt (Preview), or asks before it uses a build. Put `[eas skip]` in the commit message to skip it.
