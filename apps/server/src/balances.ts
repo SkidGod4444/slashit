@@ -9,7 +9,7 @@ import { groupMembers, groups, payments, people, shares, users } from "./schema"
 import { claimOf, markPaid, markUnpaid, settledBy, titleOf } from "./shares";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
-type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; item: BalanceItem };
+type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; taken?: { splitAt: string; disputed: boolean }; item: BalanceItem };
 
 const settler = alias(users, "settler");
 const payer = alias(users, "payer");
@@ -88,6 +88,7 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
       photo: row.payer.photo,
       upiId: row.payer.upiId,
       totalPaise: row.payment.amountPaise,
+      taken: { splitAt: row.payment.createdAt.toISOString(), disputed: row.share.agreed === false },
       item: item("owe", row),
     })),
   ].sort((a, b) => b.item.paidAt.localeCompare(a.item.paidAt) || a.item.shareId.localeCompare(b.item.shareId));
@@ -106,7 +107,7 @@ const rest = (items: BalanceItem[]) => net(items.filter((item) => !item.claim));
 export async function getBalances(db: Db, me: Me): Promise<Balances> {
   const [all, list, photos] = await Promise.all([entries(db, me), listPeople(db, me), db.select({ id: people.id, photo }).from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt)))]);
   const friends = [...Map.groupBy(all, (entry) => entry.key).values()].flatMap((group): Friend[] => {
-    const { item, upiId, totalPaise, userId, connected, ...friend } = group[0]!;
+    const { item, upiId, totalPaise, userId, connected, taken, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
     const openCount = items.filter((i) => !i.settledAt).length;
     // Someone who is no friend any more comes back only if a payment with them is marked as not paid after all.
@@ -128,6 +129,7 @@ export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
     const shared = group.reduce((sum, entry) => sum + entry.item.amountPaise, 0);
     const given = item.direction === "owed";
     return {
+      ...group[0]!.taken,
       paymentId: item.paymentId,
       title: item.title,
       paidAt: item.paidAt,
@@ -153,7 +155,7 @@ export async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ frie
     group = mine ? all.filter((entry) => entry.key === `p_${mine.id}`) : [];
   }
   if (group.length) {
-    const { item, upiId, totalPaise, userId, ...friend } = group[0]!;
+    const { item, upiId, totalPaise, userId, taken, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
     // Their UPI ID is only needed, and only shown, when there is something to pay them for.
     return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), items }, userId };

@@ -110,7 +110,7 @@ You need two accounts, one on a phone and one on an emulator, for example. Clerk
 | No code arrives, or signing in stops halfway | Compare your Clerk application with the settings in the [README](README.md#run-it-on-your-computer) |
 | "DATABASE_URL is not on this computer" | That is on purpose. Use the address from `apps/server/.env.example` |
 | "The screenshot could not be saved" | The server has no storage for pictures. The split is saved, and nearly everything else works without it |
-| No notification while the app is closed | That needs a Firebase project of your own. While the app is open, its banner works without one |
+| No notification while the app is closed | Android repayment reminders need notification permission and a build with the reminder module. Other notifications need a Firebase project of your own while the app is closed |
 
 Still stuck? Ask on the issue you are working on, or open a new one.
 

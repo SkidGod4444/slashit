@@ -272,6 +272,9 @@ export type Activity = {
   paymentId: string;
   title: string;
   paidAt: string;
+  /** On a bill someone split with you. Older servers omit both fields. */
+  splitAt?: string;
+  disputed?: boolean;
   /** "given" when you paid for friends, "taken" when a friend paid for you. */
   kind: "given" | "taken";
   totalPaise: number;

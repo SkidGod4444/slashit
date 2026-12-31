@@ -223,6 +223,15 @@ Three kinds of image come in, and all are supported:
 - **Sending:** the server writes the notice together with the change, and sends it after that is saved, so a failed notification never fails the change. When Firebase is busy or out of reach, it is tried again after 1, 4 and 15 seconds, and after that with the next request of anyone, for up to an hour. Two requests at once never both send it, and nobody gets it again because another of their phones missed it. Signing out on a phone stops notifications there. If a session is ended from outside, in Clerk, that phone still gets them until someone signs in or out on it.
 - **Firebase:** connected on 2026-12-30, with an Android app named `com.slashit.app`. Its `google-services.json` is in `apps/mobile` and needs a new build when it changes. The key of its service account is in `apps/server`, and `FIREBASE_KEY_FILE` holds the path. Neither goes into the repository. A copy of the project without these files still works, but new ones then show only while the app is open. On iOS, notifications with the app closed need Apple's service, which is not set up.
 
+### Repayment reminders on Android
+
+- A phone with the reminder module checks its own last synced activity. No scheduled server work, push service or internet connection is needed to deliver a reminder. Other phones using the same account have their own schedules. A change on another phone becomes known only at the next sync.
+- Home already loads the shares and the cuts between friends. For an incoming split the activity also includes when it was saved and whether I disputed it. An older server omits these, so the phone waits for a complete answer. Older apps ignore the extra fields.
+- The phone adds only what is left after cuts on unpaid bills I owe, one total per friend. It skips disputed shares, claims from either side, settled shares and money given. It starts three days after the oldest remaining bill was split. A tap opens the friend page, which loads the current balance and repayment controls.
+- Android WorkManager checks hourly while there is something to repay. Android can delay a check. Delivery is between 9 am and 9 pm on the phone’s clock and at least seven days after the last reminder for that friend. There is no catch-up burst.
+- Settings can silence all reminders on this phone. A friend’s page can silence just theirs. Android needs notification permission even without Firebase. The app keeps the account and friend keys, reminder text and split time in private phone storage. Signing out clears the plan and dismisses reminders. A timestamp per account and friend prevents repeat alerts for a week.
+- A successful change clears the old plan before reloading. When a refresh fails after a change, reminders stay paused until the next successful sync. Ordinary offline starts retain the previous plan.
+
 ### Few words, few taps
 
 SlashIt is made for people who do not read screens. So whatever the app can do or know by itself, it does:

@@ -3,18 +3,19 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
-import { Card, ListRow } from "../../components/card";
+import { Card, ListRow, ToggleRow } from "../../components/card";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
 import { cutText, sidesOf } from "../../lib/adjusted";
-import { api } from "../../lib/api";
+import { api, errorText } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
 import { claimText, silenceText, formatDay } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { signed } from "../../lib/history";
+import { useNotices } from "../../lib/notices";
 import { useMe } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
 import { useLoad } from "../../lib/use-load";
@@ -30,6 +31,8 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
   const router = useRouter();
   const colors = useColors();
   const me = useMe();
+  const { repayments } = useNotices();
+  const { prefs } = repayments;
   const { busy, error, run } = useAction();
   const { askToPay, picture } = useAskToPay();
   const [opened, setOpened] = useState(false);
@@ -139,6 +142,17 @@ function Details({ friend, onChange }: { friend: FriendDetail; onChange: (friend
       {items.length ? (
         <Card>
           {both ? <ListRow title="How it adds up" text={`${formatRupees(adjustedPaise)} is adjusted on both sides`} opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
+          {prefs?.enabled && friend.joined ? (
+            <ToggleRow
+              title="Remind me when I owe them"
+              value={!prefs.muted.includes(friend.key)}
+              onChange={(enabled) => {
+                const muted = prefs.muted.filter((key) => key !== friend.key);
+                if (!enabled) muted.push(friend.key);
+                void repayments.save({ ...prefs, muted }).catch((problem) => tell("Not saved", errorText(problem)));
+              }}
+            />
+          ) : null}
           <ListRow title="History" text="Every step, and what was left after it" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} />
         </Card>
       ) : null}

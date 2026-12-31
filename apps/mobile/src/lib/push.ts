@@ -16,6 +16,7 @@ import {
   setNotificationHandler,
 } from "expo-notifications";
 import { Platform } from "react-native";
+import { reminders } from "../../modules/notices";
 import { api } from "./api";
 import { BUZZ } from "./haptics";
 
@@ -29,7 +30,7 @@ export const openedByNotification = () => getLastNotificationResponse() !== null
  */
 export type PushState = "on" | "off" | "blocked" | "unavailable";
 
-/** Without Firebase's file a build has no address to send to, so there is nothing to ask permission for. iOS needs Apple's own service, which is not set up yet. */
+/** Firebase is needed only for remote push. The Android worker has its own local channel. */
 const REACHABLE = Platform.OS === "android" && Constants.expoConfig?.extra?.push === true;
 
 // While the app is open it shows its own banner, so the phone does not need to show one too. It still plays its sound.
@@ -69,8 +70,8 @@ async function connect(): Promise<PushState> {
   return "on";
 }
 
-/** What the phone says about notifications, or null when this build cannot be reached anyway. */
-export const pushPermission = async () => (REACHABLE ? getPermissionsAsync() : null);
+/** Android can deliver local reminders even without a Firebase project. */
+export const pushPermission = async () => (REACHABLE || reminders ? getPermissionsAsync() : null);
 
 /** Shows the phone's own question. */
 export async function askPush() {

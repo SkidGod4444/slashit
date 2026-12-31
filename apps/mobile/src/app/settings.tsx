@@ -9,8 +9,10 @@ import { errorText } from "../lib/api";
 import { ask, tell } from "../lib/dialogs";
 import { useDraft } from "../lib/draft";
 import { useNotices } from "../lib/notices";
-import type { PushState } from "../lib/push";
+import { askFor } from "../lib/permissions";
+import { pushPermission, type PushState } from "../lib/push";
 import { useMe, useSession } from "../lib/session";
+import { useLoad } from "../lib/use-load";
 
 const PUSH_HELP: Record<PushState, string> = {
   on: "The bell on Home always shows everything.",
@@ -26,7 +28,14 @@ export default function Settings() {
   const { signOut } = useSession();
   const { finish } = useDraft();
 
-  const { data, push, save, turnOn } = useNotices();
+  const { data, push, save, turnOn, repayments } = useNotices();
+  const { data: permission, reload } = useLoad(pushPermission);
+  const { prefs } = repayments;
+  async function allowReminders() {
+    if (!permission?.canAskAgain) return openSettings();
+    await askFor("notifications");
+    await reload();
+  }
   const settings = data?.settings;
   const change = (part: Partial<NoticeSettings>) => settings && save({ ...settings, ...part }).catch((problem) => tell("Not saved", errorText(problem)));
 
@@ -41,6 +50,12 @@ export default function Settings() {
       <Card title="Username" help={FOUND_BY}>
         <ListRow title={me.username ? `@${me.username}` : "Pick a username"} opens onPress={() => router.push("/edit-username")} />
       </Card>
+      {prefs ? (
+        <Card title="Repayment reminders" help="This phone checks your last synced balance after 3 days, then weekly. Only between 9 am and 9 pm.">
+          <ToggleRow title="Remind me when I owe money" value={prefs.enabled} onChange={(enabled) => void repayments.save({ ...prefs, enabled }).catch((problem) => tell("Not saved", errorText(problem)))} />
+          {prefs.enabled && permission && !permission.granted ? <ListRow title="Allow notifications on this phone" color={colors.accent} opens onPress={() => void allowReminders()} /> : null}
+        </Card>
+      ) : null}
       <Card title="Notifications" help={push ? PUSH_HELP[push] : null}>
         {push === "off" ? <ListRow title="Turn on notifications" color={colors.accent} onPress={() => void turnOn()} /> : null}
         {push === "blocked" ? <ListRow title="Allow them in the phone's settings" color={colors.accent} opens onPress={() => void openSettings()} /> : null}
