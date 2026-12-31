@@ -142,6 +142,8 @@ export async function settleGroup(db: Db, me: Me, id: string, input: SettlementI
       return;
     }
 
+    // The phone tries again when the answer got lost.
+    if (input.action === "paid" && input.id && (await getSent(tx, id, input.id))?.fromId === me.id) return;
     const plan = await groupPlan(tx, me, id, true);
     if (input.action === "clear") {
       if (!plan.debts.length || plan.transfers.length || plan.pending.length || plan.version !== input.version) throw changed();
@@ -154,7 +156,7 @@ export async function settleGroup(db: Db, me: Me, id: string, input: SettlementI
     if (!same && (plan.version === input.version || !fits(plan.transfers, sent))) throw changed();
     const { covers, rest } = coverOf(plan.debts, sent);
     await change(tx, me.id, now, covers, 1, false);
-    const [{ id: transferId }] = (await tx.insert(groupTransfers).values({ groupId: id, fromId: me.id, toId: input.to, paise: input.paise, covers, restPaise: rest, createdAt: now }).returning({ id: groupTransfers.id })) as [{ id: string }];
+    const [{ id: transferId }] = (await tx.insert(groupTransfers).values({ id: input.id, groupId: id, fromId: me.id, toId: input.to, paise: input.paise, covers, restPaise: rest, createdAt: now }).returning({ id: groupTransfers.id })) as [{ id: string }];
     await leaveNotice(tx, me, input.to, "paid", null, now, (who) => ({ title: `${who} says they paid you ${formatRupees(input.paise)}`, text: `Did it arrive? Answer in ${name}` }), { groupId: id, transferId });
   });
 }

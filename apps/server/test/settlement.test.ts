@@ -288,6 +288,34 @@ test("the question goes away with the answer, and an older app is refused withou
   expect(await told(a)).toEqual(["Priya got ₹300"]);
 });
 
+test("what is on hold is left out when an older app or a link marks everything as paid", async () => {
+  const [held, other] = [await owe(a, b, 30000), await owe(a, b, 9000, null)];
+  await owe(b, c, 30000);
+  await agree(a, b, c);
+  const { code: link } = (await b.call("POST", "/pay-links", { shareIds: [held.shares[0].id, other.shares[0].id] })).body;
+  const claim = await pay(a, c, 30000);
+  const { people } = (await a.call("GET", `/pay-links/${link}`)).body;
+  expect(people).toMatchObject([{ netPaise: 9000 }]);
+  expect((await a.call("POST", `/pay-links/${link}/people/${people[0].personId}/paid`)).status).toBe(200);
+  expect(await debts(a)).toMatchObject({ owePaise: 30000 });
+  await owe(a, b, 4000, null);
+  expect((await a.call("POST", `/balances/u_${b.me.id}/settle`)).status).toBe(200);
+  expect(await debts(a)).toMatchObject({ owePaise: 30000 });
+  expect((await answer(c, claim)).status).toBe(200);
+  expect(await debts(a)).toMatchObject({ owePaise: 0 });
+});
+
+test("a payment that is sent again is not a second one", async () => {
+  await owe(a, b, 30000);
+  await agree(a, b, c);
+  const once = { action: "paid", id: crypto.randomUUID(), to: b.me.id, paise: 30000, version: (await plan(a)).version } as const;
+  expect((await send(a, once)).status).toBe(200);
+  // Meanwhile there is another bill of the same amount.
+  await owe(a, b, 30000);
+  expect((await send(a, once)).status).toBe(200);
+  expect(await plan(a)).toMatchObject({ pending: [{ id: once.id }], transfers: [{ paise: 30000 }] });
+});
+
 test("two at the same moment do not count twice or get in each other's way", async () => {
   await d.callNew("POST", `/invites/${code}/join`);
   await owe(a, b, 30000);

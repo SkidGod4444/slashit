@@ -1,4 +1,5 @@
 import { formatRupees, type GroupDetail, type GroupPlan, type SettlementInput } from "@slashit/core";
+import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { api } from "../lib/api";
@@ -17,6 +18,8 @@ export function GroupSettlement({ group, plan, onChange, reload }: Props) {
   const me = useMe();
   const { busy, error, run } = useAction();
   const [selected, select] = useState<string>();
+  /** The next payment that is sent. A new plan brings a new one. */
+  const [next] = useState(randomUUID);
   const { members, id } = group;
   const { active, votes, optedIn, pending, transfers, debts, version } = plan;
   const person = (userId: string) => members.find((member) => member.userId === userId)!;
@@ -37,7 +40,7 @@ export function GroupSettlement({ group, plan, onChange, reload }: Props) {
   const chosen = transfers.find((one) => one.from === me.id && one.to === selected);
   const detail = () => router.push({ pathname: "/settlement/[id]", params: { id } });
   const mark = async () => {
-    if (chosen) await save({ action: "paid", to: chosen.to, paise: chosen.paise, version });
+    if (chosen) await save({ action: "paid", id: next, to: chosen.to, paise: chosen.paise, version });
   };
   const manual = async () => {
     if (chosen && await ask(`Paid ${name(chosen.to)} ${formatRupees(chosen.paise)}?`, "They’ll be asked if it arrived.", "Mark as paid")) await mark();
@@ -64,7 +67,7 @@ export function GroupSettlement({ group, plan, onChange, reload }: Props) {
       </Card>
       {chosen ? (
         <>
-          <Repay to={{ name: name(chosen.to), upiId: chosen.upiId ?? null }} paise={chosen.paise} titles={[group.name]} what={{ group: id, transfer: { action: "paid", to: chosen.to, paise: chosen.paise, version } }} onPaid={reload} />
+          <Repay to={{ name: name(chosen.to), upiId: chosen.upiId ?? null }} paise={chosen.paise} titles={[group.name]} what={{ group: id, transfer: { action: "paid", id: next, to: chosen.to, paise: chosen.paise, version } }} onPaid={reload} />
           <Action variant="text" label={`Already paid ${name(chosen.to)}`} disabled={busy} onPress={manual} />
         </>
       ) : null}

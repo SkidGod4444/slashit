@@ -44,7 +44,7 @@ export const searchSchema = z.object({ text: z.string().trim().min(SEARCH_MIN, `
 export const groupSchema = z.object({ name });
 export const settlementSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("vote"), yes: z.boolean() }),
-  z.object({ action: z.literal("paid"), to: z.uuid(), paise: z.number().int().positive(), version: z.string().max(100) }),
+  z.object({ action: z.literal("paid"), /** Made by the phone, so that trying again after a lost answer is not a second payment. */ id: z.uuid().optional(), to: z.uuid(), paise: z.number().int().positive(), version: z.string().max(100) }),
   z.object({ action: z.literal("answer"), id: z.uuid(), yes: z.boolean() }),
   z.object({ action: z.literal("clear"), version: z.string().max(100) }),
 ]);
