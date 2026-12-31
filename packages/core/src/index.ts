@@ -16,3 +16,4 @@ export * from "./cut";
 export * from "./sent-to";
 export * from "./same";
 export * from "./title";
+export * from "./repayment";
