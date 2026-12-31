@@ -132,6 +132,15 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - All of the payments change, or none. If someone pays in the meantime, the app says so and shows what is left.
   - The server works this out each time from when people joined and when payments were saved, so nothing about it is stored (`apps/server/src/earlier.ts`).
 
+### Fewer payments
+
+- Groups of three or more can opt in. Everyone must agree, including anyone who joins later. Members then see the same list of transfers and can open “How it adds up” to see the shares and each person's total. Only the person sending a transfer gets its recipient's UPI ID in the plan.
+- Only open shares between current members in this group count. Private bills, disputes and individual payments awaiting confirmation stay separate. For example, if Asha owes Rahul ₹300 and Rahul owes Priya ₹300, Asha pays Priya ₹300. Rahul pays nothing.
+- The server works in whole paise. After pairing equal and opposite balances, it finds the most zero-sum sets of people for up to 16 remaining balances. This gives the fewest transfers. For larger sets it matches the largest balances first and labels the result “Suggested payments”.
+- The sender marks a transfer as paid. Only its recipient can confirm it. The sender can withdraw it or the recipient can decline it. One transfer waits at a time. Until it is answered, the original shares, membership and votes stay fixed. New bills join the next calculation.
+- Confirmation cancels closed chains of debt and records the amount covered on each share in its history. Any credit between separate chains carries forward as money given. It adds nothing to spending. If everyone's balance is already zero, a member can clear the shares without sending money.
+- A covered bill keeps its original amount and only the remainder is payable. Add corrections separately so changing one bill cannot undo a confirmed transfer across several bills.
+
 ## v1 user flow
 
 ```

@@ -43,7 +43,7 @@ const allGiven = (shareIds: SQLWrapper) => sql<boolean>`coalesce((SELECT bool_an
 /** Whether one of its shares still waits for an answer from whoever got the notice. */
 export const waiting = (notice: Record<"kind" | "userId" | "shareIds", SQLWrapper>) => sql<boolean>`EXISTS (
   SELECT 1 FROM shares s JOIN payments p ON p.id = s.payment_id JOIN people f ON f.id = s.person_id
-  WHERE s.id = ANY(${notice.shareIds}) AND s.settled_at IS NULL AND CASE ${notice.kind}
+  WHERE s.id = ANY(${notice.shareIds}) AND s.settled_at IS NULL AND NOT s.reserved AND CASE ${notice.kind}
     WHEN 'paid' THEN s.claimed_at IS NOT NULL AND s.claimed_by IS DISTINCT FROM ${notice.userId} AND ${notice.userId} IN (p.payer_id, f.account_id)
     ELSE s.agreed IS NULL AND f.account_id = ${notice.userId} END)`;
 

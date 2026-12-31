@@ -32,7 +32,7 @@ export const endSilence = (db: Db, now: Date): Promise<boolean> =>
         const [claimer, silent] = key.split(" ").map((id) => names.get(id));
         // Whoever has deleted their account has nobody left to tell, or to be told about.
         if (!claimer || !silent) continue;
-        const amount = rupeesBetween(claimer.id, rows);
+        const amount = rupeesBetween(claimer.id, rows.map(({ payerId, share }) => ({ payerId, share: { ...share, amountPaise: share.amountPaise - share.groupPaidPaise } })));
         const paymentId = rows.length === 1 ? rows[0]!.share.paymentId : null;
         await leaveNotice(tx, claimer, silent.id, "paid", paymentId, now, (name) => ({ title: `${amount} with ${name} now counts as ${over(rows)}`, text: `${titles(rows)}. You did not answer for ${ANSWER_DAYS} days. If it is wrong, open it and mark it as not ${over(rows)}` }), { shareIds: rows.map((row) => row.share.id) });
         await leaveNotice(tx, silent, claimer.id, "paid", paymentId, now, (name) => ({ title: `${name} did not answer, so ${amount} counts as ${over(rows)}`, text: titles(rows) }), { shareIds: rows.map((row) => row.share.id) });

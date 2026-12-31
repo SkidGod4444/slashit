@@ -122,6 +122,7 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="spending" />
           <Stack.Screen name="payment/[id]" />
           <Stack.Screen name="group/[id]" />
+          <Stack.Screen name="settlement/[id]" />
           <Stack.Screen name="edit-group" />
           <Stack.Screen name="new-group" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />
           <Stack.Screen name="join" options={{ presentation: "modal", animation: ANDROID ? "slide_from_bottom" : "default" }} />

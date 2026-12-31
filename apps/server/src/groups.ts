@@ -9,6 +9,7 @@ import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
+import { groupPlan } from "./settlement";
 
 const MOST = 50;
 const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS[randomInt(INVITE_LETTERS.length)]).join("");
@@ -76,7 +77,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
   if (!group) throw notFound();
   const payer = alias(users, "payer");
   const [[row], made, split, earlier] = await Promise.all([
-    db.select({ code: groups.code }).from(groups).where(eq(groups.id, id)),
+    db.select({ code: groups.code, pending: groups.pending }).from(groups).where(eq(groups.id, id)),
     db
       .select({ payment: payments, payer: { id: payer.id, name: payer.name, phone: payer.phone }, known: people.name })
       .from(payments)
@@ -91,8 +92,9 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
   return {
     ...group,
     code: row.code,
+    ...(group.members.length >= 3 ? { plan: await groupPlan(db, me, id, row.pending) } : {}),
     earlier,
-    spentPaise: made.reduce((total, { payment }) => total + payment.amountPaise, 0),
+    spentPaise: made.reduce((total, { payment }) => total + (payment.groupCredit ? 0 : payment.amountPaise), 0),
     payments: made.map(({ payment, payer, known }): GroupPayment => {
       const mine = split.filter((debt) => debt.paymentId === payment.id);
       const open = mine.filter((debt) => !debt.settled);
@@ -105,7 +107,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
         netPaise: net(open),
         leftPaise: left(cuts, open),
         restPaise: net(open.filter((debt) => !debt.claimed)),
-        sharePaise: net(mine),
+        sharePaise: mine.reduce((total, debt) => total + debt.originalPaise, 0),
       };
     }),
   };
@@ -136,19 +138,29 @@ export async function changeCode(db: Db, me: Me, id: string): Promise<GroupDetai
 /** Its payments stay with those who are in them, without a group. */
 export async function deleteGroup(db: Db, me: Me, id: string): Promise<void> {
   await checkOwner(db, me, id);
-  await db.delete(groups).where(eq(groups.id, id));
+  await db.transaction(async (tx) => {
+    await canChangeMembers(tx, id);
+    await tx.delete(groups).where(eq(groups.id, id));
+  });
 }
 
 /** Leaves a group, or takes someone out of one that I made. Payments do not change. */
 export async function removeMember(db: Db, me: Me, id: string, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     if (userId !== me.id) await checkOwner(tx, me, id);
+    else if (!(await isIn(tx, me.id, id))) throw notFound();
     else if (await tx.$count(groups, and(eq(groups.id, id), eq(groups.ownerId, me.id)))) throw new HttpError(400, "own_group", "You made this group. Delete it instead of leaving it");
+    await canChangeMembers(tx, id);
     const gone = await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, userId))).returning({ userId: groupMembers.userId });
     if (!gone.length) throw notFound();
     // They know the code, and could come straight back with it.
     if (userId !== me.id) await tx.update(groups).set({ code: newCode(), updatedAt: sql`now()` }).where(eq(groups.id, id));
   });
+}
+
+async function canChangeMembers(tx: Db, id: string) {
+  const [group] = await tx.select({ pending: groups.pending }).from(groups).where(eq(groups.id, id)).for("no key update");
+  if (group?.pending) throw new HttpError(409, "group_pending", "Finish the group repayment first");
 }
 
 async function checkOwner(db: Db, me: Me, id: string) {
@@ -193,6 +205,7 @@ export async function joinGroup(db: Db, me: Me, text: string, now: Date): Promis
     const [held] = await tx.select({ code: groups.code }).from(groups).where(eq(groups.id, group.id)).for("update");
     if (held?.code !== readInvite(text)) throw wrongInvite();
     if (await isIn(tx, me.id, group.id)) return group.id;
+    await canChangeMembers(tx, group.id);
     if ((await tx.$count(groupMembers, eq(groupMembers.groupId, group.id))) >= MOST) throw new HttpError(409, "group_full", `This group already has ${MOST} people`);
     await tx.insert(groupMembers).values({ groupId: group.id, userId: me.id });
     const payers = await payersBefore(tx, group.id, me.id);

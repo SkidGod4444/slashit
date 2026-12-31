@@ -53,7 +53,7 @@ export function YouOwe({ friends }: { friends: Friend[] }) {
   const router = useRouter();
   const colors = useColors();
   // Money that a friend gave you waits for the next bill, so there is nothing to repay.
-  const owed = friends.filter((friend) => friend.netPaise < 0 && !friend.onlyGiven);
+  const owed = friends.filter((friend) => !friend.onlyGiven && (friend.restPaise < 0 || (friend.restPaise === 0 && friend.netPaise < 0)));
   if (!owed.length) return null;
   return (
     <View style={styles.owed}>
@@ -89,8 +89,9 @@ export function Friends({ friends }: { friends: Friend[] }) {
       </View>
       {friends.length ? null : <Text style={[styles.none, { color: colors.soft }]}>Find them by name or username.</Text>}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friends}>
-        {friends.map(({ key, name, photo, netPaise, onlyGiven, lastPaidAt }) => {
-          const { text, color, face, letter } = look(netPaise, lastPaidAt !== null, onlyGiven);
+        {friends.map(({ key, name, photo, netPaise, restPaise, onlyGiven, lastPaidAt }) => {
+          const { text: balance, color, face, letter } = look(restPaise, lastPaidAt !== null, onlyGiven);
+          const text = !restPaise && netPaise ? "waiting" : balance;
           return (
             <Press key={key} accessibilityLabel={`${name}, ${text}`} onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} style={styles.friend}>
               <View style={styles.face}>

@@ -51,10 +51,10 @@ async function open(db: Db, me: Me, code: string): Promise<PayRequest> {
       shareId: share.id,
       title: titleOf(payment),
       paidAt: payment.paidAt.toISOString(),
-      amountPaise: share.amountPaise,
+      amountPaise: share.amountPaise - (share.settledAt ? 0 : share.groupPaidPaise),
       direction: payment.payerId === link.ownerId ? ("owe" as const) : ("owed" as const),
       settledAt: share.settledAt?.toISOString() ?? null,
-      claimed: share.claimedAt !== null,
+      claimed: share.claimedAt !== null || share.reserved,
     }));
     items.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
     const netPaise = items.reduce((sum, item) => sum + (item.settledAt || item.claimed ? 0 : item.direction === "owe" ? item.amountPaise : -item.amountPaise), 0);

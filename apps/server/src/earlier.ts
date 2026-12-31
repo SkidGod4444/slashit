@@ -35,7 +35,7 @@ async function findEarlier(db: Db, groupId: string, payerId: string | null, lock
   ]);
   if (!found.length) return [];
   const split = db
-    .select({ paymentId: shares.paymentId, personId: shares.personId, userId: people.accountId, paise: shares.amountPaise, paid: sql<boolean>`COALESCE(${shares.settledAt}, ${shares.claimedAt}) IS NOT NULL` })
+    .select({ paymentId: shares.paymentId, personId: shares.personId, userId: people.accountId, paise: shares.amountPaise, paid: sql<boolean>`COALESCE(${shares.settledAt}, ${shares.claimedAt}) IS NOT NULL OR ${shares.reserved} OR ${shares.groupPaidPaise} > 0` })
     .from(shares)
     .innerJoin(people, eq(people.id, shares.personId))
     .where(inArray(shares.paymentId, found.map((payment) => payment.id)))

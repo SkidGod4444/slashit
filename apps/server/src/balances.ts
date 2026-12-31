@@ -19,7 +19,7 @@ const known = alias(people, "known");
 const share = { share: shares, payment: payments, group: groups.name, settlerName: settler.name };
 
 /** Every share between me and someone else, newest first. Both directions with one person use the same key. */
-async function entries(db: Db, me: Me): Promise<Entry[]> {
+async function entries(db: Db, me: Me, activity = false): Promise<Entry[]> {
   /** Only the name of a group that I am still in. */
   const iAmIn = and(eq(groupMembers.groupId, payments.groupId), eq(groupMembers.userId, me.id));
   const [given, taken] = await Promise.all([
@@ -50,7 +50,8 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
     paymentId: payment.id,
     title: titleOf(payment),
     paidAt: payment.paidAt.toISOString(),
-    amountPaise: share.amountPaise,
+    amountPaise: share.amountPaise - (activity || share.settledAt ? 0 : share.groupPaidPaise),
+    ...(activity && share.groupPaidPaise ? { cutPaise: share.groupPaidPaise } : {}),
     direction,
     groupId: payment.groupId,
     group,
@@ -92,8 +93,8 @@ async function entries(db: Db, me: Me): Promise<Entry[]> {
     })),
   ].sort((a, b) => b.item.paidAt.localeCompare(a.item.paidAt) || a.item.shareId.localeCompare(b.item.shareId));
   const open = all.filter(({ item }) => !item.settledAt);
-  const cuts = cutsOf(open.map(({ userId, item: { shareId, groupId, paidAt, amountPaise, direction, given = false } }) => ({ shareId, groupId: groupId ?? null, userId, paidAt, given, paise: direction === "owed" ? amountPaise : -amountPaise })));
-  for (const { item } of open) item.cutPaise = cuts.get(item.shareId) ?? 0;
+  const cuts = cutsOf(open.map(({ userId, item: { shareId, groupId, paidAt, amountPaise, direction, given = false, cutPaise = 0, claim } }) => ({ reserved: claim?.group, shareId, groupId: groupId ?? null, userId, paidAt, given, paise: (direction === "owed" ? 1 : -1) * (amountPaise - cutPaise) })));
+  for (const { item } of open) item.cutPaise = (item.cutPaise ?? 0) + (cuts.get(item.shareId) ?? 0);
   return all;
 }
 
@@ -129,7 +130,7 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
 
 /** Every payment I am part of, newest first, with my own part of it and who is on the other side. */
 export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
-  return [...Map.groupBy(await entries(db, me), (entry) => entry.item.paymentId).values()].map((group) => {
+  return [...Map.groupBy(await entries(db, me, true), (entry) => entry.item.paymentId).values()].map((group) => {
     const { item, totalPaise } = group[0]!;
     const shared = group.reduce((sum, entry) => sum + entry.item.amountPaise, 0);
     const given = item.direction === "owed";
@@ -181,7 +182,7 @@ export async function unfriend(db: Db, me: Me, key: FriendKey, now: Date): Promi
 /** I say that everything between us is paid, or only these shares. */
 export async function settleAll(db: Db, me: Me, key: FriendKey, now: Date, confirms: boolean, only?: string[]): Promise<FriendDetail> {
   const { friend } = await findFriend(db, me, key);
-  const open = friend.items.filter((item) => !item.settledAt && (!only || only.includes(item.shareId))).map((item) => item.shareId);
+  const open = friend.items.filter((item) => !item.settledAt && !item.claim?.group && (!only || only.includes(item.shareId))).map((item) => item.shareId);
   if (open.length) await db.transaction((tx) => markPaid(tx, me, open, now, { confirms, all: !only }));
   return getFriend(db, me, key);
 }

@@ -10,15 +10,15 @@ import { notices, payments, people, shares } from "./schema";
 export const ANSWER_DAYS = 7;
 export const UNCLAIMED = { claimedAt: null, claimedBy: null, claimEnds: null };
 
-type Marks = Pick<typeof shares.$inferSelect, "settledAt" | "settledBy" | "claimedAt" | "claimedBy" | "claimEnds">;
+type Marks = Pick<typeof shares.$inferSelect, "settledAt" | "settledBy" | "claimedAt" | "claimedBy" | "claimEnds"> & { reserved?: boolean; groupPaidPaise?: number; amountPaise?: number };
 const said = (me: Me, by: string | null, name: string | null) => (by === me.id ? "you" : name || "your friend");
 
 /** Who marked a share as paid, as I would say it. `name` is that of whoever did it. */
-export const settledBy = (me: Me, share: Marks, name: string | null): string | null => (share.settledAt ? said(me, share.settledBy, name) : null);
+export const settledBy = (me: Me, share: Marks, name: string | null): string | null => (share.settledAt ? (share.groupPaidPaise && share.groupPaidPaise === share.amountPaise ? "the group" : said(me, share.settledBy, name)) : null);
 
 /** Someone says that a share is paid, and the other side has yet to confirm it. `mine` is whether I am one of the two. */
 export const claimOf = (me: Me, share: Marks, name: string | null, mine = true): Claim | null =>
-  share.settledAt || !share.claimedAt ? null : { until: share.claimEnds?.toISOString() ?? null, by: said(me, share.claimedBy, name), forMe: mine && share.claimedBy !== me.id };
+  share.reserved ? { until: null, group: true, by: "the group", forMe: false } : share.settledAt || !share.claimedAt ? null : { until: share.claimEnds?.toISOString() ?? null, by: said(me, share.claimedBy, name), forMe: mine && share.claimedBy !== me.id };
 
 /** Holds these shares until the transaction is over. Always in the same order, so that two who mark the same ones do not wait for each other. */
 const hold = async (tx: Db, me: Me, ids: string[]) =>
@@ -33,7 +33,7 @@ const hold = async (tx: Db, me: Me, ids: string[]) =>
       .for("update", { of: shares })
   )
     .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime())
-    .map((row) => ({ ...row, /** The account on the other side, if there is one. */ other: row.payerId === me.id ? row.friendId : row.payerId, fromOther: row.share.claimedAt !== null && row.share.claimedBy !== me.id }));
+    .map((row) => ({ ...row, share: { ...row.share, amountPaise: row.share.amountPaise - row.share.groupPaidPaise }, /** The account on the other side, if there is one. */ other: row.payerId === me.id ? row.friendId : row.payerId, fromOther: row.share.claimedAt !== null && row.share.claimedBy !== me.id }));
 type Held = Awaited<ReturnType<typeof hold>>[number];
 
 const idsOf = (rows: Held[]) => rows.map((row) => row.share.id);

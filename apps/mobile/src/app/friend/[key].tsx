@@ -35,7 +35,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const { askToPay, picture } = useAskToPay();
   const [opened, setOpened] = useState(false);
 
-  const { name, netPaise, restPaise, items } = friend;
+  const { name, restPaise, items } = friend;
   const open = items.filter((item) => !item.settledAt);
   const closed = items.filter((item) => item.settledAt);
   /** Nobody says yet that these are paid. */
@@ -44,10 +44,11 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const asked = open.filter((item) => item.claim?.forMe);
   const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
   const askedGiven = asked.every((item) => item.given);
-  const { owed, owe } = sidesOf(items);
+  const { owed, owe, leftPaise: netPaise } = sidesOf(items);
+  const direct = open.filter((item) => !item.claim?.group);
   const both = owed.count > 0 && owe.count > 0;
   const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
-  const headline = items.length ? standing(name, netPaise, friend.onlyGiven) : `No splits with ${name} yet`;
+  const headline = !netPaise && open.length > direct.length ? "Waiting for group confirmation" : items.length ? standing(name, netPaise, friend.onlyGiven) : `No splits with ${name} yet`;
 
   const remind = () =>
     run(async () => {
@@ -61,7 +62,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       if (sent) setOpened(true);
     });
   async function settle() {
-    if (await ask("Mark everything as paid?", `This marks ${count(open)} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
+    if (await ask("Mark everything as paid?", `This marks ${count(direct)} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
       await run(async () => {
         onChange(await api.settleAll(friend.key));
         feel.done();
@@ -89,7 +90,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
+      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim?.group ? "waiting for group confirmation" : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
       value={both && !item.settledAt ? signed(item.direction === "owed" ? item.amountPaise : -item.amountPaise) : formatRupees(item.amountPaise)}
       valueColor={item.settledAt || (item.cutPaise ?? 0) >= item.amountPaise ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
       state={item.settledAt ? undefined : cutText(item.amountPaise, item.cutPaise)}
@@ -114,7 +115,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
                 onPaid={reload}
               />
             ) : null}
-            <Action variant="text" label="Mark all as paid" onPress={settle} />
+            <Action variant="text" label={direct.length === open.length ? "Mark all as paid" : "Mark remaining as paid"} onPress={settle} />
           </>
         ) : null
       }

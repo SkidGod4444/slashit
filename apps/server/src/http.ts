@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
+import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, sameSchema, searchSchema, seenSchema, settleSchema, settlementSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -16,6 +16,7 @@ import { addPerson, listPeople, updatePerson } from "./people";
 import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, setNote, updatePayment } from "./payments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { findSame } from "./same";
+import { settleGroup } from "./settlement";
 import { answerNotice, setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
 import { saveTelemetry } from "./telemetry";
@@ -76,6 +77,14 @@ const routes: Route[] = [
   { method: "PATCH", path: path("/groups/:id"), run: async (c, me) => renameGroup(c.db, me, c.params[0]!, (await c.body(groupSchema)).name) },
   { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/groups/:id/code"), run: (c, me) => changeCode(c.db, me, c.params[0]!) },
+  {
+    method: "POST", path: path("/groups/:id/settlement"),
+    run: async (c, me) => {
+      const id = c.params[0]!;
+      await settleGroup(c.db, me, id, await c.body(settlementSchema), c.now);
+      return getGroup(c.db, me, id);
+    },
+  },
   { method: "POST", path: path("/groups/:id/earlier"), run: async (c, me) => splitEarlierPayments(c.db, me, c.params[0]!, await c.body(earlierSchema), c.now) },
   { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!) },
   { method: "GET", path: path("/invites/([0-9A-Za-z-]{1,20})"), run: (c, me) => getInvite(c.db, me, c.params[0]!) },

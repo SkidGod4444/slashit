@@ -1,4 +1,4 @@
-import { HISTORY_KINDS, type Reading } from "@slashit/core";
+import { HISTORY_KINDS, type Reading, type Transfer } from "@slashit/core";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -90,6 +90,7 @@ export const groups = pgTable("groups", {
   ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   code: text("code").notNull().unique(),
+  pending: jsonb("pending").$type<Transfer & { id: string; shareIds: string[] }>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }).enableRLS();
@@ -99,6 +100,7 @@ export const groupMembers = pgTable(
   {
     groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    simplify: boolean("simplify").notNull().default(false),
     joinedAt: time("joined_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("group_members_user").on(t.userId)],
@@ -115,6 +117,8 @@ export const payments = pgTable(
     note: text("note"),
     paidAt: time("paid_at").notNull(),
     upiRef: text("upi_ref"),
+    /** A confirmed group transfer that still offsets other debts. Never spending. */
+    groupCredit: boolean("group_credit").notNull().default(false),
     sourceApp: text("source_app", { enum: ["gpay", "phonepe", "paytm"] }),
     groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
     /** The name of the file with the screenshot. */
@@ -140,6 +144,9 @@ export const shares = pgTable(
     personId: uuid("person_id").notNull().references(() => people.id),
     position: integer("position").notNull(),
     amountPaise: integer("amount_paise").notNull(),
+    /** The original amount stays intact for spending and receipts. */
+    groupPaidPaise: integer("group_paid_paise").notNull().default(0),
+    reserved: boolean("reserved").notNull().default(false),
     settledAt: time("settled_at"),
     settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
     /** One side says that it is paid, and the other has not confirmed it yet. Until then it still counts as open. */
@@ -150,7 +157,7 @@ export const shares = pgTable(
     /** What the friend says about their share: that it is right, or that it is not. Null as long as they have not said. */
     agreed: boolean("agreed"),
   },
-  (t) => [check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
+  (t) => [check("shares_group_paid_check", sql`${t.groupPaidPaise} BETWEEN 0 AND ${t.amountPaise}`), check("shares_amount_paise_check", sql`${t.amountPaise} > 0`), unique("shares_payment_person").on(t.paymentId, t.personId), index("shares_person").on(t.personId)],
 ).enableRLS();
 
 /**
