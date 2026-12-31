@@ -3,14 +3,18 @@ import Constants from "expo-constants";
 import {
   addNotificationReceivedListener,
   AndroidImportance,
+  cancelScheduledNotificationAsync,
   deleteNotificationChannelAsync,
   dismissNotificationAsync,
+  getAllScheduledNotificationsAsync,
   getDevicePushTokenAsync,
   getLastNotificationResponse,
   getNotificationChannelsAsync,
   getPermissionsAsync,
   getPresentedNotificationsAsync,
   requestPermissionsAsync,
+  SchedulableTriggerInputTypes,
+  scheduleNotificationAsync,
   setNotificationCategoryAsync,
   setNotificationChannelAsync,
   setNotificationHandler,
@@ -18,6 +22,7 @@ import {
 import { Platform } from "react-native";
 import { api } from "./api";
 import { BUZZ } from "./haptics";
+import { OURS, type Reminder } from "./reminders";
 
 export { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
 /** Whether a tap on a notification, or on one of its buttons, is still waiting to be dealt with. */
@@ -29,15 +34,24 @@ export const openedByNotification = () => getLastNotificationResponse() !== null
  */
 export type PushState = "on" | "off" | "blocked" | "unavailable";
 
-/** Without Firebase's file a build has no address to send to, so there is nothing to ask permission for. iOS needs Apple's own service, which is not set up yet. */
+/** Whether our server can reach this phone. Without Firebase's file a build has no address to send to. iOS needs Apple's own service, which is not set up yet. */
 const REACHABLE = Platform.OS === "android" && Constants.expoConfig?.extra?.push === true;
 
+/** The app has no banner of its own for a reminder, because the server knows nothing about it. */
+const isReminder = (data: Record<string, unknown> | undefined) => typeof data?.repayFriend === "string";
 // While the app is open it shows its own banner, so the phone does not need to show one too. It still plays its sound.
-setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: false, shouldPlaySound: true, shouldSetBadge: false }) });
+setNotificationHandler({
+  handleNotification: async ({ request }) => {
+    const show = isReminder(request.content.data);
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: true, shouldSetBadge: false };
+  },
+});
 
 /** The buttons under a friend request, and under a question. */
 export const YES = ["accept", "yes"];
 export const NO = ["reject", "no"];
+
+const REMINDERS = "repayments";
 
 /** What Android's settings list for SlashIt. They have to exist before Android asks for permission, and before anything arrives. */
 async function makeChannels() {
@@ -46,6 +60,7 @@ async function makeChannels() {
   await channel("splits", "New and changed splits");
   await channel("paid", "Paid and not paid");
   await channel("friends", "Friend requests");
+  await setNotificationChannelAsync(REMINDERS, { name: "Reminders to pay back", importance: AndroidImportance.DEFAULT, enableVibrate: true, vibrationPattern: BUZZ });
   // Those from before a change would still be listed in the phone's settings.
   const ours = ["splits", "paid", "friends"] as const;
   for (const { id } of await getNotificationChannelsAsync()) if (ours.some((kind) => id.startsWith(kind) && id !== channelId(kind))) await deleteNotificationChannelAsync(id);
@@ -69,8 +84,8 @@ async function connect(): Promise<PushState> {
   return "on";
 }
 
-/** What the phone says about notifications, or null when this build cannot be reached anyway. */
-export const pushPermission = async () => (REACHABLE ? getPermissionsAsync() : null);
+/** What the phone says about notifications. Reminders need its permission also where our server cannot reach it. */
+export const pushPermission = async () => (Platform.OS === "web" ? null : getPermissionsAsync());
 
 /** Shows the phone's own question. */
 export async function askPush() {
@@ -100,6 +115,16 @@ export async function onPhone(): Promise<string[]> {
 export async function clearAsked({ id, requestId }: Pick<Notice, "id" | "requestId">) {
   if (Platform.OS === "web") return;
   for (const { request } of await getPresentedNotificationsAsync()) if (requestId ? request.content.data?.requestId === requestId : request.content.data?.noticeId === id) await dismissNotificationAsync(request.identifier);
+}
+
+/** Puts these in place of all that were set before, and takes those off the phone's list that say something else by now. */
+export async function setReminders(owner: string, reminders: Reminder[]) {
+  await makeChannels();
+  for (const { identifier } of await getAllScheduledNotificationsAsync()) if (identifier.startsWith(OURS)) await cancelScheduledNotificationAsync(identifier);
+  for (const { request } of await getPresentedNotificationsAsync())
+    if (isReminder(request.content.data) && !reminders.some(({ key, text }) => key === request.content.data?.repayFriend && text === request.content.body)) await dismissNotificationAsync(request.identifier);
+  for (const { id, key, at, text } of reminders)
+    await scheduleNotificationAsync({ identifier: id, content: { title: "A gentle reminder", body: text, data: { repayFriend: key, repayOwner: owner } }, trigger: { type: SchedulableTriggerInputTypes.DATE, date: at, channelId: REMINDERS } });
 }
 
 /** Runs when a notification comes in while the app is open. */

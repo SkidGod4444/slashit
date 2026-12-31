@@ -220,10 +220,15 @@ describe("a new split", () => {
     await answer(rahul, false);
     expect(await words(asha)).toEqual(["Rahul says their share is not right | Dinner, ₹320"]);
     expect((await see(asha, dinner.id)).shares[0]).toMatchObject({ agreed: false, settledAt: null });
+    const activity = async (who: Client) => (await who.callNew("GET", "/activity")).body;
+    expect(await activity(rahul)).toMatchObject([{ disputed: true, splitAt: expect.any(String) }]);
+    expect((await activity(asha))[0].disputed).toBeUndefined();
+    expect(await activity(priya)).toEqual([]);
     // It still counts, because only the payer can change it.
     expect(await friend(asha, rahulOfAsha)).toMatchObject({ netPaise: 32000 });
     const { id: _, ...fields } = payment([[rahulOfAsha, 20000]]);
     expect((await asha.callNew("PUT", `/payments/${dinner.id}`, fields)).body.shares[0].agreed).toBeNull();
+    expect(await activity(rahul)).toMatchObject([{ disputed: false }]);
     expect(await words(rahul)).toContain("Asha changed your share to ₹200 | Dinner. It was ₹320. Is this right?");
     expect(await asked(rahul)).toHaveLength(1);
   });

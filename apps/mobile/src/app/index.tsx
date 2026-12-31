@@ -28,14 +28,14 @@ import { feel } from "../lib/haptics";
 import { clearCode } from "../lib/pay";
 import { hasSharedImage } from "../lib/incoming-share";
 import { waitingLink } from "../lib/waiting-link";
+import { useNotices } from "../lib/notices";
 import { useQuickSplits } from "../lib/quick-split";
 import { useLoad } from "../lib/use-load";
 
-const loadHome = () => Promise.all([api.activity(), api.balances(), api.groups()]);
-
 export default function Home() {
   const router = useRouter();
-  const { data, error, reload } = useLoad(loadHome);
+  const { repayments } = useNotices();
+  const { data, error, reload } = useLoad(() => Promise.all([repayments.activity(), api.balances(), api.groups()]));
   const { saved } = useQuickSplits();
   // One that is still there from last time may have been paid since.
   useEffect(clearCode, []);
