@@ -287,3 +287,19 @@ test("the question goes away with the answer, and an older app is refused withou
   expect(await told(c)).toEqual([]);
   expect(await told(a)).toEqual(["Priya got ₹300"]);
 });
+
+test("two at the same moment do not count twice or get in each other's way", async () => {
+  await d.callNew("POST", `/invites/${code}/join`);
+  await owe(a, b, 30000);
+  await owe(b, c, 30000);
+  await owe(d, c, 7000);
+  await agree(a, b, c, d);
+  const { version } = await plan(a);
+  const both = await Promise.all([a, a, d].map((who, i) => send(who, { action: "paid", version, to: c.me.id, paise: i < 2 ? 30000 : 7000 })));
+  expect(both.map((one) => one.status).sort()).toEqual([200, 200, 409]);
+  const { pending } = await plan(c);
+  expect(pending).toHaveLength(2);
+  const answers = await Promise.all(pending.flatMap((one) => [answer(c, one.id), answer(c, one.id)]));
+  expect(answers.map((one) => one.status).sort()).toEqual([200, 200, 409, 409]);
+  for (const who of [a, b, c, d]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
+});
