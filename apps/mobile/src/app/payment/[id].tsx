@@ -20,7 +20,7 @@ import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { useDraft } from "../../lib/draft";
 import { removeCopy } from "../../lib/files";
-import { claimText, formatDay, silenceText, amountFor, formatDateTime } from "../../lib/format";
+import { claimText, formatDay, silenceText, formatDateTime, whatFor } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { adjustText, dueDay, today } from "../../lib/loans";
 import { pickPicture } from "../../lib/pick";
@@ -167,7 +167,6 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
     ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={loan ? `${payer.name} sent you ${rupees(myShare)}` : given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} text={loan ? `You give it back by ${dueDay(loan.dueOn)}.` : !given && sentTo(payment.payee ?? "", [me]) ? `${payer.name} sent this to you. Say no if it was only money for you, and not a bill.` : undefined} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
   ];
   const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];
-  const figure = formatRupees(payment.amountPaise);
   const badge = (icon: ReactNode, alert?: boolean) => (
     <LineBadge alert={alert} size={ROW_BADGE}>
       {icon}
@@ -188,8 +187,8 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       <SumCover
         owe={Boolean(loanOpen) && !payer.isMe}
         picture={<IconBadge onOrange icon={given || loan ? "coin" : noteIcon(payment.title)} size={76} />}
-        figure={figure}
-        title={loan && payment.title === UNNAMED_LOAN ? undefined : amountFor(payment).slice(figure.length).trim()}
+        figure={formatRupees(payment.amountPaise)}
+        title={loan && payment.title === UNNAMED_LOAN ? undefined : whatFor(payment)}
         text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`}
       />
       {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
