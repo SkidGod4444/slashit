@@ -13,6 +13,11 @@ const nameWords = (name: string) => {
   const words = wordsOf(name);
   return words.length > 1 && TITLES.has(words[0]!) ? words.slice(1) : words.filter((word) => !TITLES.has(word));
 };
+/** The same for one name however a bank or a phone wrote it. Null for a single word, because too many people share that one. */
+export function fullName(name: string): string | null {
+  const words = nameWords(name);
+  return words.length > 1 ? words.join(" ") : null;
+}
 const within = (some: string[], all: string[]) => some.every((word) => all.includes(word));
 
 /** Whether two names can be of the same person or shop: one has all the words of the other. */

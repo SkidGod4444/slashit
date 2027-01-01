@@ -178,6 +178,17 @@ A bank's name for who got the money, such as "MR RAVI KUMAR", tells friends noth
 - **It can be said later:** the payment's page keeps asking the payer, and one tap saves it. No amount changes with that, so nobody is told or asked again (`POST /payments/:id/note`).
 - The payment's page then reads "₹620 for Cab. You paid Ravi Kumar on 31 Dec 2026".
 
+### What kind it was
+
+Each payment counts as Food, Shopping, Rides, Trips, Home and bills, Fun, Health and care, Studies or Other (`packages/core/src/kind.ts`). Nobody picks one.
+
+- **What someone typed goes first,** then the name of the shop. "Hospital bill" is health and "Birthday cake" is food, because a word that says more goes before one that says little, and "Petrol for the trip" is petrol. A small slip such as "Resturant" is understood in longer words.
+- **The name of a shop** helps when there is no note, or one such as "With Meera". Companies that the bank knows by another name are in the list too. Words that are also names of people count only in a note, because most payments go to someone's own name.
+- **A shopkeeper's own name** says nothing. But once "Chai" was typed for one payment to them, the others to the same full name count as food as well, as long as it was always the same. It is never learned from money that went to a friend, and only from payments that the person can see anyway.
+- **The server works it out on each read** and sends it along (`spentOn`), because the lists do not show the shop's name beside a note. Nothing of it is stored, so a better list of words also sorts old payments. An older app goes by the title alone.
+- **Not from the UPI QR code:** the number for the kind of shop in it reaches only the payment app. It is in no screenshot.
+- **Other is an honest answer.** Without a known word nothing is guessed, and the payment's page keeps asking the payer what it was for.
+
 ### Never saved twice
 
 The same payment reaches SlashIt in several ways: the same screenshot again, the one that a UPI app shares from its payment history, the bank's page, a friend's screenshot of it, or an amount typed in (the owner's rule, 2026-12-31: nobody saves the same payment again).
@@ -223,7 +234,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 ```
 
 - "You spent" is the user's own part of each split bill, whoever paid it. "Given" is what friends' parts came to when the user paid. "Taken" is the user's part when a friend paid.
-- **Spending by day, week, month or year.** The chart starts with the time that it is now. Given, taken and the list start with everything, because what is unpaid does not end with a month: on 1 January, all of the old year was gone from Home. Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
+- **Spending by day, week, month or year.** The chart starts with the time that it is now. Given, taken and the list start with everything, because what is unpaid does not end with a month: on 1 January, all of the old year was gone from Home. Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, by what each payment was for (see "What kind it was").
 - **"See more"** opens the Totals page, for everything or for one day, week, month or year: what you spent, what you owe, what friends owe and what is adjusted, each friend with their part of it, the average, where it went, who paid, and each payment. What is open is of the payments from that time, as it stands now: a bill of December that was paid in January is not open in December any more. What waits for a yes is not counted as owed, and neither is money given. **"How it adds up"** there leads from the bills you paid to what you spent, and the payments below add up to the same figure, to the paisa. Nothing is estimated.
 - **Behind the bars** are short zigzags and our own icons in pale orange. They fade out behind text, and no line there is long enough to look like a chart of its own.
 - **The year is there where it is not clear:** below the first bar on the screen and the first one of a new year, above the payments of another year, and below their dates in a group.

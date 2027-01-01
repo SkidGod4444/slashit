@@ -240,8 +240,8 @@ describe("what a group spent", () => {
     expect(each(p!)).toEqual([["Priya", 0, 38001], ["Asha", 96000, 36000], ["Rahul K", 20000, 32000], ["Meera", 0, 9999]]);
     expect(a!.name).toBe("Goa trip");
     expect(a!.bills.map(({ parts, ...bill }) => ({ ...bill, payer: a!.people[bill.payer]!.name }))).toEqual([
-      { paymentId: taxi.id, title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: "Rahul bhai" },
-      { paymentId: dinner.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: "Asha" },
+      { paymentId: taxi.id, title: "Taxi", spentOn: "rides", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: "Rahul bhai" },
+      { paymentId: dinner.id, title: "Dinner", spentOn: "food", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: "Asha" },
     ]);
     for (const who of [asha, rahul, priya]) {
       const { people, bills } = await spending(who, id);

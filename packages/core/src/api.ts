@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SpendingKind } from "./kind";
 import { MAX_PAISE } from "./money";
 import { normalizePhone } from "./phone";
 import { readingSchema } from "./reading";
@@ -192,6 +193,8 @@ export type GroupSpending = {
 export type GroupBill = {
   paymentId: string;
   title: string;
+  /** See Activity. */
+  spentOn?: SpendingKind;
   paidAt: string;
   amountPaise: number;
   /** Who paid it, as their place in `people`. */
@@ -326,6 +329,8 @@ export type PayRequestPerson = {
 export type Activity = {
   paymentId: string;
   title: string;
+  /** What it was for, going by the shop's name too, which the title may not have. Not there when nothing says it, and older servers never do. */
+  spentOn?: SpendingKind;
   paidAt: string;
   /** On a bill someone split with you. Older servers omit both fields. */
   splitAt?: string;

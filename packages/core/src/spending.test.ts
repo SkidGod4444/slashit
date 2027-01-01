@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { filterActivity, sumActivity, type ActivityFilter } from "./activity";
 import type { Activity, GroupBill } from "./api";
-import { addsUp, daysIn, groupSpent, kindOf, periodBefore, periodOf, periodStart, spendingBy, UNITS, unitOf, whatFor, whoPaid, within } from "./spending";
+import { kindOf } from "./kind";
+import { addsUp, daysIn, groupSpent, periodBefore, periodOf, periodStart, spendingBy, UNITS, unitOf, whatFor, whoPaid, within } from "./spending";
 
 const on = (year: number, month: number, day: number, hour = 12) => new Date(year, month - 1, day, hour);
 const spent = (title: string, date: Date, minePaise: number, more: Partial<Activity> = {}): Activity => ({
