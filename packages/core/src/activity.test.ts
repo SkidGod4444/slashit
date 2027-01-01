@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { filterActivity, monthOf, sumActivity, type ActivityFilter } from "./activity";
+import { filterActivity, friendTotals, monthOf, sumActivity, sumFriends, type ActivityFilter } from "./activity";
 import type { Activity } from "./api";
 
 const any: ActivityFilter = { period: null, kind: null, friend: null, settled: null };
@@ -43,4 +43,34 @@ test("filtering by friend counts only their part of a shared bill", () => {
 test("a month belongs to the phone's own time zone", () => {
   expect(monthOf(new Date(2026, 11, 1, 0, 5))).toBe("2026-12");
   expect(monthOf(new Date(2026, 10, 30, 23, 55))).toBe("2026-11");
+});
+
+const withFriend = (kind: Activity["kind"], key: string, rupees: number, more: Partial<Activity["friends"][number]> = {}, about: Partial<Activity> = {}): Activity => ({
+  paymentId: `${kind}${key}${rupees}`, title: "Dinner", paidAt: on(2026, 12, 20), kind, totalPaise: rupees * 200, minePaise: rupees * 100,
+  friends: [{ key: key as `p_${string}`, name: key, amountPaise: rupees * 100, settled: false, claimed: false, ...more }], ...about,
+});
+const figures = (list: Activity[]) => friendTotals(list).map(({ key, owePaise, owedPaise, adjustedPaise, unusedPaise, waitingPaise }) => [key, owePaise / 100, owedPaise / 100, adjustedPaise / 100, unusedPaise / 100, waitingPaise / 100]);
+
+test("with each friend: what you owe, what they owe, and what needs no paying because both owe", () => {
+  expect(figures([withFriend("taken", "p_r", 1000, { cutPaise: 78300 }), withFriend("given", "p_r", 783, { cutPaise: 78300 }), withFriend("given", "p_p", 300), withFriend("taken", "p_v", 90, { settled: true })])).toEqual([
+    ["p_p", 0, 300, 0, 0, 0],
+    ["p_r", 217, 0, 783, 0, 0],
+  ]);
+});
+
+test("what is adjusted is seen from either side of it, and never counted twice", () => {
+  const [december, january] = [withFriend("given", "p_r", 200, { cutPaise: 20000 }), withFriend("taken", "p_r", 200, { cutPaise: 20000 }, { paidAt: on(2027, 1, 1) })];
+  for (const list of [[december], [january], [december, january]]) expect(figures(list)).toEqual([["p_r", 0, 0, 200, 0, 0]]);
+});
+
+test("nobody owes what waits for a yes, or money that was given", () => {
+  expect(figures([withFriend("taken", "p_r", 500, { claimed: true }), withFriend("given", "p_r", 120)])).toEqual([["p_r", 0, 120, 0, 0, 500]]);
+  expect(figures([withFriend("given", "p_r", 1000, { cutPaise: 30000 }, { given: true })])).toEqual([["p_r", 0, 0, 300, 700, 0]]);
+  expect(figures([withFriend("taken", "p_r", 1000, {}, { given: true })])).toEqual([["p_r", 0, 0, 0, -1000, 0]]);
+});
+
+test("the totals are those of the friends", () => {
+  const list = [withFriend("taken", "p_r", 1000, { cutPaise: 78300 }), withFriend("given", "p_r", 783, { cutPaise: 78300 }), withFriend("given", "p_p", 300), withFriend("taken", "p_v", 40)];
+  expect(sumFriends(friendTotals(list))).toEqual({ owePaise: 25700, owedPaise: 30000, adjustedPaise: 78300 });
+  expect(sumFriends([])).toEqual({ owePaise: 0, owedPaise: 0, adjustedPaise: 0 });
 });

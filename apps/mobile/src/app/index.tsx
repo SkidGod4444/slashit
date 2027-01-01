@@ -81,7 +81,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
   const then = filterActivity(activity, { ...all, period: charted });
   // Given and taken are for the same payments as the list, because tapping one of them narrows it. Its other filters are left out.
   const total = sumActivity(period ? then : activity);
-  const showSpending = () => router.push({ pathname: "/spending", params: { period: charted } });
+  const showSpending = () => router.push({ pathname: "/spending", params: period ? { period } : {} });
   const shown = filterActivity(activity, filter);
   const found = sumActivity(shown);
   const narrowed = filter.kind !== null || filter.friend !== null || filter.settled !== null;

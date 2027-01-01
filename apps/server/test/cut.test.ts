@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Activity, FriendDetail, GroupDetail, Payment, PayRequest, Person } from "@slashit/core";
+import { friendTotals, sumFriends, type Activity, type Balances, type FriendDetail, type GroupDetail, type Payment, type PayRequest, type Person } from "@slashit/core";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -71,6 +71,19 @@ describe("money given for something, and a share of what it was spent on", () =>
       expect((await groupOf(who, id)).payments).toMatchObject([{ title: "Cake", leftPaise: 0 }]);
       expect(Object.fromEntries((await who.callNew("GET", "/activity")).body.map((one: Activity) => [one.title, one.friends[0]!.cutPaise]))).toEqual(expected);
       for (const [one, cut] of [[given, 68300], [cab, 10000], [cake, 78300]] as const) expect((await see(who, one.id)).shares[0]!.cutPaise).toBe(cut);
+    }
+  });
+
+  test("the totals of all payments say the same as each friend on Home", async () => {
+    await party();
+    await add(rahul, [[ashaOfRahul, 10000]], { note: "Cab", amountPaise: 20000 });
+    await add(asha, [[rahulOfAsha, 4000]], { note: "Tea", amountPaise: 8000 });
+    for (const who of [asha, rahul]) {
+      const totals = friendTotals((await who.callNew("GET", "/activity")).body);
+      const { friends, owePaise, owedPaise } = (await who.callNew("GET", "/balances")).body as Balances;
+      expect(sumFriends(totals)).toMatchObject({ owePaise, owedPaise });
+      expect(totals.map(({ key, owedPaise, owePaise }) => [key, owedPaise - owePaise])).toEqual(friends.filter((one) => one.openCount).map((one) => [one.key, one.netPaise]));
+      expect(totals[0]!.adjustedPaise).toBe(82300);
     }
   });
 

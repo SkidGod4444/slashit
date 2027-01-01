@@ -28,3 +28,45 @@ export function sumActivity(list: Activity[]) {
   }
   return total;
 }
+
+export type FriendTotal = {
+  key: FriendKey;
+  name: string;
+  /** What you still have to pay them. */
+  owePaise: number;
+  /** What they still have to pay you. */
+  owedPaise: number;
+  /** Needs no paying, because both of you owe something, or because a group has settled it. */
+  adjustedPaise: number;
+  /** Money given that no bill has used up yet. Above zero they have yours, below zero you have theirs. */
+  unusedPaise: number;
+  /** One of you says it is paid, and the other has not confirmed it yet. */
+  waitingPaise: number;
+};
+
+/** What is open between you and each friend from these payments, as it stands now. Largest first, and without the friends where nothing is. */
+export function friendTotals(list: Activity[]): FriendTotal[] {
+  const friends = new Map<FriendKey, FriendTotal & { cut: Record<Activity["kind"], number> }>();
+  for (const { kind, given, friends: theirs } of list) {
+    for (const { key, name, amountPaise, settled, claimed, cutPaise = 0 } of theirs) {
+      if (settled) continue;
+      const friend = friends.get(key) ?? { key, name, owePaise: 0, owedPaise: 0, adjustedPaise: 0, unusedPaise: 0, waitingPaise: 0, cut: { given: 0, taken: 0 } };
+      friends.set(key, friend);
+      friend.cut[kind] += cutPaise;
+      const left = amountPaise - cutPaise;
+      if (claimed) friend.waitingPaise += left;
+      else if (given) friend.unusedPaise += kind === "given" ? left : -left;
+      else friend[kind === "given" ? "owedPaise" : "owePaise"] += left;
+    }
+  }
+  return [...friends.values()]
+    // The same rupees are adjusted on both sides, and the other side can be from another time.
+    .map(({ cut, ...friend }) => ({ ...friend, adjustedPaise: Math.max(cut.given, cut.taken) }))
+    .filter((friend) => friend.owePaise || friend.owedPaise || friend.adjustedPaise || friend.unusedPaise || friend.waitingPaise)
+    .sort((a, b) => b.owePaise + b.owedPaise - a.owePaise - a.owedPaise || b.adjustedPaise - a.adjustedPaise || a.name.localeCompare(b.name));
+}
+
+export function sumFriends(friends: FriendTotal[]) {
+  const sum = (part: "owePaise" | "owedPaise" | "adjustedPaise") => friends.reduce((total, friend) => total + friend[part], 0);
+  return { owePaise: sum("owePaise"), owedPaise: sum("owedPaise"), adjustedPaise: sum("adjustedPaise") };
+}
