@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Image, StyleSheet, View, type ImageRequireSource } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { BOUNCE } from "./motion";
+import { SnowCap } from "./snow-cap";
 import { useColors } from "./theme";
 
 /** Drawn for SlashIt and sliced like its coin. They come from assets/logo/groups. */
@@ -82,9 +83,12 @@ export const LineBadge = ({ size, alert, children }: { size: number; /** It take
 export function GroupCover({ owe, children }: { owe?: boolean; children: ReactNode }) {
   const colors = useColors();
   return (
-    <View style={[styles.cover, { backgroundColor: owe ? colors.owe : colors.brand }, owe && styles.dark]}>
-      <View style={styles.slash} />
-      {children}
+    <View>
+      <View style={[styles.cover, { backgroundColor: owe ? colors.owe : colors.brand }, owe && styles.dark]}>
+        <View style={styles.slash} />
+        {children}
+      </View>
+      <SnowCap radius={32} />
     </View>
   );
 }
