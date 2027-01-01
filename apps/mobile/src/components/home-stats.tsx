@@ -13,8 +13,8 @@ const SIDE = 20;
 type Side = { paise: number; openPaise: number; /** Money given, and not a bill, that no bill has used up yet. */ unusedPaise: number };
 const restOf = ({ paise, openPaise, unusedPaise }: Side) => (openPaise ? `${roundRupees(openPaise)} unpaid` : unusedPaise ? `${roundRupees(unusedPaise)} not used` : paise ? "All paid" : "Nothing yet");
 
-/** Money given to friends and taken from them, in one panel cut by the slash. Tapping a side lists only those payments. */
-export function GivenTaken({ given, taken, onPick }: { given: Side; taken: Side; onPick: (kind: "given" | "taken") => void }) {
+/** Money given to friends and taken from them, in one panel cut by the slash. Tapping a side lists only those payments. `when` is the time that they are from, such as "in December". */
+export function GivenTaken({ when, given, taken, onPick }: { when: string; given: Side; taken: Side; onPick: (kind: "given" | "taken") => void }) {
   const colors = useColors();
   // Both figures share one size, small enough for the longer one.
   const longest = Math.max(roundRupees(given.paise).length, roundRupees(taken.paise).length);
@@ -26,8 +26,8 @@ export function GivenTaken({ given, taken, onPick }: { given: Side; taken: Side;
           <View style={[styles.half, { backgroundColor: colors.accentSoft }]} />
           <View style={styles.half} />
         </View>
-        <Total label="Given to friends" size={size} paise={given.paise} rest={restOf(given)} onPress={() => onPick("given")} />
-        <Total label="Taken from friends" size={size} paise={taken.paise} rest={restOf(taken)} onPress={() => onPick("taken")} second />
+        <Total label={`Given ${when}`} size={size} paise={given.paise} rest={restOf(given)} onPress={() => onPick("given")} />
+        <Total label={`Taken ${when}`} size={size} paise={taken.paise} rest={restOf(taken)} onPress={() => onPick("taken")} second />
       </View>
     </View>
   );

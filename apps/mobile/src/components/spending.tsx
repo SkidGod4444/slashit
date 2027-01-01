@@ -4,7 +4,7 @@ import { Image, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { inPeriod, periodName, roundRupees, underBar } from "../lib/format";
+import { inPeriod, periodName, roundRupees, underBars } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { IconBadge } from "./group-look";
 import { Forward } from "./icons";
@@ -16,8 +16,8 @@ import { sheet, useColors } from "./theme";
 const SIDE = 20;
 const PLOT = 112;
 const BELOW = 14;
-/** The names below the bars. A day has two lines. */
-const under = (unit: Unit) => (unit === "day" ? 46 : 30);
+/** The names below the bars. Only years have a single line. */
+const under = (unit: Unit) => (unit === "year" ? 30 : 46);
 const UNIT_NAMES: { value: Unit; label: string }[] = [
   { value: "day", label: "Day" },
   { value: "week", label: "Week" },
@@ -79,6 +79,7 @@ function Bars({ bars, period, onPick }: { bars: Spent[]; period: string | null; 
   // A week of days fits the screen, or six of anything else. Older ones are a swipe away.
   const fit = unitOf(bars[0]!.period) === "day" ? 7 : Math.min(count, 6);
   const column = (width - 2 * SIDE) / fit;
+  const names = underBars(bars.map((bar) => bar.period), count - fit);
   const last = useSharedValue(-1);
   const pick = (next: string | null) => {
     feel.tick();
@@ -104,7 +105,7 @@ function Bars({ bars, period, onPick }: { bars: Spent[]; period: string | null; 
             {bars.map((bar, i) => {
               const picked = period === null || bar.period === period;
               const height = bar.paise ? Math.max(4, (bar.paise / most) * PLOT) : 0;
-              const [name, date] = underBar(bar.period);
+              const [name, date] = names[i]!;
               const seen = i - (count - fit);
               return (
                 <Pressable
@@ -157,10 +158,11 @@ export function Smaller({ bars, onPick }: { bars: Spent[]; onPick: (period: stri
   const now = new Date();
   const most = Math.max(...bars.map((bar) => bar.paise), 1);
   const every = bars.length > 12 ? 7 : 1;
+  const names = underBars(bars.map((bar) => bar.period));
+  const dayOf = (period: string) => String(Number(period.slice(-2)));
   return (
     <View style={styles.smaller}>
       {bars.map((bar, i) => {
-        const [name, date] = underBar(bar.period);
         return (
           <Pressable
             key={bar.period}
@@ -176,7 +178,7 @@ export function Smaller({ bars, onPick }: { bars: Spent[]; onPick: (period: stri
               <View style={[styles.thin, { height: bar.paise ? Math.max(3, (bar.paise / most) * LOW) : 0, backgroundColor: colors.brand }]} />
             </View>
             {/* A label is wider than the bar of one day in a month, so only one a week has it. */}
-            <View style={styles.label}>{i % every === 0 ? <Text style={{ width: 40, textAlign: "center", fontSize: 12, color: colors.soft }}>{every > 1 ? date : name}</Text> : null}</View>
+            <View style={styles.label}>{i % every === 0 ? <Text style={{ width: 40, textAlign: "center", fontSize: 12, color: colors.soft }}>{every > 1 ? dayOf(bar.period) : names[i]![0]}</Text> : null}</View>
           </Pressable>
         );
       })}
