@@ -1,9 +1,10 @@
-import { canBeGiven, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, type Payment, type PaymentShare } from "@slashit/core";
+import { canBeGiven, daysAfter, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, UNNAMED_LOAN, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow, ToggleRow } from "../../components/card";
+import { openDays } from "../../components/date-row";
 import { Intro } from "../../components/intro";
 import { NoteField } from "../../components/note-field";
 import { Question } from "../../components/question";
@@ -19,6 +20,7 @@ import { useDraft } from "../../lib/draft";
 import { removeCopy } from "../../lib/files";
 import { claimText, formatDay, silenceText, amountFor, formatDateTime } from "../../lib/format";
 import { feel } from "../../lib/haptics";
+import { adjustText, dueDay, today } from "../../lib/loans";
 import { pickPicture } from "../../lib/pick";
 import { fromLink } from "../../lib/picture";
 import { useAction } from "../../lib/use-action";
@@ -39,7 +41,7 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
   const { busy, error, run } = useAction();
   const picture = useAction();
   const [note, setNote] = useState("");
-  const { payer, image, given = false } = payment;
+  const { payer, image, given = false, loan } = payment;
 
   const remaining = (share: PaymentShare) => share.amountPaise - (share.groupPaidPaise ?? 0);
   const setPaid = (share: PaymentShare, paid: boolean) =>
@@ -85,9 +87,9 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       feel.tick();
     });
   /** Only the two it is between can say what it was. */
-  const canSay = !payment.groupLocked && payment.given !== undefined && (payer.isMe || !!myShare) && canBeGiven({ ...payment, groupId: payment.group?.id ?? null });
+  const canSay = !loan && !payment.groupLocked && payment.given !== undefined && (payer.isMe || !!myShare) && canBeGiven({ ...payment, groupId: payment.group?.id ?? null });
   /** The one who got the money, when a bill was split with them as well. Then it may be theirs, and no bill at all. */
-  const gotIt = !payment.groupLocked && payer.isMe && !given && !canSay && payment.given !== undefined && payment.shares.every((share) => share.personId && !share.settledAt && !share.claim) ? sentTo(payment.payee ?? "", payment.shares) : null;
+  const gotIt = !loan && !payment.groupLocked && payer.isMe && !given && !canSay && payment.given !== undefined && payment.shares.every((share) => share.personId && !share.settledAt && !share.claim) ? sentTo(payment.payee ?? "", payment.shares) : null;
   async function makeGiven({ personId, name }: PaymentShare) {
     const others = payment.shares.length > 1 ? ` The others owe you nothing for it.` : "";
     if (!(await ask(`Was this money for ${name}?`, `${name} then has all of it, for your share of bills.${others}`, "Gave money"))) return;
@@ -103,9 +105,29 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       onChange(await api.setNote(payment.id, text.trim()));
       feel.done();
     });
+  /** The later day to start from is a week after the old one, or after today when that has passed. */
+  const moreTime = () => {
+    const after = loan!.dueOn > today() ? loan!.dueOn : today();
+    openDays({
+      start: daysAfter(after, 7),
+      after,
+      label: `Ask ${payer.name}`,
+      onPick: (day) =>
+        void run(async () => {
+          onChange(await api.askLater(payment.id, day));
+          feel.done();
+        }),
+    });
+  };
+  const answerLater = (id: string, yes: boolean) =>
+    run(async () => {
+      onChange((await api.answerLoan(id, yes)) as Payment);
+      if (yes) feel.done();
+      else feel.tick();
+    });
   const canMark = (share: PaymentShare) => (payer.isMe || share.isMe) && !share.claim?.group && share.groupPaidPaise !== share.amountPaise;
   const remove = async () => {
-    if (!(await ask("Delete this payment?", "It's gone for everyone. You can't undo this.", "Delete", { danger: true }))) return;
+    if (!(await ask(loan ? "Delete this loan?" : "Delete this payment?", loan ? `${payment.shares[0]!.name} then owes you nothing for it. You can't undo this.` : "It's gone for everyone. You can't undo this.", "Delete", { danger: true }))) return;
     await run(async () => {
       await api.deletePayment(payment.id);
       router.dismissTo("/");
@@ -130,21 +152,23 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
     if (claim?.group) return "Waiting for group confirmation";
     if (claim) return claim.by === "you" ? `Waiting for ${payer.isMe ? share.name : payer.name} to confirm${claim.until ? `, until ${formatDay(new Date(claim.until))}` : ""}` : claim.by === share.name ? `Says it's ${paid}` : `${claim.by} says it's ${paid}`;
     if (share.groupPaidPaise) return `${formatRupees(share.groupPaidPaise)} covered by the group`;
-    if (agreed === false) return isMe ? "You said this is not right" : "Says this is not right";
+    if (agreed === false) return loan ? (isMe ? "You said it never arrived" : "Says it never arrived") : isMe ? "You said this is not right" : "Says this is not right";
     if (given) return (share.cutPaise ?? 0) >= share.amountPaise ? "All used up" : share.cutPaise ? "Not all used yet" : "Not used yet";
     if ((share.cutPaise ?? 0) >= share.amountPaise) return "Nothing left to pay";
+    if (loan) return payer.isMe && agreed === null ? "Has not confirmed it yet" : "Not paid back";
     return payer.isMe && share.joined && agreed === null ? "Not paid, split not confirmed" : "Not paid";
   };
   const rupees = (share: PaymentShare) => formatRupees(share.amountPaise);
   /** What a friend says, and waits for me to answer. */
   const questions = [
     ...payment.shares.filter((share) => share.claim?.forMe).map((share) => <Question key={share.id} title={claimText(payer.isMe ? share.name : payer.name, payer.isMe ? remaining(share) : -remaining(share), given)} text={silenceText(share.claim!.until, given)} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setPaid(share, yes)} />),
-    ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} text={!given && sentTo(payment.payee ?? "", [me]) ? `${payer.name} sent this to you. Say no if it was only money for you, and not a bill.` : undefined} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
+    ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={loan ? `${payer.name} sent you ${rupees(myShare)}` : given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} text={loan ? `You give it back by ${dueDay(loan.dueOn)}.` : !given && sentTo(payment.payee ?? "", [me]) ? `${payer.name} sent this to you. Say no if it was only money for you, and not a bill.` : undefined} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
   ];
   const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];
+  const loanOpen = loan && payment.shares.some((share) => !share.settledAt && !share.claim);
   return (
     <Page
-      title="Payment"
+      title={loan ? "Loan" : "Payment"}
       footer={
         !myShare || myShare.settledAt || myShare.claim || (given && !myShare.cutPaise) ? null : myShare.cutPaise && myShare.cutPaise > (myShare.groupPaidPaise ?? 0) && payer.key ? (
           <Action label={given ? "See how it was used" : "See what's left to pay"} onPress={() => showSum(myShare)} />
@@ -154,8 +178,8 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       }
     >
       <View style={{ gap: 18 }}>
-        <Intro title={amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
-        {given ? null : <SplitBar pieces={piecesOf(payment)} />}
+        <Intro title={loan && payment.title === UNNAMED_LOAN ? formatRupees(payment.amountPaise) : amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
+        {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
       </View>
       {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}
       {questions.length ? (
@@ -163,24 +187,29 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
           {questions}
         </Card>
       ) : null}
+      {loan?.later && !loan.later.mine ? (
+        <Card marked>
+          <Question title={`${payment.shares[0]!.name} asks for more time, until ${dueDay(loan.later.dueOn)}`} text={`Without an answer, ${dueDay(loan.dueOn)} stays.`} yes="Accept" no="Reject" busy={busy} onAnswer={(yes) => answerLater(loan.later!.id, yes)} />
+        </Card>
+      ) : null}
       {wrong.length ? (
         <Card marked>
           {wrong.map((share) => (
-            <Question key={share.id} title={`${share.name} says ${rupees(share)} is not right`} yes="Change it" busy={busy} onAnswer={edit} />
+            <Question key={share.id} title={loan ? `${share.name} says ${rupees(share)} never arrived` : `${share.name} says ${rupees(share)} is not right`} text={loan ? "Look in your UPI app. If it did not go through, delete the loan." : undefined} yes={loan ? "Delete it" : "Change it"} busy={busy} onAnswer={loan ? remove : edit} />
           ))}
         </Card>
       ) : null}
       {myShare?.agreed === false && !myShare.settledAt ? (
         <Card marked>
-          <Question title="You said this is not right" text={`${payer.name} can change it.`} yes="It is right" busy={busy} onAnswer={() => setAgreed(myShare, true)} />
+          <Question title={loan ? "You said it never arrived" : "You said this is not right"} text={`${payer.name} can ${loan ? "delete" : "change"} it.`} yes={loan ? "It did arrive" : "It is right"} busy={busy} onAnswer={() => setAgreed(myShare, true)} />
         </Card>
       ) : null}
-      <Card title={given ? "Who has it" : "Shares"} error={error} help={!payment.shares.some(canMark) ? null : given && payment.shares.every((share) => !share.settledAt && !share.claim) ? (payer.isMe ? `Bills that ${payment.shares[0]!.name} splits with you use it up.` : `Bills that you split with ${payer.name} use it up.`) : given ? "Tap to undo." : "Tap to mark as paid, or to undo."}>
+      <Card title={given || loan ? "Who has it" : "Shares"} error={error} help={!payment.shares.some(canMark) ? null : given && payment.shares.every((share) => !share.settledAt && !share.claim) ? (payer.isMe ? `Bills that ${payment.shares[0]!.name} splits with you use it up.` : `Bills that you split with ${payer.name} use it up.`) : given ? "Tap to undo." : "Tap to mark as paid, or to undo."}>
         {payment.payerPaise > 0 ? <ListRow start={<Shade friend={null} />} title={payer.isMe ? "You" : payer.name} text="Paid the bill" value={formatRupees(payment.payerPaise)} valueColor={colors.soft} /> : null}
         {payment.shares.map((share, i) => (
           <ListRow
             key={share.id}
-            start={given ? undefined : <Shade friend={i} />}
+            start={given || loan ? undefined : <Shade friend={i} />}
             title={share.isMe ? "You" : share.name}
             text={status(share)}
             ticked={share.settledAt !== null}
@@ -192,6 +221,17 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
         ))}
         {given ? payment.shares.filter((share) => canMark(share) && !share.settledAt && !share.claim && !share.cutPaise).map((share) => <ListRow key="clear" title="Clear it" text="All spent, or paid back" color={colors.accent} onPress={busy ? undefined : () => clear(share)} />) : null}
       </Card>
+      {loan ? (
+        <Card>
+          <ListRow title="Back by" value={dueDay(loan.dueOn)} valueColor={loanOpen && loan.dueOn < today() ? colors.alert : undefined} />
+          <ListRow title={loan.adjusts ? "Adjusted with bills" : "Not adjusted"} text={adjustText(loan)} />
+          {loan.later?.mine ? (
+            <ListRow title={`You asked for time until ${dueDay(loan.later.dueOn)}`} text={`Without an answer, ${dueDay(loan.dueOn)} stays`} />
+          ) : myShare && loanOpen && !loan.later ? (
+            <ListRow title="More time" color={colors.accent} onPress={busy ? undefined : moreTime} />
+          ) : null}
+        </Card>
+      ) : null}
       {canSay || gotIt || payment.group || payment.upiRef ? (
         <Card title="Details">
           {gotIt ? <ToggleRow title="Money given, not a bill" text={`It went to ${gotIt.name}`} value={false} disabled={busy} onChange={() => makeGiven(gotIt)} /> : null}
@@ -203,8 +243,8 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       {image ? <Screenshot source={fromLink(image)} app={payment.sourceApp} text="Friends can't see it. SlashIt learns from it to read better." /> : null}
       {payer.isMe ? (
         <Card error={picture.error}>
-          {given ? null : <ListRow title="Send on WhatsApp" opens onPress={() => router.push({ pathname: "/send/[id]", params: { id: payment.id } })} />}
-          {payment.groupLocked ? <ListRow title="Group settlement" text="To correct this payment, add a separate bill." /> : <ListRow title="Edit" opens onPress={edit} />}
+          {given || loan ? null : <ListRow title="Send on WhatsApp" opens onPress={() => router.push({ pathname: "/send/[id]", params: { id: payment.id } })} />}
+          {payment.groupLocked ? <ListRow title="Group settlement" text="To correct this payment, add a separate bill." /> : loan ? null : <ListRow title="Edit" opens onPress={edit} />}
           {image ? (
             <ListRow title="Delete picture" onPress={removeImage} />
           ) : payment.imageKept ? (

@@ -10,12 +10,13 @@ import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
-import { cutText, sidesOf, standing } from "../../lib/adjusted";
+import { cutText, onlyGivenIn, partsOf, restOf, sidesOf, standing } from "../../lib/adjusted";
 import { api, errorText } from "../../lib/api";
 import { ask, tell } from "../../lib/dialogs";
 import { claimText, silenceText, formatDay } from "../../lib/format";
 import { feel } from "../../lib/haptics";
 import { signed } from "../../lib/history";
+import { adjustText, loanText, requestText, dueDay } from "../../lib/loans";
 import { useNotices } from "../../lib/notices";
 import { useMe } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
@@ -38,20 +39,25 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const { askToPay, picture } = useAskToPay();
   const [opened, setOpened] = useState(false);
 
-  const { name, restPaise, items } = friend;
+  const { name, loans } = friend;
+  const all = friend.items.filter((item) => !item.settledAt);
+  const closed = friend.items.filter((item) => item.settledAt);
+  // A loan that bills do not change is paid on its own, so it is in none of the sums here.
+  const { main: items, apart } = partsOf(friend.items);
+  const onlyGiven = apart.length ? onlyGivenIn(items) : friend.onlyGiven;
+  const restPaise = friend.restPaise - restOf(apart);
   const open = items.filter((item) => !item.settledAt);
-  const closed = items.filter((item) => item.settledAt);
   /** Nobody says yet that these are paid. */
   const unpaid = open.filter((item) => !item.claim);
   /** They say that these are paid, and I have not confirmed it. */
-  const asked = open.filter((item) => item.claim?.forMe);
+  const asked = all.filter((item) => item.claim?.forMe);
   const askedPaise = asked.reduce((sum, item) => sum + (item.direction === "owed" ? item.amountPaise : -item.amountPaise), 0);
   const askedGiven = asked.every((item) => item.given);
   const { owed, owe, leftPaise: netPaise } = sidesOf(items);
   const direct = open.filter((item) => !item.claim?.group);
   const both = owed.count > 0 && owe.count > 0;
   const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
-  const headline = !netPaise && open.length > direct.length ? "Waiting for group confirmation" : items.length ? standing(name, netPaise, friend.onlyGiven) : `No splits with ${name} yet`;
+  const headline = !netPaise && open.length > direct.length ? "Waiting for group confirmation" : items.length ? standing(name, netPaise, onlyGiven) : `No splits with ${name} yet`;
 
   const remind = () =>
     run(async () => {
@@ -65,9 +71,9 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       if (sent) setOpened(true);
     });
   async function settle() {
-    if (await ask("Mark everything as paid?", `This marks ${count(direct)} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
+    if (await ask(apart.length ? "Mark it as paid?" : "Mark everything as paid?", `This marks ${count(direct)} between you and ${name} as paid.${friend.joined && unpaid.length ? " They have to confirm it." : ""}`, "Mark as paid"))
       await run(async () => {
-        onChange(await api.settleAll(friend.key));
+        onChange(await api.settleAll(friend.key, apart.length ? direct.map((item) => item.shareId) : undefined));
         feel.done();
       });
   }
@@ -79,8 +85,20 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       else feel.tick();
     });
 
+  const answerLoan = (id: string, yes: boolean) =>
+    run(async () => {
+      await api.answerLoan(id, yes);
+      if (yes) {
+        feel.done();
+        router.push({ pathname: "/loan/[id]", params: { id } });
+      } else {
+        feel.tick();
+        await reload();
+      }
+    });
+
   async function unfriend() {
-    if (open.length) return tell("Settle up first", `${open.length === 1 ? "1 payment is" : `${open.length} payments are`} still unpaid.`);
+    if (all.length) return tell("Settle up first", `${all.length === 1 ? "1 payment is" : `${all.length} payments are`} still unpaid.`);
     const what = friend.joined ? "They won't be told. Past payments stay." : "Past payments stay. You can add them again.";
     if (!(await ask(`${friend.joined ? "Unfriend" : "Remove"} ${name}?`, what, friend.joined ? "Unfriend" : "Remove", { danger: true }))) return;
     await run(async () => {
@@ -89,11 +107,16 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
     });
   }
 
+  /** They wait for my yes or no. */
+  const requests = (loans ?? []).filter((loan) => !loan.mine && loan.state === "asked");
+  const waiting = (loans ?? []).filter((loan) => !requests.includes(loan));
+  const canBorrow = !!loans && !!friend.personId && !loans.some((loan) => loan.mine);
+
   const row = (item: FriendDetail["items"][number]) => (
     <ListRow
       key={item.shareId}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim?.group ? "waiting for group confirmation" : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
+      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim?.group ? "waiting for group confirmation" : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.loan ? loanText(item.loan, item.direction) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
       value={both && !item.settledAt ? signed(item.direction === "owed" ? item.amountPaise : -item.amountPaise) : formatRupees(item.amountPaise)}
       valueColor={item.settledAt || (item.cutPaise ?? 0) >= item.amountPaise ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
       state={item.settledAt ? undefined : cutText(item.amountPaise, item.cutPaise)}
@@ -112,13 +135,13 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
               <Repay
                 to={{ name, upiId: friend.upiId }}
                 paise={-restPaise}
-                kept={friend.onlyGiven}
+                kept={onlyGiven}
                 titles={unpaid.filter((item) => item.direction === "owe").map((item) => item.title)}
                 what={{ friend: friend.key, shareIds: unpaid.map((item) => item.shareId) }}
                 onPaid={reload}
               />
             ) : null}
-            <Action variant="text" label={direct.length === open.length ? "Mark all as paid" : "Mark remaining as paid"} onPress={settle} />
+            <Action variant="text" label={apart.length ? "Mark as paid" : direct.length === open.length ? "Mark all as paid" : "Mark remaining as paid"} onPress={settle} />
           </>
         ) : null
       }
@@ -140,11 +163,40 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
           />
         </Card>
       ) : null}
-      {items.length ? <FriendSum items={items} /> : null}
-      {items.length ? (
+      {requests.length ? (
+        <Card marked title="Borrow money">
+          {requests.map(({ id, amountPaise, dueOn, note, ...loan }) => (
+            <Question
+              key={id}
+              title={`${name} asks for ${formatRupees(amountPaise)} until ${dueDay(dueOn)}`}
+              text={`${note ? `${note}. ` : ""}${adjustText(loan)}.`}
+              yes="Accept"
+              no="Reject"
+              busy={busy}
+              onOpen={() => router.push({ pathname: "/loan/[id]", params: { id } })}
+              onAnswer={(yes) => answerLoan(id, yes)}
+            />
+          ))}
+        </Card>
+      ) : null}
+      {waiting.length ? (
         <Card>
+          {waiting.map((loan) => (
+            <ListRow key={loan.id} {...requestText(loan)} color={loan.mine ? undefined : colors.accent} opens onPress={() => router.push({ pathname: "/loan/[id]", params: { id: loan.id } })} />
+          ))}
+        </Card>
+      ) : null}
+      {items.length ? <FriendSum items={items} /> : null}
+      {apart.length ? (
+        <Card title={apart.length === 1 ? "Loan" : "Loans"} help={`Bills between you don't change it.${apart.some((item) => item.direction === "owe" && !item.claim) ? " Tap it to pay it back." : ""}`}>
+          {apart.map(row)}
+        </Card>
+      ) : null}
+      {items.length || canBorrow ? (
+        <Card>
+          {canBorrow ? <ListRow title="Borrow money" opens onPress={() => router.push({ pathname: "/borrow/[key]", params: { key: friend.key } })} /> : null}
           {both ? <ListRow title="How it adds up" opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
-          {prefs?.enabled && friend.joined ? (
+          {prefs?.enabled && friend.joined && friend.items.length ? (
             <ToggleRow
               title="Remind me when I owe them"
               value={!prefs.muted.includes(friend.key)}
@@ -155,7 +207,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
               }}
             />
           ) : null}
-          <ListRow title="History" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} />
+          {friend.items.length ? <ListRow title="History" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} /> : null}
         </Card>
       ) : null}
       {open.length ? (
@@ -177,7 +229,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
               onPress={() => router.push({ pathname: "/person", params: { id: friend.personId!, name, phone: friend.phone ?? "", email: friend.email ?? "" } })}
             />
           ) : null}
-          {friend.connected ? <ListRow title={friend.joined ? "Unfriend" : "Remove friend"} text={open.length ? "Once everything between you is paid" : undefined} color={colors.alert} onPress={unfriend} /> : null}
+          {friend.connected ? <ListRow title={friend.joined ? "Unfriend" : "Remove friend"} text={all.length ? "Once everything between you is paid" : undefined} color={colors.alert} onPress={unfriend} /> : null}
         </Card>
       ) : null}
     </Page>

@@ -3,7 +3,7 @@ import { and, desc, eq, exists, inArray, isNotNull, isNull, max, ne, notExists, 
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
-import { friendRequests, groupMembers, history, payments, people, shares, users } from "./schema";
+import { friendRequests, groupMembers, history, loanRequests, notices, payments, people, shares, users } from "./schema";
 
 // A friend is linked to an account by its proved email address, because that account said yes to a friend request, or because
 // the two people share a group or a payment. Numbers are only what people say they are, so an equal number never links anyone.
@@ -103,6 +103,11 @@ export async function removeFriend(db: Db, me: Me, id: string | null, account: s
     // Without the number and address, someone added with them later is a new friend, who has to be asked again.
     await tx.update(people).set({ removedAt: now, phone: null, email: null }).where(inArray(people.id, ids));
     await tx.update(friendRequests).set({ personId: null }).where(inArray(friendRequests.personId, ids));
+    if (!account) return;
+    // Nobody is asked for money by someone who is no friend any more. After a yes it may be on its way, so that one ends by itself.
+    const between = or(and(eq(loanRequests.fromId, me.id), eq(loanRequests.toId, account)), and(eq(loanRequests.fromId, account), eq(loanRequests.toId, me.id)));
+    const asked = await tx.update(loanRequests).set({ state: "withdrawn", changedAt: now }).where(and(between, eq(loanRequests.state, "asked"))).returning({ id: loanRequests.id });
+    await tx.delete(notices).where(inArray(notices.loanId, asked.map((one) => one.id)));
   });
 }
 

@@ -1,0 +1,69 @@
+import { daysToGiveBack, type FriendDetail } from "@slashit/core";
+import { randomUUID } from "expo-crypto";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
+import { View } from "react-native";
+import { Action } from "../../components/action";
+import { AmountField, useAmount } from "../../components/amount-field";
+import { Card, TextRow, ToggleRow } from "../../components/card";
+import { openDays } from "../../components/date-row";
+import { Loading, Page } from "../../components/screen";
+import { Segments } from "../../components/segments";
+import { Text } from "../../components/text";
+import { useColors } from "../../components/theme";
+import { api } from "../../lib/api";
+import { feel } from "../../lib/haptics";
+import { adjustText, dueDay, today } from "../../lib/loans";
+import { useAction } from "../../lib/use-action";
+import { useLoad } from "../../lib/use-load";
+
+/** Asks a friend for money until a day. */
+export default function BorrowScreen() {
+  const { key } = useLocalSearchParams<{ key: string }>();
+  const { data, error, reload } = useLoad(() => api.friend(key), key);
+  return data ? <Ask friend={data} /> : <Loading error={error} retry={reload} />;
+}
+
+type When = "week" | "first" | "day";
+
+function Ask({ friend: { name, personId } }: { friend: FriendDetail }) {
+  const router = useRouter();
+  const colors = useColors();
+  const { busy, error, run } = useAction();
+  // The same one when it is tried again, so that they are not asked twice.
+  const [id] = useState(() => randomUUID());
+  const [amountPaise, setAmountPaise] = useState<number | null>(null);
+  const amount = useAmount(null, setAmountPaise);
+  const [when, setWhen] = useState<When>("week");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [adjusts, setAdjusts] = useState(true);
+  const days = daysToGiveBack(today());
+  const dueOn = when === "day" ? picked! : days[when];
+
+  const pick = (next: When) => {
+    if (next !== "day") return setWhen(next);
+    openDays({ start: picked ?? dueOn, after: today(), label: "Set day", onPick: (day) => (setPicked(day), setWhen("day")) });
+  };
+  const ask = () => {
+    if (!amountPaise) return amount.ask();
+    void run(async () => {
+      await api.askLoan({ id, personId: personId!, amountPaise, dueOn, note: note.trim(), adjusts });
+      feel.done();
+      router.back();
+    });
+  };
+  return (
+    <Page title="Borrow money" footer={<Action label={busy ? "Asking" : `Ask ${name}`} disabled={busy} onPress={ask} />}>
+      <AmountField amount={amount} label={`From ${name}`} autoFocus />
+      <View style={{ gap: 9 }}>
+        <Segments<When> label="When you give it back" value={when} options={[{ value: "week", label: "In a week" }, { value: "first", label: "On the 1st" }, { value: "day", label: "Pick a day" }]} onChange={pick} />
+        <Text accessibilityLiveRegion="polite" style={{ textAlign: "center", fontSize: 15, color: colors.soft }}>{`You give it back by ${dueDay(dueOn)}`}</Text>
+      </View>
+      <Card error={error}>
+        <TextRow label="What for" value={note} onChangeText={setNote} placeholder="You can skip this" autoCapitalize="sentences" maxLength={100} returnKeyType="done" />
+        <ToggleRow title="Adjust with bills" text={adjustText({ adjusts })} value={adjusts} onChange={setAdjusts} />
+      </Card>
+    </Page>
+  );
+}

@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
+import { CONFIRMS, type Activity, type Answered, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, type LoanInput, type LoanRequest, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 import { reach, type Answer } from "./reach";
@@ -47,7 +47,7 @@ export function onSaved(run: () => void) {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const answer = await send<T>(method, path, { type: "application/json", body: body === undefined ? undefined : JSON.stringify(body), wait: 15_000 });
-  if (method !== "GET" && path !== SAME && /^\/(payments|shares|balances|pay-links|groups|people|requests|notices\/[^/]+\/answer)\b/.test(path)) saved();
+  if (method !== "GET" && path !== SAME && /^\/(payments|shares|balances|pay-links|groups|people|requests|loans|notices\/[^/]+\/answer)\b/.test(path)) saved();
   return answer;
 }
 
@@ -131,6 +131,16 @@ export const api = {
   unfriend: (key: FriendKey) => call<void>("DELETE", `/balances/${key}`),
   /** Everything between the two, or only these shares. */
   settleAll: (key: FriendKey, shareIds?: string[]) => call<FriendDetail>("POST", `/balances/${key}/settle`, shareIds && { shareIds }),
+  /** Asks a friend for money. Nothing is borrowed before they say yes and send it. */
+  askLoan: (loan: LoanInput) => call<LoanRequest>("POST", "/loans", loan),
+  loan: (id: string) => call<LoanRequest>("GET", `/loans/${id}`),
+  /** Takes back what I asked for, or says that I can't send it after all. */
+  dropLoan: (id: string) => call<void>("DELETE", `/loans/${id}`),
+  answerLoan: (id: string, yes: boolean) => call<LoanRequest | Payment | undefined>("POST", `/loans/${id}/answer`, { yes }),
+  /** Says that I sent the money, which makes the loan. */
+  sentLoan: (id: string) => call<Payment>("POST", `/loans/${id}/sent`),
+  /** Asks for more time for a loan that is there already. It goes by the ID of its payment. */
+  askLater: (paymentId: string, dueOn: string) => call<Payment>("POST", `/loans/${paymentId}/later`, { dueOn }),
   /** Whose balance a screenshot of paying someone back may be about. */
   repaymentOptions: ({ upiRef, upiId }: RepaymentReceipt) => call<RepaymentOptions>("POST", "/repayments/check", { upiRef, upiId }),
   repay: (key: FriendKey, input: RepaymentInput) => call<void>("POST", `/balances/${key}/repay`, input),
@@ -154,7 +164,7 @@ export const api = {
   /** Says whether my own share is right. */
   setAgreed: (shareId: string, yes: boolean) => call<Payment>("POST", `/shares/${shareId}/agreed`, { yes }),
   notices: () => call<Notices>("GET", "/notices"),
-  answerNotice: (id: string, yes: boolean) => call<void>("POST", `/notices/${id}/answer`, { yes }),
+  answerNotice: (id: string, yes: boolean) => call<Answered | undefined>("POST", `/notices/${id}/answer`, { yes }),
   markSeen: (ids: string[]) => call<void>("POST", "/notices/seen", { ids }),
   saveNoticeSettings: (settings: NoticeSettings) => call<void>("PUT", "/notices/settings", settings),
   saveDevice: (token: string) => call<void>("PUT", "/devices", { token }),

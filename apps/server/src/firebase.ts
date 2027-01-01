@@ -26,11 +26,11 @@ export function firebasePush(account: Account, request: Fetch = fetch): Push {
   }
 
   /** "gone": the app is no longer on that phone. "missed": Firebase is busy or out of reach, so it may work later. */
-  async function send({ to, title, text, tag, noticeId, channel, paymentId, groupId, requestId, asks }: PushMessage): Promise<"done" | "gone" | "missed"> {
+  async function send({ to, title, text, tag, noticeId, channel, paymentId, groupId, requestId, loanId, asks, accepts }: PushMessage): Promise<"done" | "gone" | "missed"> {
     const token = await signIn();
     // Only data, in the shape expo-notifications reads, so that it draws every notification itself and knows what a tap opens.
     // The app has given each category its two buttons: Accept and Reject, or Yes and No.
-    const data = { title, message: text, tag, channelId: channelId(channel), body: JSON.stringify({ paymentId, groupId, requestId, noticeId }), ...(requestId ? { categoryId: "request" } : asks ? { categoryId: "question" } : {}) };
+    const data = { title, message: text, tag, channelId: channelId(channel), body: JSON.stringify({ paymentId, groupId, requestId, loanId, noticeId }), ...(requestId || accepts ? { categoryId: "request" } : asks ? { categoryId: "question" } : {}) };
     const response = await request(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },

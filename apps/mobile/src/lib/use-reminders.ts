@@ -4,7 +4,7 @@ import { AppState, Platform } from "react-native";
 import { api } from "./api";
 import { keep, readKept } from "./files";
 import { setReminders } from "./push";
-import { remindersFor, repaymentPlan, timesFor, type ReminderPlan, type Times } from "./reminders";
+import { loanReminders, remindersFor, repaymentPlan, timesFor, type Times } from "./reminders";
 import { loadSecret, saveSecret } from "./storage";
 
 type Preferences = { enabled: boolean; muted: string[] };
@@ -26,11 +26,13 @@ let set = "";
 // One after the other, also when someone signs out and in again.
 let writing = Promise.resolve();
 /** Hands the phone what to show and when. It then needs neither the app nor the internet. Without an owner, it only takes away what there is. */
-function write(owner: string, plan: ReminderPlan) {
+function write(owner: string, activity: Activity[], muted: string[] = []) {
   writing = writing
     .then(async () => {
-      const times = timesFor(plan, timesOf(owner), Date.now());
-      const reminders = remindersFor(plan, times);
+      const now = Date.now();
+      const plan = repaymentPlan(activity, muted);
+      const times = timesFor(plan, timesOf(owner), now);
+      const reminders = remindersFor(plan, times, loanReminders(activity, now, muted));
       const next = JSON.stringify([owner, reminders]);
       if (next === set) return;
       set = "";
@@ -52,7 +54,7 @@ export function useReminders(id: string | null, changes: number) {
     if (!state?.prefs || !ABLE) return;
     // Until everything is loaded, those that were set before stay.
     if (state.prefs.enabled && !state.rows) return;
-    return write(state.owner, state.prefs.enabled ? repaymentPlan(state.rows!, state.prefs.muted) : {});
+    return write(state.owner, state.prefs.enabled ? state.rows! : [], state.prefs.muted);
   }, []);
 
   const activity = useCallback(() => {
@@ -81,14 +83,14 @@ export function useReminders(id: string | null, changes: number) {
     if (!ABLE || !state || state.owner !== id) return;
     state.loading = undefined;
     state.rows = undefined;
-    void write(state.owner, {});
+    void write(state.owner, []);
     void activity().catch(() => {});
   }, [id, activity]);
 
   useEffect(() => {
     if (!ABLE) return;
     setPrefs(undefined);
-    if (!id) return void write("", {});
+    if (!id) return void write("", []);
     const state: NonNullable<typeof current.current> = { owner: id };
     current.current = state;
     void loadSecret(storageKey(id))

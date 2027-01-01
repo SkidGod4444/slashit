@@ -16,15 +16,16 @@ import { PayCode } from "./pay-code";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
-type Props = { to: { name: string; upiId: string | null }; paise: number; /** What it is for, which goes into the payment's note. */ titles: string[]; /** It is their money, kept for bills. It can go back, but nobody has to pay it. */ kept?: boolean; what: Repaid; /** They say that it went through, and it is marked as paid. */ onPaid: () => Promise<void> };
+type Props = { to: { name: string; upiId: string | null }; paise: number; /** What it is for, which goes into the payment's note. */ titles: string[]; /** It is their money, kept for bills. It can go back, but nobody has to pay it. */ kept?: boolean; what: Repaid; /** They say that it went through, and it is saved. */ onPaid: () => Promise<void> };
 
-/** Pays someone in one of the phone's UPI apps, with a QR code that has everything in it. The app that worked last time is taken again. */
+/** Pays someone back, or sends what they want to borrow, in one of the phone's UPI apps, with a QR code that has everything in it. The app that worked last time is taken again. */
 export function Repay({ to: { name, upiId }, paise, titles, kept, what, onPaid }: Props) {
   const { id: userId } = useMe();
   const { busy, error, run } = useAction();
   const colors = useColors();
   const { draw, picture } = useDrawing();
   const amount = formatRupees(paise);
+  const lends = "loan" in what;
 
   /** Hands the payment to the app. False when they want another one. Just before that, it is written down that there is something to ask. */
   async function handOver(app: PhoneApp, id: string, code: () => Promise<string>, hold: () => void): Promise<boolean> {
@@ -50,7 +51,7 @@ export function Repay({ to: { name, upiId }, paise, titles, kept, what, onPaid }
 
   const start = () =>
     run(async () => {
-      if (!upiId) return tell("No UPI ID yet", `Pay ${name} where you usually do, then mark it as paid.`);
+      if (!upiId) return tell("No UPI ID yet", `Pay ${name} where you usually do, then ${lends ? "say that you sent it" : "mark it as paid"}.`);
       const code = () => draw((onDrawn) => <PayCode to={{ name, upiId, paise, note: upiNote(titles) }} onDrawn={onDrawn} />);
       const apps = await payers();
       if (!apps) return void (await Share.share({ url: await code() }));
@@ -79,7 +80,7 @@ export function Repay({ to: { name, upiId }, paise, titles, kept, what, onPaid }
               throw problem;
             });
             // They have paid, so nothing here may look as if they should do it again.
-            if (waits) return tell("No internet", "It's marked as paid as soon as you're online.");
+            if (waits) return tell("No internet", lends ? "It's saved as soon as you're online." : "It's marked as paid as soon as you're online.");
             feel.done();
             return await onPaid();
           }
@@ -96,7 +97,7 @@ export function Repay({ to: { name, upiId }, paise, titles, kept, what, onPaid }
     <>
       {picture}
       {error ? <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, textAlign: "center", color: colors.alert }}>{error}</Text> : null}
-      {kept ? <Action variant="text" label={`Give back ${amount}`} disabled={busy} onPress={start} /> : <Action label={`Repay ${amount}`} disabled={busy} onPress={start} />}
+      {kept ? <Action variant="text" label={`Give back ${amount}`} disabled={busy} onPress={start} /> : <Action label={`${lends ? "Send" : "Repay"} ${amount}`} disabled={busy} onPress={start} />}
     </>
   );
 }

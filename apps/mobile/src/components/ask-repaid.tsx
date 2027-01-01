@@ -47,7 +47,7 @@ export function AskRepaid() {
         renew();
       } catch (problem) {
         // Without a connection it waits for the next time.
-        if (!isPassing(problem)) tell("Not marked as paid", errorText(problem));
+        if (!isPassing(problem)) tell("loan" in held.what ? "Not saved" : "Not marked as paid", errorText(problem));
       } finally {
         asking = false;
       }

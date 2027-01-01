@@ -19,3 +19,4 @@ export * from "./same";
 export * from "./title";
 export * from "./repayment";
 export * from "./settlement";
+export * from "./loan";

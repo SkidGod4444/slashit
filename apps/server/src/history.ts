@@ -64,7 +64,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
   const { friend, userId } = await findFriend(db, me, key);
   const them = or(key.startsWith("p_") ? eq(history.personId, key.slice(2)) : undefined, userId ? eq(people.accountId, userId) : undefined);
   const rows = await db
-    .select({ step: history, still: payments.id, note: payments.note, payee: payments.payee, given: payments.given })
+    .select({ step: history, still: payments.id, dueOn: payments.dueOn, adjusts: payments.adjusts, note: payments.note, payee: payments.payee, given: payments.given })
     .from(history)
     .innerJoin(people, eq(people.id, history.personId))
     .leftJoin(payments, eq(payments.id, history.paymentId))
@@ -72,7 +72,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
     .orderBy(desc(history.id));
   // Counted back from what is left now, so that the newest line always agrees with every other screen.
   let balancePaise = friend.netPaise;
-  const list = rows.map(({ step, still, ...payment }): HistoryItem => {
+  const list = rows.map(({ step, still, dueOn, adjusts, ...payment }): HistoryItem => {
     const mine = step.payerId === me.id;
     const changePaise = mine ? step.changePaise : 0 - step.changePaise;
     const after = balancePaise;
@@ -89,6 +89,7 @@ export async function getHistory(db: Db, me: Me, key: FriendKey): Promise<Histor
       wasPaise: step.wasPaise,
       changePaise,
       given: payment.given ?? false,
+      ...(dueOn ? { loan: true, ...(adjusts ? {} : { apart: true }) } : {}),
       balancePaise: after,
     };
   });

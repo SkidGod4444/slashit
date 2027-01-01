@@ -7,6 +7,7 @@ import { Card, ListRow } from "../components/card";
 import { Question } from "../components/question";
 import { Loading, Message, Page } from "../components/screen";
 import { aboutPerson, formatAgo } from "../lib/format";
+import { answersOf } from "../lib/loans";
 import { useNotices } from "../lib/notices";
 import { useAction } from "../lib/use-action";
 
@@ -60,8 +61,9 @@ export default function NoticesScreen() {
         {ask}
       </Message>
     );
+  const leads = (notice: Notice) => Boolean(notice.paymentId ?? notice.groupId ?? notice.loan);
   const about = (notice: Notice) => `${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`;
-  const row = (notice: Notice) => <ListRow key={notice.id} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={Boolean(notice.paymentId ?? notice.groupId)} onPress={(notice.paymentId ?? notice.groupId) ? () => open(notice) : undefined} />;
+  const row = (notice: Notice) => <ListRow key={notice.id} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={leads(notice)} onPress={leads(notice) ? () => open(notice) : undefined} />;
   const requests = data.list.filter((notice) => notice.requestId);
   const questions = data.list.filter((notice) => notice.asks);
   const rest = data.list.filter((notice) => !notice.requestId && !notice.asks);
@@ -69,16 +71,19 @@ export default function NoticesScreen() {
   const old = rest.filter((notice) => !unseen.includes(notice.id));
   const reply = (notice: Notice, yes: boolean) =>
     run(async () => {
-      const friend = await answer(notice, yes);
+      const { friend, next } = await answer(notice, yes);
       if (friend) setFriends((all) => [friend, ...all]);
+      // A yes to lending leads on to sending it.
+      if (yes && next && "loanId" in next) router.push({ pathname: "/loan/[id]", params: { id: next.loanId } });
     });
   return (
     <Page title={TITLE} footer={ask}>
       {questions.length ? (
         <Card title="Waiting for you" error={error}>
-          {questions.map((notice) => (
-            <Question key={notice.id} title={notice.title} text={about(notice)} yes="Yes" no="No" busy={busy} onOpen={notice.paymentId ?? notice.groupId ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />
-          ))}
+          {questions.map((notice) => {
+            const [yes, no] = answersOf(notice);
+            return <Question key={notice.id} title={notice.title} text={about(notice)} yes={yes} no={no} busy={busy} onOpen={leads(notice) ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />;
+          })}
         </Card>
       ) : null}
       {requests.length ? (

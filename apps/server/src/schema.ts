@@ -1,9 +1,11 @@
 import { HISTORY_KINDS, type Cover, type Reading, type RepaymentReceipt } from "@slashit/core";
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // Only this server talks to the database. Each table has row level security on and no policy, so that nobody else gets in
 // if the database is ever opened to phones or browsers. The server owns the tables, and is not held back by it.
+
+const LOAN_STATES = ["asked", "accepted", "refused", "withdrawn", "unsent", "done"] as const;
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -124,6 +126,10 @@ export const payments = pgTable(
     image: text("image"),
     /** Money handed to one friend, and not a bill of theirs. It is used up by the payer's share of what that friend pays, and is nobody's spending. */
     given: boolean("given").notNull().default(false),
+    /** Set for a loan, which is money for one friend too: the day it comes back. It has no time, so that no time zone moves it. */
+    dueOn: date("due_on"),
+    /** False for a loan that stays whole until it is given back. Anything else is adjusted with what the two owe each other. */
+    adjusts: boolean("adjusts").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -235,6 +241,39 @@ export const groupVotes = pgTable(
   (t) => [uniqueIndex("group_votes_about").on(t.groupId, t.userId)],
 ).enableRLS();
 
+/**
+ * Someone asks a friend to lend them money, or for more time to give it back. It is no debt: that starts with the payment, which
+ * the lender makes by saying that the money was sent. Those that are over stay for a while, so that asking has a limit.
+ */
+export const loanRequests = pgTable(
+  "loan_requests",
+  {
+    /** The payment gets the same one, so that there is never a second loan for one request. */
+    id: uuid("id").primaryKey(),
+    /** The borrower. */
+    fromId: uuid("from_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The lender. */
+    toId: uuid("to_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The loan that needs more time. Empty when it is about a new one. */
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "cascade" }),
+    amountPaise: integer("amount_paise").notNull(),
+    dueOn: date("due_on").notNull(),
+    note: text("note"),
+    adjusts: boolean("adjusts").notNull(),
+    /** "asked" ends with "accepted", "refused" (also when nobody answers) or "withdrawn". "accepted" ends with "done" or "unsent", and "unsent" can still become "done". */
+    state: text("state", { enum: LOAN_STATES }).notNull().default("asked"),
+    changedAt: time("changed_at").notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [
+    check("loan_requests_amount_paise_check", sql`${t.amountPaise} > 0`),
+    uniqueIndex("loan_requests_open").on(t.fromId, t.toId).where(sql`${t.paymentId} IS NULL AND ${t.state} IN ('asked', 'accepted')`),
+    uniqueIndex("loan_requests_later").on(t.paymentId).where(sql`${t.state} = 'asked'`),
+    index("loan_requests_from").on(t.fromId, t.createdAt),
+    index("loan_requests_to").on(t.toId),
+  ],
+).enableRLS();
+
 /** What happened to someone's splits because of what a friend did, and who wants to be their friend. */
 export const notices = pgTable(
   "notices",
@@ -255,6 +294,8 @@ export const notices = pgTable(
     transferId: uuid("transfer_id").references(() => groupTransfers.id, { onDelete: "cascade" }),
     /** It is about this vote in a group, and goes away with it. */
     voteId: uuid("vote_id").references(() => groupVotes.id, { onDelete: "cascade" }),
+    /** Someone asks for money. The buttons show only as long as that waits for whoever got the notice. */
+    loanId: uuid("loan_id").references(() => loanRequests.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
@@ -269,6 +310,7 @@ export const notices = pgTable(
     index("notices_group").on(t.groupId),
     index("notices_transfer").on(t.transferId),
     index("notices_vote").on(t.voteId),
+    index("notices_loan").on(t.loanId),
   ],
 ).enableRLS();
 
@@ -339,4 +381,4 @@ export const repayments = pgTable(
 ).enableRLS();
 
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, groupVotes, history, payLinks, notices, devices, telemetry, readings, repayments];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, groupVotes, loanRequests, history, payLinks, notices, devices, telemetry, readings, repayments];

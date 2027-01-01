@@ -99,6 +99,11 @@ export const repaymentSchema = repaymentReceiptSchema.extend({ shareIds: z.array
 export type RepaymentReceipt = z.output<typeof repaymentReceiptSchema>;
 export type RepaymentInput = z.output<typeof repaymentSchema>;
 export const payLinkSchema = z.object({ shareIds: z.array(z.uuid()).min(1).max(500) });
+/** A day, as in "2027-01-15". It is the same one everywhere, whatever the time is there. */
+const day = z.iso.date("Pick a day");
+/** Asks a friend on my list for money. The payment gets the same ID once it is sent, so nothing makes a second loan. */
+export const loanSchema = z.object({ id: z.uuid(), personId: z.uuid(), amountPaise: paise, dueOn: day, note: text(100), adjusts: z.boolean().default(true) });
+export const laterSchema = z.object({ dueOn: day });
 export const settledSchema = z.object({ settled: z.boolean() });
 /** What a payment was for, when the payer says it later. */
 export const noteSchema = z.object({ note: text(100) });
@@ -131,6 +136,7 @@ export type EarlierInput = z.input<typeof earlierSchema>;
 export type PaymentInput = z.input<typeof paymentSchema>;
 export type NewPaymentInput = z.input<typeof newPaymentSchema>;
 export type SameInput = z.input<typeof sameSchema>;
+export type LoanInput = z.input<typeof loanSchema>;
 export type Telemetry = z.input<typeof telemetrySchema>;
 
 // ---------- responses
@@ -251,9 +257,29 @@ export type Friend = {
   restPaise: number;
   /** All that is left is money that one of you gave the other. It waits for bills, so nobody has to pay it. An older server does not say. */
   onlyGiven?: boolean;
+  /** Loans that bills do not change, and that nobody says are paid: what you have to give back, and what they have to. Both are in the amounts above too, for an older app. */
+  apart?: { owePaise: number; owedPaise: number };
   /** Null when there is no payment between you yet. */
   lastPaidAt: string | null;
 };
+/** What makes a payment a loan. */
+export type Loan = { /** The day it comes back, as in "2027-01-15". */ dueOn: string; /** Bills between the two make it smaller, as with other debts. Otherwise it stays whole until it is given back. */ adjusts: boolean };
+/** Someone asks a friend for money. Nothing is borrowed before the friend has said yes and sent it. */
+export type LoanRequest = {
+  id: string;
+  /** I am the one who asks. */
+  mine: boolean;
+  /** The other side. The UPI ID is only there for whoever said yes to sending the money. */
+  friend: { key: FriendKey; name: string; upiId: string | null };
+  amountPaise: number;
+  note: string | null;
+  /** Whether it waits for an answer or for the money. "unsent" is over, but whoever sent the money after all can still say so. */
+  state: "asked" | "accepted" | "unsent";
+  /** When it ends by itself. */
+  ends: string;
+} & Loan;
+/** Where an answer leads: on to sending the money, or to the payment that it is about. */
+export type Answered = { loanId: string } | { paymentId: string };
 export type Balances = { owedPaise: number; owePaise: number; friends: Friend[] };
 export type BalanceItem = {
   shareId: string;
@@ -267,6 +293,7 @@ export type BalanceItem = {
   group?: string | null;
   /** Money given, and not a bill. */
   given?: boolean;
+  loan?: Loan;
   /** How much of it is adjusted, because you two owe each other: nobody has to pay that part. */
   cutPaise?: number;
   settledAt: string | null;
@@ -298,6 +325,10 @@ export type HistoryItem = {
   changePaise: number;
   /** It is money given, and not a bill. */
   given?: boolean;
+  /** It is a loan. */
+  loan?: boolean;
+  /** Bills do not change that loan. It is counted in `balancePaise` all the same, for apps that do not know of it. */
+  apart?: boolean;
   /** What was left after it. Above zero they owe you. */
   balancePaise: number;
 };
@@ -305,7 +336,7 @@ export type HistoryItem = {
 export type History = { name: string; netPaise: number; list: HistoryItem[] };
 /** Someone says that a share is paid, and the other side has not confirmed it yet. */
 export type Claim = { group?: boolean; /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
-export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[] };
+export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[]; /** What is asked between you two right now. It is only there when you can ask each other. */ loans?: LoanRequest[] };
 
 /** What keeps me from changing my username. */
 export type UsernameHeld = { /** Shares that have to be paid first. */ open: number; /** When it has been the same for long enough, if that is still to come. */ from: string | null };
@@ -342,9 +373,10 @@ export type Activity = {
   /** "given" when you paid for friends, "taken" when a friend paid for you. */
   kind: "given" | "taken";
   totalPaise: number;
-  /** Your own part of the bill, whoever paid it. Money given is nobody's. */
+  /** Your own part of the bill, whoever paid it. Money given and money lent is nobody's. */
   minePaise: number;
   given?: boolean;
+  loan?: Loan;
   /** Who owes you and how much, or the one friend you owe. */
   friends: { key: FriendKey; name: string; amountPaise: number; settled: boolean; /** One of you says it is paid, and the other has not confirmed it yet. */ claimed: boolean; /** See BalanceItem. */ cutPaise?: number }[];
 };
@@ -396,10 +428,12 @@ export type Payment = {
   payerPaise: number;
   /** Money given to one friend, and not a bill. An older server does not say. */
   given?: boolean;
+  /** With `later`, the borrower asks for more time, and the day stays until the lender says yes. */
+  loan?: Loan & { later?: { id: string; dueOn: string; mine: boolean } };
   shares: PaymentShare[];
 };
 /** Something a friend did to a split you are in, or someone who wants to be your friend. */
-export type Notice = { id: string; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; createdAt: string; seen: boolean };
+export type Notice = { id: string; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; /** It is about money that someone asks for: whether to lend it, or whether it was sent. */ loan?: { id: string; asks: "answer" | "sent" | null }; createdAt: string; seen: boolean };
 /** Which notices may also be sent to the phone. */
 export type NoticeSettings = z.infer<typeof noticeSettingsSchema>;
 export type Notices = { list: Notice[]; settings: NoticeSettings };

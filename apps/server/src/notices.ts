@@ -4,7 +4,7 @@ import type { Db } from "./db";
 import { devices, friendRequests, notices, people, shares, users } from "./schema";
 
 /** A phone shows one notification for each `tag`, so a newer one takes the place of the older. `noticeId` says which one it is. */
-export type PushMessage = { to: string; title: string; text: string; tag: string; noticeId: string; channel: Kind; paymentId: string | null; groupId: string | null; requestId: string | null; /** It has a question with a yes and a no. */ asks: boolean };
+export type PushMessage = { to: string; title: string; text: string; tag: string; noticeId: string; channel: Kind; paymentId: string | null; groupId: string | null; requestId: string | null; /** It has a question with a yes and a no. */ asks: boolean; /** What is asked is accepted or rejected, not true or wrong. */ accepts?: true; /** The request for a loan to open. */ loanId?: string };
 /** Hands messages to the phones. It says which addresses no longer exist, and which messages could not be handed over for now. */
 export type Push = (messages: PushMessage[]) => Promise<{ gone: string[]; missed: PushMessage[] }>;
 
@@ -16,7 +16,7 @@ const KEEP = 50;
 const FRESH = 3600 * 1000;
 
 /** Leaves a notice for this account, if a friend has one. `say` gets the name they know me by. */
-export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string } = {}): Promise<void> {
+export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string; /** The request for a loan that it is about. */ loanId?: string } = {}): Promise<void> {
   if (!userId || userId === me.id) return;
   const [known] = await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, userId), eq(people.accountId, me.id)));
   if (about.shareIds?.length) {
@@ -47,20 +47,32 @@ export const waiting = (notice: Record<"kind" | "userId" | "shareIds", SQLWrappe
     WHEN 'paid' THEN s.claimed_at IS NOT NULL AND s.claimed_by IS DISTINCT FROM ${notice.userId} AND ${notice.userId} IN (p.payer_id, f.account_id)
     ELSE s.agreed IS NULL AND f.account_id = ${notice.userId} END)`;
 
+/** What a request for a loan wants from whoever got the notice: an answer, or to hear whether the money was sent. Null when it wants nothing from them, also because the loan that needed more time is paid back. */
+const loanAsks = (notice: Record<"userId" | "loanId", SQLWrapper>) => sql<"asked" | "accepted" | null>`(
+  SELECT r.state FROM loan_requests r WHERE r.id = ${notice.loanId} AND r.to_id = ${notice.userId} AND r.state IN ('asked', 'accepted')
+    AND (r.payment_id IS NULL OR EXISTS (SELECT 1 FROM shares s WHERE s.payment_id = r.payment_id AND s.settled_at IS NULL)))`;
+
 export async function listNotices(db: Db, me: Me, now: Date, /** The app has the buttons to answer with. */ canAnswer: boolean): Promise<Notices> {
   const waits = and(isNull(friendRequests.rejectedAt), isNotNull(friendRequests.personId));
   const list = await db
-    .select({ id: notices.id, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, asks: waiting(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
+    .select({ id: notices.id, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
     .from(notices)
     .leftJoin(friendRequests, eq(friendRequests.id, notices.requestId))
     .where(and(eq(notices.userId, me.id), or(isNull(notices.requestId), waits)))
     // Requests and questions come first, so that none of them drops off the end before it is answered.
-    .orderBy(sql`${notices.requestId} IS NULL AND NOT ${waiting(notices)}`, desc(notices.createdAt), notices.id)
+    .orderBy(sql`${notices.requestId} IS NULL AND NOT ${waiting(notices)} AND ${loanAsks(notices)} IS NULL`, desc(notices.createdAt), notices.id)
     .limit(KEEP);
   const [settings] = await db.select({ splits: users.notifySplits, paid: users.notifyPaid, friends: users.notifyFriends }).from(users).where(eq(users.id, me.id));
   return {
     settings: settings!,
-    list: list.map(({ createdAt, seenAt, text, ends, given, ...notice }) => ({ ...notice, text: notice.asks && canAnswer ? `${text}. ${question(ends, given, now)}` : text, createdAt: createdAt.toISOString(), seen: seenAt !== null })),
+    list: list.map(({ createdAt, seenAt, text, ends, given, shareWaits, loanId, loanWaits, ...notice }) => ({
+      ...notice,
+      text: shareWaits && canAnswer ? `${text}. ${question(ends, given, now)}` : text,
+      asks: shareWaits || loanWaits !== null,
+      ...(loanId ? { loan: { id: loanId, asks: loanWaits && (loanWaits === "asked" ? "answer" : "sent") } } : {}),
+      createdAt: createdAt.toISOString(),
+      seen: seenAt !== null,
+    })),
   };
 }
 
@@ -93,7 +105,7 @@ export async function deliver(db: Db, push: Push, now: Date): Promise<boolean> {
   const unsent = db.$with("unsent").as(db.update(notices).set({ pushedAt: now }).where(isNull(notices.pushedAt)).returning());
   const rows = await db
     .with(unsent)
-    .select({ to: devices.token, title: unsent.title, text: unsent.text, tag: sql<string>`coalesce((SELECT md5(string_agg(one::text, ' ' ORDER BY one)) FROM unnest(${unsent.shareIds}) AS one), ${unsent.id}::text)`, noticeId: unsent.id, channel: unsent.kind, paymentId: unsent.paymentId, groupId: unsent.groupId, requestId: unsent.requestId, asks: sql<boolean>`${devices.asks} AND ${waiting(unsent)}`, ends: endOf(unsent.kind, unsent.shareIds), given: allGiven(unsent.shareIds) })
+    .select({ to: devices.token, title: unsent.title, text: unsent.text, tag: sql<string>`coalesce((SELECT md5(string_agg(one::text, ' ' ORDER BY one)) FROM unnest(${unsent.shareIds}) AS one), ${unsent.id}::text)`, noticeId: unsent.id, channel: unsent.kind, paymentId: unsent.paymentId, groupId: unsent.groupId, requestId: unsent.requestId, shareWaits: sql<boolean>`${devices.asks} AND ${waiting(unsent)}`, loanId: unsent.loanId, loanWaits: sql<"asked" | "accepted" | null>`CASE WHEN ${devices.asks} THEN ${loanAsks(unsent)} END`, ends: endOf(unsent.kind, unsent.shareIds), given: allGiven(unsent.shareIds) })
     .from(unsent)
     .innerJoin(users, eq(users.id, unsent.userId))
     .innerJoin(devices, eq(devices.userId, users.id))
@@ -105,7 +117,7 @@ export async function deliver(db: Db, push: Push, now: Date): Promise<boolean> {
     )
     .orderBy(unsent.createdAt);
   if (!rows.length) return true;
-  const messages = rows.map(({ ends, given, ...row }) => (row.asks ? { ...row, text: `${row.text}. ${question(ends, given, now)}` } : row));
+  const messages = rows.map(({ ends, given, shareWaits, loanId, loanWaits, ...row }) => ({ ...row, text: shareWaits ? `${row.text}. ${question(ends, given, now)}` : row.text, asks: shareWaits || loanWaits !== null, ...(loanWaits === "asked" ? { accepts: true as const } : {}), ...(loanId ? { loanId } : {}) }));
   const { gone, missed } = await push(messages).catch((error) => (console.error("Could not send notifications:", error instanceof Error ? error.message : error), { gone: [], missed: messages }));
   if (gone.length) await db.delete(devices).where(inArray(devices.token, gone));
   // Whoever got it on one phone does not get it again because of another one.

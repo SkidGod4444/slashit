@@ -10,7 +10,7 @@ let answer: (path: string) => unknown = () => null;
 const asked: string[] = [];
 const reply = (path: string) => async (...parts: unknown[]) => (asked.push([path, ...parts].join(" ")), answer(path));
 mock.module("./files", () => ({ keep: (name: string, text: string | null) => (text === null ? files.delete(name) : files.set(name, text)), readKept: (name: string) => files.get(name) ?? null }));
-mock.module("./api", () => ({ RequestError, api: { settleAll: reply("settle"), setSettled: reply("share"), payRequestPaid: reply("link"), friend: reply("friend"), payment: reply("payment"), payRequest: reply("request") } }));
+mock.module("./api", () => ({ RequestError, api: { settleAll: reply("settle"), setSettled: reply("share"), payRequestPaid: reply("link"), sentLoan: reply("sent"), loan: reply("loan"), friend: reply("friend"), payment: reply("payment"), payRequest: reply("request") } }));
 const { confirmRepayment, heldRepayment, holdRepayment, isUnpaid } = await import("./repayment");
 
 const dinner = { userId: "me", app: "in.example", name: "Asha", paise: 32000, what: { friend: "p_1" as const, shareIds: ["a", "b"] } };
@@ -64,4 +64,23 @@ test("nothing is asked about what is paid, marked or gone", async () => {
   expect(await isUnpaid(dinner.what)).toBe(false);
   answer = fails("offline");
   expect(isUnpaid(dinner.what)).rejects.toThrow("offline");
+});
+
+test("money that a friend borrows is asked about until it is sent, or said no to", async () => {
+  const lent = { ...dinner, what: { loan: "l1" } };
+  for (const [state, still] of [["accepted", true], ["unsent", true], ["asked", false]] as const) {
+    answer = () => ({ state });
+    expect([state, await isUnpaid(lent.what)]).toEqual([state, still]);
+  }
+  // Once it is sent, there is no such request any more, so the question goes away and does not come back.
+  answer = fails("not_found");
+  expect(await isUnpaid(lent.what)).toBe(false);
+  answer = fails("offline");
+  await expect(isUnpaid(lent.what)).rejects.toThrow("offline");
+  answer = () => null;
+  asked.length = 0;
+  holdRepayment(lent);
+  await confirmRepayment(lent);
+  expect(asked).toEqual(["sent l1"]);
+  expect(heldRepayment("me")).toBeNull();
 });

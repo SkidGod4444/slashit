@@ -1,3 +1,4 @@
+import { daysAfter, LOAN_MOST_DAYS, periodOf, periodStart } from "@slashit/core";
 import { formatDateTime } from "../lib/format";
 import { Row } from "./card";
 import { DatePicker } from "./date-picker";
@@ -14,6 +15,20 @@ export const openCalendar = (start: Date, onPick: (date: Date) => void) =>
       onCancel={close}
       onPick={(date) => {
         onPick(date);
+        close();
+      }}
+    />
+  ));
+
+/** Asks for a day that has yet to come. Days are written as "2027-01-15". */
+export const openDays = ({ start, after, label, onPick }: { start: string; after: string; label: string; onPick: (day: string) => void }) =>
+  present((close) => (
+    <DatePicker
+      start={periodStart(start)}
+      ahead={{ after: periodStart(after), last: periodStart(daysAfter(periodOf("day", new Date()), LOAN_MOST_DAYS)), label }}
+      onCancel={close}
+      onPick={(date) => {
+        onPick(periodOf("day", date));
         close();
       }}
     />

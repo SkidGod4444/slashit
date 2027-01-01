@@ -235,7 +235,7 @@ function Row({ entry, first, last, reload }: { entry: Activity; first: boolean; 
   /** Nobody says yet that this part is paid. */
   const unpaid = entry.friends.reduce((sum, friend) => sum + (friend.settled || friend.claimed ? 0 : friend.amountPaise), 0);
   const names = nameList(entry.friends.map((friend) => friend.name));
-  const who = entry.given ? (given ? `You gave ${names} money` : `${names} gave you money`) : given ? `You paid for ${names}` : `${names} paid for you`;
+  const who = entry.loan ? (given ? `You lent ${names} money` : `${names} lent you money`) : entry.given ? (given ? `You gave ${names} money` : `${names} gave you money`) : given ? `You paid for ${names}` : `${names} paid for you`;
   const left = entry.friends.reduce((sum, friend) => sum + (friend.settled ? 0 : friend.amountPaise - (friend.cutPaise ?? 0)), 0);
   const status = (entry.given ? givenText : paidText)(paise, open, unpaid, left);
 

@@ -16,15 +16,18 @@ const ITEM = 38;
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
-/** A calendar and a clock in one sheet. Days that have not come yet cannot be picked. */
-export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel: () => void; onPick: (date: Date) => void }) {
+type Props = { start: Date; /** Only days after this one can be picked, up to the last one, and there is no clock. */ ahead?: { after: Date; last: Date; label: string }; onCancel: () => void; onPick: (date: Date) => void };
+
+/** A calendar and a clock in one sheet. Days that have not come yet cannot be picked, unless it is about those. */
+export function DatePicker({ start, ahead, onCancel, onPick }: Props) {
   const colors = useColors();
   const { bottom } = useSafeAreaInsets();
   const [now] = useState(() => new Date());
   const [day, setDay] = useState(() => new Date(start.getFullYear(), start.getMonth(), start.getDate()));
   const [month, setMonth] = useState(() => monthOf(start));
   const [clock, setClock] = useState(() => ({ ...to12(start.getHours()), minute: start.getMinutes() }));
-  const latest = monthOf(now);
+  const latest = monthOf(ahead?.last ?? now);
+  const earliest = ahead && monthOf(ahead.after);
 
   function turn(by: number) {
     const from = monthStart(month);
@@ -32,6 +35,7 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
     setMonth(monthOf(new Date(from.getFullYear(), from.getMonth() + by, 1)));
   }
   function done() {
+    if (ahead) return onPick(day);
     const picked = new Date(day.getFullYear(), day.getMonth(), day.getDate(), to24(clock.hour, clock.pm), clock.minute);
     onPick(picked > now ? now : picked);
   }
@@ -41,14 +45,14 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
     <Animated.View entering={SlideInDown.springify(480).dampingRatio(0.86)} style={[styles.place, { bottom: bottom + 10 }]}>
       <Glass thick style={styles.sheet}>
         <View style={styles.head}>
-          <Press accessibilityLabel="Earlier month" hitSlop={8} onPress={() => turn(-1)} style={styles.turn}>
-            <Back color={colors.accent} />
+          <Press accessibilityLabel="Earlier month" hitSlop={8} disabled={month === earliest} onPress={() => turn(-1)} style={styles.turn}>
+            <Back color={month === earliest ? colors.mine : colors.accent} />
           </Press>
           <Text accessibilityLiveRegion="polite" style={{ fontSize: 21, fontWeight: "700", color: colors.ink }}>
             {monthName(month, now)}
           </Text>
-          <Press accessibilityLabel="Later month" hitSlop={8} disabled={month >= latest} onPress={() => turn(1)} style={[styles.turn, month >= latest && { opacity: 0.25 }]}>
-            <Forward color={colors.accent} />
+          <Press accessibilityLabel="Later month" hitSlop={8} disabled={month >= latest} onPress={() => turn(1)} style={styles.turn}>
+            <Forward color={month >= latest ? colors.mine : colors.accent} />
           </Press>
         </View>
         <View>
@@ -65,14 +69,14 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
                 if (!number) return <View key={i} style={styles.cell} />;
                 const date = new Date(year, index, number);
                 const picked = date.getTime() === day.getTime();
-                const ahead = date > now;
+                const closed = ahead ? date <= ahead.after || date > ahead.last : date > now;
                 return (
                   <Pressable
                     key={i}
                     accessibilityRole="button"
                     accessibilityLabel={formatDay(date)}
-                    accessibilityState={{ selected: picked, disabled: ahead }}
-                    disabled={ahead}
+                    accessibilityState={{ selected: picked, disabled: closed }}
+                    disabled={closed}
                     onPress={() => {
                       feel.tick();
                       setDay(date);
@@ -80,7 +84,7 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
                     style={styles.cell}
                   >
                     <View style={[styles.day, picked && { backgroundColor: colors.brand, boxShadow: "0 3px 10px rgba(200, 75, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.6)" }]}>
-                      <Text style={{ fontSize: 17, fontWeight: picked ? "700" : "500", fontVariant: ["tabular-nums"], color: picked ? colors.onAccent : ahead ? colors.mine : colors.ink, opacity: ahead ? 0.5 : 1 }}>{number}</Text>
+                      <Text style={{ fontSize: 17, fontWeight: picked ? "700" : "500", fontVariant: ["tabular-nums"], color: picked ? colors.onAccent : closed ? colors.mine : colors.ink, opacity: closed ? 0.5 : 1 }}>{number}</Text>
                     </View>
                   </Pressable>
                 );
@@ -88,19 +92,21 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
             </View>
           ))}
         </View>
-        <View style={styles.clock}>
-          <View pointerEvents="none" style={[styles.band, { backgroundColor: "rgba(232, 85, 0, 0.1)" }]} />
-          <Wheel label="Hour" items={HOURS} index={clock.hour - 1} onChange={(i) => setClock((old) => ({ ...old, hour: i + 1 }))} />
-          <Text style={{ fontSize: 22, fontWeight: "700", color: colors.ink }}>:</Text>
-          <Wheel label="Minute" items={MINUTES} index={clock.minute} onChange={(minute) => setClock((old) => ({ ...old, minute }))} />
-          <Wheel label="AM or PM" items={["am", "pm"]} index={clock.pm ? 1 : 0} onChange={(i) => setClock((old) => ({ ...old, pm: i === 1 }))} />
-        </View>
+        {ahead ? null : (
+          <View style={styles.clock}>
+            <View pointerEvents="none" style={[styles.band, { backgroundColor: "rgba(232, 85, 0, 0.1)" }]} />
+            <Wheel label="Hour" items={HOURS} index={clock.hour - 1} onChange={(i) => setClock((old) => ({ ...old, hour: i + 1 }))} />
+            <Text style={{ fontSize: 22, fontWeight: "700", color: colors.ink }}>:</Text>
+            <Wheel label="Minute" items={MINUTES} index={clock.minute} onChange={(minute) => setClock((old) => ({ ...old, minute }))} />
+            <Wheel label="AM or PM" items={["am", "pm"]} index={clock.pm ? 1 : 0} onChange={(i) => setClock((old) => ({ ...old, pm: i === 1 }))} />
+          </View>
+        )}
         <View style={styles.actions}>
           <View style={{ flex: 1 }}>
             <Action variant="outlined" label="Cancel" onPress={onCancel} />
           </View>
           <View style={{ flex: 1 }}>
-            <Action label="Set date" onPress={done} />
+            <Action label={ahead?.label ?? "Set date"} onPress={done} />
           </View>
         </View>
       </Glass>

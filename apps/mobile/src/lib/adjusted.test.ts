@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { BalanceItem } from "@slashit/core";
-import { aboutTotal, cutText, memberText, placesOf, sidesOf, standing, summaryOf } from "./adjusted";
+import { aboutTotal, cutText, memberText, onlyGivenIn, owesOf, partsOf, placesOf, restOf, sidesOf, standing, summaryOf } from "./adjusted";
 import { claimText, givenText, paidText, silenceText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
@@ -73,4 +73,43 @@ test("a pending group repayment stays out of what the two people can adjust", ()
   const pending = item("owed", 125, 0, "Movie night", { claim: { by: "the group", group: true, until: null, forMe: false } });
   expect(sidesOf([direct, pending])).toEqual(sidesOf([direct]));
   expect(placesOf([direct, pending])).toEqual(placesOf([direct]));
+});
+
+describe("a loan that bills do not change", () => {
+  const apart = (direction: "owed" | "owe", rupees: number) => item(direction, rupees, 0, null, { loan: { dueOn: "2027-01-15", adjusts: false } });
+
+  test("stays out of what the friend's page adds up, as long as there is something else", () => {
+    const [loan, dinner] = [apart("owe", 1500), item("owed", 400, 0)];
+    expect(partsOf([loan, dinner])).toEqual({ main: [dinner], apart: [loan] });
+    expect(sidesOf(partsOf([loan, dinner]).main)).toMatchObject({ adjustedPaise: 0, leftPaise: 40000 });
+    expect(restOf([dinner])).toBe(40000);
+    expect(restOf([loan])).toBe(-150000);
+    // Once someone says that it is paid, it is in neither of the two sums.
+    expect(restOf([{ ...loan, claim: { by: "you", until: null, forMe: false } }])).toBe(0);
+    // One that bills do change is like any other debt.
+    const other = { ...loan, loan: { dueOn: "2027-01-15", adjusts: true } };
+    expect(partsOf([other, dinner])).toEqual({ main: [other, dinner], apart: [] });
+  });
+
+  test("is what the page is about when nothing else is open, and two that go both ways are never one sum", () => {
+    const paid = item("owed", 400, 0, null, { settledAt: "2027-01-02T10:00:00Z" });
+    const [theirs, mine] = [apart("owe", 1500), apart("owed", 200)];
+    expect(partsOf([theirs, paid])).toEqual({ main: [theirs, paid], apart: [] });
+    expect(partsOf([theirs, mine])).toEqual({ main: [theirs], apart: [mine] });
+    expect(summaryOf([theirs]).map((part) => [part.label, part.paise])).toEqual([["Lent you", 150000], ["Owes you", 0], ["Adjusted", 0]]);
+  });
+
+  test("is in what you owe, also when the friend owes you more for bills", () => {
+    expect(owesOf({ restPaise: -110000, apart: { owePaise: 150000, owedPaise: 0 } })).toEqual({ owePaise: 150000, owedPaise: 40000 });
+    expect(owesOf({ restPaise: 50000, apart: { owePaise: 150000, owedPaise: 0 } })).toEqual({ owePaise: 150000, owedPaise: 200000 });
+    expect(owesOf({ restPaise: -160000, apart: { owePaise: 150000, owedPaise: 0 } })).toEqual({ owePaise: 160000, owedPaise: 0 });
+    expect(owesOf({ restPaise: -30000 })).toEqual({ owePaise: 30000, owedPaise: 0 });
+  });
+
+  test("money given beside it is still only money given", () => {
+    const money = item("owe", 500, 0, null, { given: true });
+    expect(onlyGivenIn(partsOf([money, apart("owe", 1500)]).main)).toBe(true);
+    expect(onlyGivenIn([money, item("owe", 1, 0)])).toBe(false);
+    expect(onlyGivenIn([])).toBe(false);
+  });
 });

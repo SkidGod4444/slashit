@@ -1,4 +1,4 @@
-import { formatRupees, titleOf, type Claim, type Me } from "@slashit/core";
+import { formatRupees, titleOf, type Claim, type Loan, type Me } from "@slashit/core";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
@@ -20,11 +20,14 @@ export const settledBy = (me: Me, share: Marks, name: string | null): string | n
 export const claimOf = (me: Me, share: Marks, name: string | null, mine = true): Claim | null =>
   share.heldPaise ? { until: null, group: true, by: "the group", forMe: false } : share.settledAt || !share.claimedAt ? null : { until: share.claimEnds?.toISOString() ?? null, by: said(me, share.claimedBy, name), forMe: mine && share.claimedBy !== me.id };
 
+/** What makes a payment a loan, if it is one. */
+export const loanOf = ({ dueOn, adjusts }: Pick<typeof payments.$inferSelect, "dueOn" | "adjusts">): { loan?: Loan } => (dueOn ? { loan: { dueOn, adjusts } } : {});
+
 /** Holds these shares until the transaction is over. Always in the same order, so that two who mark the same ones do not wait for each other. */
 const hold = async (tx: Db, me: Me, ids: string[]) =>
   (
     await tx
-      .select({ share: shares, friendId: people.accountId, payerId: payments.payerId, note: payments.note, payee: payments.payee, given: payments.given, paidAt: payments.paidAt })
+      .select({ share: shares, friendId: people.accountId, payerId: payments.payerId, note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, paidAt: payments.paidAt })
       .from(shares)
       .innerJoin(payments, eq(payments.id, shares.paymentId))
       .innerJoin(people, eq(people.id, shares.personId))
@@ -112,15 +115,17 @@ export const markUnpaid = (tx: Db, me: Me, ids: string[], now: Date): Promise<vo
   });
 
 /** I say whether my own shares are right. The payer hears it when one is not, because only they can change it. */
-const agree = (tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<void> =>
+export const agree = (tx: Db, me: Me, ids: string[], yes: boolean, now: Date): Promise<void> =>
   logged(tx, me.id, now, inArray(shares.id, ids), async () => {
     const mine = (await hold(tx, me, ids)).filter((row) => row.friendId === me.id && !row.share.settledAt && row.share.agreed !== yes);
     if (!mine.length) return;
     await tx.update(shares).set({ agreed: yes }).where(inArray(shares.id, idsOf(mine)));
     // Everyone who agrees at once would only be noise.
-    for (const { share, payerId, ...payment } of mine)
-      if (!yes || share.agreed === false)
-        await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: payment.given ? `${name} says you ${yes ? "gave" : "did not give"} them ${formatRupees(share.amountPaise)}` : `${name} says their share is ${yes ? "right after all" : "not right"}`, text: `${titleOf(payment)}, ${formatRupees(share.amountPaise)}` }), { shareIds: [share.id] });
+    for (const { share, payerId, ...payment } of mine) {
+      const amount = formatRupees(share.amountPaise);
+      const words = payment.given ? `says you ${yes ? "gave" : "did not give"} them ${amount}` : payment.dueOn ? `says you ${yes ? "did send" : "did not send"} them ${amount}` : `says their share is ${yes ? "right after all" : "not right"}`;
+      if (!yes || share.agreed === false) await leaveNotice(tx, me, payerId, "splits", share.paymentId, now, (name) => ({ title: `${name} ${words}`, text: `${titleOf(payment)}, ${amount}` }), { shareIds: [share.id] });
+    }
   });
 
 /** Finds a share of mine, or one of a payment that I made. Returns its payment. */

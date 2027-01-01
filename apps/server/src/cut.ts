@@ -4,7 +4,10 @@ import type { Db } from "./db";
 import { groupMembers, payments, people, shares } from "./schema";
 
 /** A share between me and someone else. `userId` is their account, if they have one. Below zero is what I owe. */
-export type Debt = { /** A group repayment that waits covers some of it, so it cannot be cut with anything else. */ reserved?: boolean; shareId: string; /** What the payment says, also when one of the two has left the group, so that both get the same answer. */ groupId: string | null; userId: string | null; paise: number; paidAt: string; given: boolean };
+export type Debt = { /** It cannot be cut with anything else: a group repayment that waits covers some of it, or it is a loan that bills do not change. */ reserved?: boolean; shareId: string; /** What the payment says, also when one of the two has left the group, so that both get the same answer. */ groupId: string | null; userId: string | null; paise: number; paidAt: string; given: boolean };
+
+/** See `Debt`. Every page that adjusts something goes by this. */
+const reserved = sql<boolean>`(${shares.heldPaise} > 0 OR NOT ${payments.adjusts})`;
 
 /** How much of each open share is adjusted with what the two owe each other elsewhere. Shares that stay as they are, are not in it. */
 export function cutsOf(open: Debt[]): Map<string, number> {
@@ -25,7 +28,7 @@ type Found = Debt & { originalPaise: number; paymentId: string; /** One of the t
 /** What was split between me and others in these groups, or anywhere, or only what is still open of it. */
 export async function sharesWith(db: Db, me: Pick<Me, "id">, groupIds: string[] | null, which: "open" | "all"): Promise<Found[]> {
   const rows = await db
-    .select({ shareId: shares.id, groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paidAt: payments.paidAt, given: payments.given, reserved: sql<boolean>`${shares.heldPaise} > 0`, originalPaise: shares.amountPaise, paise: sql<number>`${shares.amountPaise} - ${shares.groupPaidPaise}`, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL OR ${shares.heldPaise} > 0`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
+    .select({ shareId: shares.id, groupId: payments.groupId, paymentId: payments.id, payerId: payments.payerId, paidAt: payments.paidAt, given: payments.given, reserved, originalPaise: shares.amountPaise, paise: sql<number>`${shares.amountPaise} - ${shares.groupPaidPaise}`, claimed: sql<boolean>`${shares.claimedAt} IS NOT NULL OR ${shares.heldPaise} > 0`, settled: sql<boolean>`${shares.settledAt} IS NOT NULL`, friend: people.accountId })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .innerJoin(people, eq(people.id, shares.personId))
@@ -40,7 +43,7 @@ export async function sharesWith(db: Db, me: Pick<Me, "id">, groupIds: string[] 
 export async function unsettledIn(db: Db, groupId: string): Promise<Set<string>> {
   const members = db.select({ id: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
   const rows = await db
-    .select({ shareId: shares.id, groupId: payments.groupId, payerId: payments.payerId, friendId: sql<string>`${people.accountId}`, paidAt: payments.paidAt, given: payments.given, reserved: sql<boolean>`${shares.heldPaise} > 0`, paise: sql<number>`${shares.amountPaise} - ${shares.groupPaidPaise}` })
+    .select({ shareId: shares.id, groupId: payments.groupId, payerId: payments.payerId, friendId: sql<string>`${people.accountId}`, paidAt: payments.paidAt, given: payments.given, reserved, paise: sql<number>`${shares.amountPaise} - ${shares.groupPaidPaise}` })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .innerJoin(people, eq(people.id, shares.personId))

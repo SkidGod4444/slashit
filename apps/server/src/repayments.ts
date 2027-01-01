@@ -1,4 +1,4 @@
-import { matchRepayment, type Me, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt } from "@slashit/core";
+import { matchRepayment, type BalanceItem, type Me, type RepaymentChoice, type RepaymentInput, type RepaymentOptions, type RepaymentPart, type RepaymentReceipt } from "@slashit/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { entries, findFriend, net } from "./balances";
 import type { Db } from "./db";
@@ -19,6 +19,22 @@ export async function reserveReference(tx: Db, me: Me, ref: string) {
   if (await wasRepaid(tx, me, ref)) throw used();
 }
 
+/** What can be paid at once. A loan that bills do not change stays out of the rest, and is paid alone. So can be any other one that nothing has made smaller. */
+function parts(open: BalanceItem[]): Omit<RepaymentChoice, "key" | "name"> {
+  const part = (items: BalanceItem[], covers?: RepaymentPart["covers"]): RepaymentPart => ({ netPaise: net(items), shareIds: items.map((item) => item.shareId).sort(), ...(covers ? { covers } : {}) });
+  const left = (item: BalanceItem) => item.amountPaise - (item.cutPaise ?? 0);
+  const apart = (item: BalanceItem) => item.loan?.adjusts === false;
+  const bills = open.filter((item) => !apart(item));
+  const main = bills.length && bills.length < open.length ? part(bills, "bills") : part(open);
+  const loans = open.filter((item) => item.loan && !item.cutPaise);
+  // Nobody knows then which of the two was paid, so the person has to say it.
+  if (bills.length && loans.some((one) => apart(one) && net([one]) === main.netPaise)) return { netPaise: null, shareIds: [] };
+  // A bill can be paid alone too, from its page, and could be just as large.
+  const alone = loans.filter((one) => net([one]) !== main.netPaise && !open.some((other) => other !== one && other.direction === one.direction && left(other) === left(one)));
+  const also = [...alone.map((one) => part([one], "loan")), ...(bills.length && bills.length < open.length ? [part(open)] : [])];
+  return also.length ? { ...main, also } : main;
+}
+
 /** A reference is private to the account that shared it. Never return another person's UPI ID. */
 export async function repaymentOptions(db: Db, me: Me, { upiRef, upiId }: Pick<RepaymentReceipt, "upiRef" | "upiId">): Promise<RepaymentOptions> {
   if (await wasRepaid(db, me, upiRef)) return { used: true, choices: [] };
@@ -35,7 +51,7 @@ export async function repaymentOptions(db: Db, me: Me, { upiRef, upiId }: Pick<R
     if (matches && (!userId || !matches.has(userId))) continue;
     const open = rows.filter((row) => !row.item.settledAt);
     const eligible = userId && open.length <= 500 && open.every((row) => !row.item.claim && !row.disputed);
-    choices.push({ key, name, netPaise: eligible ? net(open.map((row) => row.item)) : null, shareIds: eligible ? open.map((row) => row.item.shareId).sort() : [] });
+    choices.push({ key, name, ...(eligible ? parts(open.map((row) => row.item)) : { netPaise: null, shareIds: [] }) });
   }
   // Without an ID even another friend of the same name with no bills makes the match uncertain.
   if (!matches) for (const person of people) {
@@ -52,14 +68,15 @@ export async function repay(db: Db, me: Me, key: string, input: RepaymentInput, 
     await reserveReference(tx, me, input.upiRef);
     // Lock only my own shares, in the same order as markPaid. Recheck after waiting for any edits.
     const ids = friend.items.filter((item) => !item.settledAt).map((item) => item.shareId).sort();
-    if (!ids.length || ids.join() !== input.shareIds.slice().sort().join()) throw changed();
+    const wanted = input.shareIds.slice().sort();
+    if (!wanted.length || !wanted.every((id) => ids.includes(id))) throw changed();
     await tx.select({ id: shares.id }).from(shares).where(inArray(shares.id, ids)).orderBy(shares.id).for("update");
     const options = await repaymentOptions(tx, me, input);
     const match = matchRepayment(input, options.choices);
-    if (match?.key !== key || match.shareIds.join() !== ids.join()) throw changed();
+    if (match?.key !== key || match.shareIds.join() !== wanted.join()) throw changed();
     const { upiRef, amountPaise, name, received, reading } = input;
     await tx.insert(repayments).values({ userId: me.id, upiRef, reading, saved: { amountPaise, name, received } });
-    await markPaid(tx, me, ids, now, { confirms: true, all: true });
+    await markPaid(tx, me, wanted, now, { confirms: true, all: wanted.length === ids.length });
   });
 }
 
