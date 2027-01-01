@@ -1,4 +1,5 @@
 import { INVITE_LENGTH, readInvite, type Invite } from "@slashit/core";
+import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -6,8 +7,7 @@ import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
 import { CodeBoxes } from "../components/code-boxes";
 import { Faces } from "../components/faces";
-import { GroupBadge } from "../components/group-look";
-import { Intro } from "../components/intro";
+import { GroupBadge, GroupCover, StartBadge } from "../components/group-look";
 import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
@@ -36,10 +36,11 @@ function Start({ linked }: { linked: string | null }) {
   return linked && !typing ? <Linked code={linked} onType={() => setTyping(true)} /> : <TypeCode onFound={setFound} />;
 }
 
-/** Null when there is no such invite, which trying again would not change. */
+/** There is no such invite, which trying again would not change. */
+const isWrong = (problem: unknown) => problem instanceof RequestError && problem.code === "wrong_invite";
 const findInvite = (code: string) =>
   api.invite(code).catch((problem) => {
-    if (problem instanceof RequestError && problem.code === "wrong_invite") return null;
+    if (isWrong(problem)) return null;
     throw problem;
   });
 
@@ -115,14 +116,17 @@ function Invited({ code, invite }: Found) {
 }
 
 function TypeCode({ onFound }: { onFound: (found: Found) => void }) {
+  const router = useRouter();
   const [code, setCode] = useState("");
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
   /** The code in the boxes now. An answer about any other code comes too late to be used. */
   const current = useRef("");
 
   async function look(whole: string) {
     setLooking(true);
+    setWrong(false);
     setError(null);
     try {
       const invite = await api.invite(whole);
@@ -131,6 +135,7 @@ function TypeCode({ onFound }: { onFound: (found: Found) => void }) {
       if (whole !== current.current) return;
       feel.wrong();
       setError(errorText(problem));
+      setWrong(isWrong(problem));
       setLooking(false);
     }
   }
@@ -144,11 +149,34 @@ function TypeCode({ onFound }: { onFound: (found: Found) => void }) {
     setError(null);
     if (next.length === INVITE_LENGTH) void look(next);
   }
+  /** What was copied is read only on this tap, and stays on the phone unless it has a code in it. */
+  async function paste() {
+    const copied = readInvite(await Clipboard.getStringAsync().catch(() => ""));
+    if (copied && copied === code) return look(copied);
+    if (copied) return type(copied);
+    feel.wrong();
+    setError("No group code in what you copied");
+  }
 
+  const again = looking || (code.length === INVITE_LENGTH && !wrong);
   return (
-    <Page close title="Join a group" footer={code.length === INVITE_LENGTH ? <Action label={looking ? "Looking it up" : "Try again"} disabled={looking} onPress={() => look(code)} /> : null}>
-      <Intro title="Enter the code" text="Or paste your friend's whole message." />
+    <Page close title="Join a group" footer={again ? <Action label={looking ? "Looking it up" : "Try again"} disabled={looking} onPress={() => look(code)} /> : <Action label="Paste code" onPress={paste} />}>
+      <GroupCover>
+        <View style={styles.ticket}>
+          <StartBadge icon="ticket" size={72} onOrange />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Enter the code
+            </Text>
+            <Text style={styles.text}>Or paste your friend's whole message.</Text>
+          </View>
+        </View>
+      </GroupCover>
       <CodeBoxes label={`${INVITE_LENGTH}-letter code`} length={INVITE_LENGTH} letters value={code} error={error} onChange={type} />
+      <Card title="No code?">
+        <ListRow start={<StartBadge icon="friend" size={46} />} title="Ask a friend in the group" text="The code is on the group's page. A link works too: just tap it." />
+        <ListRow start={<StartBadge icon="people" size={46} />} title="Make your own group" opens onPress={() => router.replace("/new-group")} />
+      </Card>
     </Page>
   );
 }
@@ -158,5 +186,8 @@ const styles = StyleSheet.create({
   // The same slant as on Home and in the logo, across the top of the card.
   slash: { position: "absolute", left: -40, right: -40, top: -70, height: 138, transform: [{ rotate: "-8deg" }] },
   words: { alignItems: "center", gap: 4 },
+  ticket: { flexDirection: "row", alignItems: "center", gap: 16 },
+  title: { fontSize: 25, lineHeight: 31, fontWeight: "700", letterSpacing: -0.4, color: "#FFFFFF" },
+  text: { fontSize: 16, lineHeight: 22, color: "#FFFFFF" },
   name: { fontSize: 36, lineHeight: 43, fontWeight: "700", letterSpacing: -0.7, textAlign: "center" },
 });
