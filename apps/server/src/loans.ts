@@ -38,6 +38,9 @@ async function hold(tx: Db, me: Me, id: string): Promise<Row> {
   return (await tx.select().from(loanRequests).where(mine).for("update"))[0] ?? Promise.reject(notFound());
 }
 
+/** The day that a loan comes back, or nothing once it has. */
+const openUntil = async (tx: Db, paymentId: string): Promise<string | null | undefined> => (await tx.select({ dueOn: payments.dueOn }).from(payments).innerJoin(shares, and(eq(shares.paymentId, payments.id), isNull(shares.settledAt))).where(eq(payments.id, paymentId)))[0]?.dueOn;
+
 /** Whatever was asked or said about it before is over. */
 async function move(tx: Db, { id }: Row, state: Row["state"], now: Date): Promise<void> {
   await tx.update(loanRequests).set({ state, changedAt: now }).where(eq(loanRequests.id, id));
@@ -95,11 +98,11 @@ export async function answerLoan(db: Db, me: Me, id: string, yes: boolean, now: 
     const amount = formatRupees(row.amountPaise);
     if (row.paymentId) {
       const paymentId = row.paymentId;
-      const [loan] = await tx.select({ dueOn: payments.dueOn }).from(payments).innerJoin(shares, and(eq(shares.paymentId, payments.id), isNull(shares.settledAt))).where(eq(payments.id, paymentId));
-      if (!loan?.dueOn) throw over();
+      const dueOn = await openUntil(tx, paymentId);
+      if (!dueOn) throw over();
       await move(tx, row, yes ? "done" : "refused", now);
       if (yes) await tx.update(payments).set({ dueOn: row.dueOn, updatedAt: now }).where(eq(payments.id, paymentId));
-      await leaveNotice(tx, me, row.fromId, "splits", paymentId, now, (name) => ({ title: yes ? `${name} gave you more time` : `${name} said no to more time`, text: `${row.note}, ${amount}. ${backBy(yes ? row.dueOn : loan.dueOn!, now)}` }));
+      await leaveNotice(tx, me, row.fromId, "splits", paymentId, now, (name) => ({ title: yes ? `${name} gave you more time` : `${name} said no to more time`, text: `${row.note}, ${amount}. ${backBy(yes ? row.dueOn : dueOn, now)}` }));
       return { paymentId };
     }
     await move(tx, row, yes ? "accepted" : "refused", now);
@@ -202,7 +205,7 @@ async function read(db: Db, me: Me, which: ReturnType<typeof and>): Promise<Loan
       list.push({
         id, mine, amountPaise, note, dueOn, adjusts, state,
         ends: new Date(changedAt.getTime() + ENDS[state] * DAY).toISOString(),
-        friend: { key: friend.key ? `p_${friend.key}` : `u_${friend.id}`, name: nameOf(friend.name, { name: friend.account, phone: friend.phone }), upiId: mine ? null : friend.upiId },
+        friend: { key: friend.key ? `p_${friend.key}` : `u_${friend.id}`, name: nameOf(friend.name, { name: friend.account, phone: friend.phone }), upiId: mine || state === "asked" ? null : friend.upiId },
       });
     }
   }
@@ -211,7 +214,7 @@ async function read(db: Db, me: Me, which: ReturnType<typeof and>): Promise<Loan
 
 export async function getLoan(db: Db, me: Me, id: string): Promise<LoanRequest> {
   const [found] = await read(db, me, eq(loanRequests.id, id));
-  if (!found) throw notFound();
+  if (!found) throw new HttpError(404, "not_found", "This request is over");
   return found;
 }
 
@@ -235,8 +238,8 @@ export const endLoans = (db: Db, now: Date): Promise<boolean> =>
       const amount = formatRupees(row.amountPaise);
       await move(tx, row, row.state === "asked" ? "refused" : "unsent", now);
       if (row.paymentId) {
-        const [loan] = await tx.select({ dueOn: payments.dueOn }).from(payments).where(eq(payments.id, row.paymentId));
-        await leaveNotice(tx, lender, borrower.id, "splits", row.paymentId, now, (name) => ({ title: `${name} did not answer`, text: `${row.note}, ${amount}. ${backBy(loan!.dueOn!, now)}` }));
+        const dueOn = await openUntil(tx, row.paymentId);
+        if (dueOn) await leaveNotice(tx, lender, borrower.id, "splits", row.paymentId, now, (name) => ({ title: `${name} did not answer`, text: `${row.note}, ${amount}. ${backBy(dueOn, now)}` }));
       } else if (row.state === "asked") await leaveNotice(tx, lender, borrower.id, "splits", null, now, (name) => ({ title: `${name} did not answer`, text: `You asked to borrow ${amount}. You can ask someone else` }));
       else {
         await leaveNotice(tx, lender, borrower.id, "splits", null, now, (name) => ({ title: `${name} did not say that they sent ${amount}`, text: "So it does not count as borrowed. If you got it, ask them to say so" }));

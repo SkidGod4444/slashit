@@ -1,4 +1,4 @@
-import { formatRupees, type Activity } from "@slashit/core";
+import { daysAfter, formatRupees, periodOf, periodStart, sayDay, type Activity } from "@slashit/core";
 
 /** Only what this phone needs to display and open a reminder. Never store the receipt or a login token. */
 export type ReminderPlan = Record<string, { splitAt: number; text: string }>;
@@ -7,7 +7,8 @@ export function repaymentPlan(activity: Activity[], muted: string[] = []): Remin
   const debts = new Map<string, { name: string; paise: number; splitAt: number }>();
   for (const payment of activity) {
     // An old server cannot tell us if the debtor disagreed. Wait for a complete snapshot.
-    if (payment.kind !== "taken" || payment.given !== false || payment.disputed !== false || !payment.splitAt) continue;
+    // A loan has its own day.
+    if (payment.kind !== "taken" || payment.loan || payment.given !== false || payment.disputed !== false || !payment.splitAt) continue;
     const splitAt = Date.parse(payment.splitAt);
     if (!Number.isFinite(splitAt)) continue;
     for (const friend of payment.friends) {
@@ -69,9 +70,30 @@ export type Reminder = { id: string; key: string; at: number; text: string };
 /** What identifies ours among all that the phone has. */
 export const OURS = "repay-";
 
+/** Loans to give back, each with its own times: the day before, the day itself, and once a week after that. Only whoever borrowed hears it. */
+export function loanReminders(activity: Activity[], now: number, muted: string[] = []): Reminder[] {
+  const today = periodOf("day", new Date(now));
+  return activity.flatMap(({ kind, loan, disputed, paymentId, friends }) => {
+    const [lender] = friends;
+    const left = lender ? lender.amountPaise - (lender.cutPaise ?? 0) : 0;
+    if (kind !== "taken" || !loan || disputed !== false || !lender || lender.settled || lender.claimed || left <= 0 || muted.includes(lender.key)) return [];
+    const { dueOn } = loan;
+    const on = (day: string) => periodStart(day).setHours(10, 0, 0, 0);
+    // Weeks that have gone by do not come back.
+    const passed = Math.max(0, Math.floor((periodStart(today).getTime() - periodStart(dueOn).getTime()) / (7 * 24 * HOUR)));
+    const give = `Give ${formatRupees(left)} back to ${lender.name}`;
+    const late = Array.from({ length: WEEKS + 1 }, (_, i) => on(daysAfter(dueOn, 7 * (passed + i + 1)))).map((at) => ({ at, text: `${give}. It was due on ${sayDay(dueOn, today)}.` }));
+    return [{ at: on(daysAfter(dueOn, -1)), text: `${give} tomorrow.` }, { at: on(dueOn), text: `${give} today.` }, ...late]
+      .filter(({ at }) => at > now)
+      .slice(0, WEEKS + 2)
+      .map((one, i) => ({ id: `${OURS}loan-${paymentId}-${i}`, key: lender.key, ...one }));
+  });
+}
+
 /** What to hand to the phone, the soonest first. */
-export const remindersFor = (plan: ReminderPlan, times: Times): Reminder[] =>
+export const remindersFor = (plan: ReminderPlan, times: Times, loans: Reminder[] = []): Reminder[] =>
   Object.entries(plan)
     .flatMap(([key, { text }]) => Array.from({ length: WEEKS }, (_, week) => ({ id: `${OURS}${key}-${week}`, key, at: weeksAfter(times[key]!.next!, week), text })))
+    .concat(loans)
     .sort((a, b) => a.at - b.at)
     .slice(0, MOST);

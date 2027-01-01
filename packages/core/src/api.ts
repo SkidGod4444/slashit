@@ -269,7 +269,7 @@ export type LoanRequest = {
   id: string;
   /** I am the one who asks. */
   mine: boolean;
-  /** The other side. The UPI ID is only there for whoever has to send the money. */
+  /** The other side. The UPI ID is only there for whoever said yes to sending the money. */
   friend: { key: FriendKey; name: string; upiId: string | null };
   amountPaise: number;
   note: string | null;
@@ -325,6 +325,8 @@ export type HistoryItem = {
   changePaise: number;
   /** It is money given, and not a bill. */
   given?: boolean;
+  /** It is a loan. */
+  loan?: boolean;
   /** What was left after it. Above zero they owe you. */
   balancePaise: number;
 };

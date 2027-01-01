@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Activity } from "@slashit/core";
-import { remindersFor, repaymentPlan, timesFor } from "./reminders";
+import { loanReminders, remindersFor, repaymentPlan, timesFor } from "./reminders";
 
 const friend = { key: "p_asha", name: "Asha", amountPaise: 35000, cutPaise: 10000, settled: false, claimed: false };
 const dinner: Activity = {
@@ -66,4 +66,36 @@ test("a phone gets the soonest ones when there are too many", () => {
   const list = remindersFor(plan, timesFor(plan, {}, at(1, 10)));
   expect(list).toHaveLength(60);
   expect(new Set(list.slice(0, 30).map((one) => one.key)).size).toBe(30);
+});
+
+const loan: Activity = { ...dinner, paymentId: "loan", splitAt: "2026-12-01T09:30:00Z", minePaise: 0, loan: { dueOn: "2026-12-15", adjusts: true }, friends: [{ ...friend, amountPaise: 150000, cutPaise: 40000 }] };
+const when = (now: number, entry = loan) => loanReminders([entry], now).map((one) => [one.at, one.text]);
+
+test("a loan reminds the day before, on the day, and then once a week", () => {
+  expect(when(at(1, 12)).slice(0, 4)).toEqual([
+    [at(14, 10), "Give ₹1,100 back to Asha tomorrow."],
+    [at(15, 10), "Give ₹1,100 back to Asha today."],
+    [at(22, 10), "Give ₹1,100 back to Asha. It was due on 15 December."],
+    [at(29, 10), "Give ₹1,100 back to Asha. It was due on 15 December."],
+  ]);
+  expect(when(at(14, 11))[0]).toEqual([at(15, 10), "Give ₹1,100 back to Asha today."]);
+  // Weeks later it goes on, and does not bring up those that were missed.
+  const late = loanReminders([loan], new Date(2027, 1, 3, 12).getTime());
+  expect(late[0]!.at).toBe(new Date(2027, 1, 9, 10).getTime());
+  expect(late[0]!.text).toBe("Give ₹1,100 back to Asha. It was due on 15 December 2026.");
+  expect(new Set(late.map((one) => one.id)).size).toBe(late.length);
+});
+
+test("only the borrower is reminded of a loan, and only as long as nobody says it is paid", () => {
+  const friends = (extra: object) => [{ ...loan.friends[0]!, ...extra }];
+  for (const over of [{ kind: "given" as const }, { disputed: true }, { disputed: undefined }, { friends: friends({ settled: true }) }, { friends: friends({ claimed: true }) }, { friends: friends({ cutPaise: 150000 }) }]) expect(when(at(1, 12), { ...loan, ...over })).toEqual([]);
+  expect(loanReminders([loan], at(1, 12), ["p_asha"])).toEqual([]);
+});
+
+test("a loan is not in the other reminders, which are about bills", () => {
+  expect(repaymentPlan([loan])).toEqual({});
+  expect(repaymentPlan([loan, dinner]).p_asha!.text).toContain("₹250");
+  const all = remindersFor(repaymentPlan([dinner]), timesFor(repaymentPlan([dinner]), {}, at(1, 12)), loanReminders([loan], at(1, 12)));
+  expect(all.map((one) => one.at)).toEqual(all.map((one) => one.at).sort((a, b) => a - b));
+  expect(all.filter((one) => one.id.startsWith("repay-loan-loan-"))).toHaveLength(6);
 });

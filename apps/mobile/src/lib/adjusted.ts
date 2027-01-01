@@ -1,9 +1,39 @@
-import { formatRupees, type BalanceItem, type FriendTotal, type GroupMember } from "@slashit/core";
+import { formatRupees, type BalanceItem, type Friend, type FriendTotal, type GroupMember } from "@slashit/core";
 
 const signOf = (item: BalanceItem) => (item.direction === "owed" ? 1 : -1);
 /** What is still to pay of a share, with its sign. */
 export const leftOf = (item: BalanceItem) => (item.settledAt ? 0 : signOf(item) * (item.amountPaise - (item.cutPaise ?? 0)));
 const sum = (list: number[]) => list.reduce((total, one) => total + one, 0);
+
+/** A loan that bills do not change. It stays whole until it is given back, so it never goes into one sum with the rest. */
+const isApart = (item: BalanceItem) => item.loan?.adjusts === false && !item.settledAt;
+
+/**
+ * What a friend's page is about: everything between the two but the loans that stay apart, which are paid one by one. Only
+ * when nothing else is open, it is about those, as long as they go the same way.
+ */
+export function partsOf(items: BalanceItem[]): { main: BalanceItem[]; apart: BalanceItem[] } {
+  const loans = items.filter(isApart);
+  const rest = items.filter((item) => !isApart(item));
+  if (!loans.length || rest.some((item) => !item.settledAt)) return { main: rest, apart: loans };
+  const shown = loans.filter((item) => item.direction === loans[0]!.direction);
+  return { main: [...shown, ...rest], apart: loans.filter((item) => !shown.includes(item)) };
+}
+
+/** What nobody says is paid yet, with its sign. */
+export const restOf = (items: BalanceItem[]) => sum(items.filter((item) => !item.settledAt && !item.claim).map((item) => signOf(item) * item.amountPaise));
+
+/** Whether all that is left is money that one gave the other, and no bill or loan. */
+export function onlyGivenIn(items: BalanceItem[]): boolean {
+  const left = items.filter(leftOf);
+  return left.length > 0 && left.every((item) => item.given === true);
+}
+
+/** What you have to pay a friend, and what they have to pay you. It is one of the two, unless a loan stays apart from the rest. */
+export function owesOf({ restPaise, apart = { owePaise: 0, owedPaise: 0 } }: Pick<Friend, "restPaise" | "apart">): { owePaise: number; owedPaise: number } {
+  const rest = restPaise + apart.owePaise - apart.owedPaise;
+  return { owePaise: apart.owePaise + Math.max(0, -rest), owedPaise: apart.owedPaise + Math.max(0, rest) };
+}
 
 /** What the two owe each other, and how much of it is adjusted on both sides. */
 export function sidesOf(items: BalanceItem[]) {
@@ -20,9 +50,11 @@ type Part = { label: string; paise: number; /** Whose money it was. */ side: "th
 /** Three figures about a friend that add up to what is left between the two. Once everything is paid, they look back on all of it. */
 export function summaryOf(items: BalanceItem[]): [Part, Part, Part] {
   const { owed, owe, adjustedPaise } = sidesOf(items);
-  if (owed.count + owe.count) return [{ label: "Spent for you", paise: owe.paise, side: "theirs" }, { label: "Owes you", paise: owed.paise, side: "mine" }, { label: "Adjusted", paise: adjustedPaise, side: "none" }];
+  const open = items.filter((item) => !item.settledAt && !item.claim?.group);
+  const lent = (list: BalanceItem[], direction: BalanceItem["direction"]) => list.some((item) => item.direction === direction) && list.every((item) => item.direction !== direction || item.loan);
+  if (owed.count + owe.count) return [{ label: lent(open, "owe") ? "Lent you" : "Spent for you", paise: owe.paise, side: "theirs" }, { label: "Owes you", paise: owed.paise, side: "mine" }, { label: "Adjusted", paise: adjustedPaise, side: "none" }];
   const all = (direction: BalanceItem["direction"]) => sum(items.filter((item) => item.direction === direction).map((item) => item.amountPaise));
-  return [{ label: "Spent for you", paise: all("owe"), side: "theirs" }, { label: "You spent", paise: all("owed"), side: "mine" }, { label: "Left", paise: 0, side: "none" }];
+  return [{ label: lent(items, "owe") ? "Lent you" : "Spent for you", paise: all("owe"), side: "theirs" }, { label: lent(items, "owed") ? "You lent" : "You spent", paise: all("owed"), side: "mine" }, { label: "Left", paise: 0, side: "none" }];
 }
 
 /** Who has to pay whom, above the amount. When all that is left is money given, it says who has it, because nobody has to pay it. */

@@ -1,0 +1,11 @@
+{
+  "kind": "new",
+  "icon": "coin",
+  "title": "Borrow money from a friend",
+  "text": [
+    "Open a friend and tap “Borrow money”. Say how much and when you give it back. Your friend gets Accept and Reject.",
+    "It counts only once they have sent it. SlashIt never holds the money, and there is no interest.",
+    "Your phone reminds you before the day comes. Need longer? Tap “More time” on the loan.",
+    "Bills between you make the loan smaller. Turn off “Adjust with bills” if it should stay whole."
+  ]
+}

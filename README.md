@@ -37,6 +37,7 @@ It also takes care of this:
 - **What a group spent together:** who paid, what each person's part is and where it went.
 - **A group ends clean:** people leave, and a group is deleted, once they are settled up. Someone who never pays can be taken out if the others agree.
 - **Money given up front** is used up by that friend's bills, and is nobody's spending.
+- **Borrow from a friend** until a day you both agree on. SlashIt asks them, and reminds you when it is time to give it back.
 - **A history** like a bank passbook shows how each balance came about.
 
 ## Get the app

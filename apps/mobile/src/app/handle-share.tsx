@@ -140,7 +140,7 @@ function Receipt({ failed, used, repaid, reload, splitInstead, draft, onLeave }:
       router.replace({ pathname: "/friend/[key]", params: { key: match.key } });
     });
   return (
-    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `This covers the full balance. ${match.name} will be asked to confirm.\n\nSlashIt saves and learns from the screenshot. Friends can't see it.`}>
+    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `${match.covers === "loan" ? "This pays the loan back" : match.covers === "bills" ? "This covers everything but the loan" : "This covers the full balance"}. ${match.name} will be asked to confirm.\n\nSlashIt saves and learns from the screenshot. Friends can't see it.`}>
       <Action label={busy ? "Saving" : "Mark as paid"} disabled={busy} onPress={confirm} />
       <Action variant="text" label="Split instead" disabled={busy} onPress={splitInstead} />
     </Message>

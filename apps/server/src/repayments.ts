@@ -21,17 +21,17 @@ export async function reserveReference(tx: Db, me: Me, ref: string) {
 
 /** What can be paid at once. A loan that bills do not change stays out of the rest, and is paid alone. So can be any other one that nothing has made smaller. */
 function parts(open: BalanceItem[]): Omit<RepaymentChoice, "key" | "name"> {
-  const part = (items: BalanceItem[]): RepaymentPart => ({ netPaise: net(items), shareIds: items.map((item) => item.shareId).sort() });
+  const part = (items: BalanceItem[], covers?: RepaymentPart["covers"]): RepaymentPart => ({ netPaise: net(items), shareIds: items.map((item) => item.shareId).sort(), ...(covers ? { covers } : {}) });
   const left = (item: BalanceItem) => item.amountPaise - (item.cutPaise ?? 0);
   const apart = (item: BalanceItem) => item.loan?.adjusts === false;
   const bills = open.filter((item) => !apart(item));
-  const main = part(bills.length ? bills : open);
+  const main = bills.length && bills.length < open.length ? part(bills, "bills") : part(open);
   const loans = open.filter((item) => item.loan && !item.cutPaise);
   // Nobody knows then which of the two was paid, so the person has to say it.
   if (bills.length && loans.some((one) => apart(one) && net([one]) === main.netPaise)) return { netPaise: null, shareIds: [] };
   // A bill can be paid alone too, from its page, and could be just as large.
   const alone = loans.filter((one) => net([one]) !== main.netPaise && !open.some((other) => other !== one && other.direction === one.direction && left(other) === left(one)));
-  const also = [...alone.map((one) => part([one])), ...(bills.length && bills.length < open.length ? [part(open)] : [])];
+  const also = [...alone.map((one) => part([one], "loan")), ...(bills.length && bills.length < open.length ? [part(open)] : [])];
   return also.length ? { ...main, also } : main;
 }
 

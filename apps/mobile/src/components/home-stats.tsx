@@ -1,6 +1,7 @@
 import type { Friend } from "@slashit/core";
 import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
+import { owesOf } from "../lib/adjusted";
 import { roundRupees } from "../lib/format";
 import { Card, ListRow } from "./card";
 import { Face } from "./faces";
@@ -53,7 +54,10 @@ export function YouOwe({ friends }: { friends: Friend[] }) {
   const router = useRouter();
   const colors = useColors();
   // Money that a friend gave you waits for the next bill, so there is nothing to repay.
-  const owed = friends.filter((friend) => !friend.onlyGiven && (friend.restPaise < 0 || (friend.restPaise === 0 && friend.netPaise < 0)));
+  const owed = friends.flatMap((friend) => {
+    const { owePaise } = owesOf(friend);
+    return !friend.onlyGiven && (owePaise || (friend.restPaise === 0 && friend.netPaise < 0)) ? [{ friend, owePaise }] : [];
+  });
   if (!owed.length) return null;
   return (
     <View style={styles.owed}>
@@ -61,8 +65,8 @@ export function YouOwe({ friends }: { friends: Friend[] }) {
         You owe
       </Text>
       <Card>
-        {owed.map((friend) => (
-          <ListRow key={friend.key} title={friend.name} face={friend} text={friend.restPaise < 0 ? roundRupees(-friend.restPaise) : `${roundRupees(-friend.netPaise)}, not confirmed yet`} button={friend.restPaise < 0 ? "Repay" : undefined} onPress={() => router.push({ pathname: "/friend/[key]", params: { key: friend.key } })} />
+        {owed.map(({ friend, owePaise }) => (
+          <ListRow key={friend.key} title={friend.name} face={friend} text={owePaise ? roundRupees(owePaise) : `${roundRupees(-friend.netPaise)}, not confirmed yet`} button={owePaise ? "Repay" : undefined} onPress={() => router.push({ pathname: "/friend/[key]", params: { key: friend.key } })} />
         ))}
       </Card>
     </View>
@@ -89,8 +93,11 @@ export function Friends({ friends }: { friends: Friend[] }) {
       </View>
       {friends.length ? null : <Text style={[styles.none, { color: colors.soft }]}>Find them by name or username.</Text>}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friends}>
-        {friends.map(({ key, name, photo, netPaise, restPaise, onlyGiven, lastPaidAt }) => {
-          const { text: balance, color, face, letter } = look(restPaise, lastPaidAt !== null, onlyGiven);
+        {friends.map((friend) => {
+          const { key, name, photo, netPaise, restPaise, onlyGiven, lastPaidAt } = friend;
+          // With a loan that stays apart, both can owe each other. What you owe comes first.
+          const { owePaise, owedPaise } = owesOf(friend);
+          const { text: balance, color, face, letter } = look(-owePaise || owedPaise, lastPaidAt !== null, onlyGiven);
           const text = !restPaise && netPaise ? "waiting" : balance;
           return (
             <Press key={key} accessibilityLabel={`${name}, ${text}`} onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} style={styles.friend}>

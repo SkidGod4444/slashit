@@ -1,4 +1,4 @@
-import { isSetUp, type Notice, type Notices, type NoticeSettings, type Person } from "@slashit/core";
+import { isSetUp, type Answered, type Notice, type Notices, type NoticeSettings, type Person } from "@slashit/core";
 import { useRouter } from "expo-router";
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
@@ -29,8 +29,8 @@ type NoticesState = {
   renew: () => void;
   /** This phone hears about everything by itself, so there is no need to ask all the time. */
   told: boolean;
-  /** Says yes or no to a friend request or a question, and returns the new friend, if there is one. */
-  answer: (notice: Asked, yes: boolean) => Promise<Person | null>;
+  /** Says yes or no to a friend request or a question, and returns the new friend, or where a loan goes on, if there is one. */
+  answer: (notice: Asked, yes: boolean) => Promise<{ friend?: Person; next?: Answered }>;
   save: (settings: NoticeSettings) => Promise<void>;
   turnOn: () => Promise<void>;
 };
@@ -123,10 +123,10 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     async (notice: Asked, yes: boolean) => {
       const { id, requestId } = notice;
       try {
-        const friend = !requestId ? (await api.answerNotice(id, yes), null) : yes ? await api.acceptRequest(requestId) : (await api.rejectRequest(requestId), null);
+        const result = !requestId ? { next: await api.answerNotice(id, yes) } : yes ? { friend: await api.acceptRequest(requestId) } : (await api.rejectRequest(requestId), {});
         feel[yes ? "done" : "tap"]();
         setChanges((count) => count + 1);
-        return friend;
+        return result;
       } finally {
         setFresh((old) => (old?.id === id || (requestId && old?.requestId === requestId) ? null : old));
         void clearAsked(notice).catch(() => {});
@@ -139,7 +139,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const tapped = useLastNotificationResponse();
   useEffect(() => {
     if (!id || !tapped) return;
-    const { paymentId, groupId, requestId, noticeId, repayFriend, repayOwner } = tapped.notification.request.content.data ?? {};
+    const { paymentId, groupId, requestId, loanId, noticeId, repayFriend, repayOwner } = tapped.notification.request.content.data ?? {};
     const action = tapped.actionIdentifier;
     const answers = YES.includes(action) || NO.includes(action);
     const notice = typeof requestId === "string" ? { id: "", requestId } : typeof noticeId === "string" ? { id: noticeId, requestId: null } : null;
@@ -151,12 +151,18 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     const open = () => {
       if (typeof paymentId === "string") router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
       else if (typeof groupId === "string") router.push({ pathname: "/group/[id]", params: { id: groupId } });
+      else if (typeof loanId === "string") router.push({ pathname: "/loan/[id]", params: { id: loanId } });
       else router.push("/notices");
     };
+    const yes = YES.includes(action);
     if (notice && answers)
-      answer(notice, YES.includes(action)).then(
-        // Shows what the answer did. After a "No" to a friend request there is nothing to show.
-        (friend) => (friend ? router.push({ pathname: "/friend/[key]", params: { key: `p_${friend.id}` } }) : !notice.requestId && open()),
+      answer(notice, yes).then(
+        // Shows what the answer did. After a "No" to someone who asks for something there is nothing to show.
+        ({ friend, next }) => {
+          if (friend) router.push({ pathname: "/friend/[key]", params: { key: `p_${friend.id}` } });
+          else if (next && "paymentId" in next) router.push({ pathname: "/payment/[id]", params: { id: next.paymentId } });
+          else if (yes || !(notice.requestId || loanId)) open();
+        },
         (problem) => tell("Your answer was not saved", errorText(problem)),
       );
     else open();
@@ -169,10 +175,11 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     fresh,
     told,
     dismiss,
-    open: ({ paymentId, groupId }) => {
+    open: ({ paymentId, groupId, loan }) => {
       setFresh(null);
       if (paymentId) router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
       else if (groupId) router.push({ pathname: "/group/[id]", params: { id: groupId } });
+      else if (loan) router.push({ pathname: "/loan/[id]", params: { id: loan.id } });
       else router.push("/notices");
     },
     reload,

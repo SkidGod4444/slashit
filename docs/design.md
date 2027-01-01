@@ -290,6 +290,8 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 | asks to take someone out of your group, who has not settled up | whom, and the group's page has the answers |
 | asks the others to take you out | which group, and that you can settle up to stay |
 | joins a group you made, or one where you paid for something before | who, and which group |
+| asks to borrow money, or asks for more time | how much and until when, with **Accept** and **Reject** |
+| answers that, sends the money, can't send it, or does not answer | which of these, and until when it is |
 | splits earlier payments again, because someone joined later | one notice for all of it: your share now, and what it was |
 
 - The bell on Home counts what is new and opens the list, which keeps the last 50. While the app is open, a new one also slides in at the top as a banner. Friend requests and questions stay at the top of the list until they are answered.
@@ -312,6 +314,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - **What counts:** only what is left after cuts on bills that I owe. Shares that are paid, claimed or disputed are left out, and so is money given.
 - **How:** the phone works it out from the payments that Home loads anyway, and `expo-notifications` keeps the next four weeks for each friend. They come while the app is closed and without the internet, on Android and on iPhone, and no job runs on the server for them. An iPhone keeps 64 at most, so the soonest 60 are set. (The first version had a worker in Kotlin. That made it Android only, and it would have needed a new APK.)
 - **What it knows** is from the last time the app was open. After a change in the app, the old ones are taken away before the new amount is loaded. A change on another phone counts the next time the app is opened. Each phone keeps its own times.
+- **A loan has a day of its own,** so it is left out of these. Whoever borrowed is reminded the day before, on the day, and once a week after it, until it is marked as paid. Whoever lent does nothing.
 - "When I owe money" in Settings turns them off on this phone, and a friend's page turns off theirs. Signing out takes them away.
 - For an incoming split, `GET /activity` also says when it was saved and whether I said it is wrong. An older server leaves that out, and then nothing is set.
 
@@ -387,6 +390,27 @@ A friend gives you ₹1,000 before a party. That is no bill, so it must not look
   - A split that is saved before its picture is read asks in the banner at the top, and waits for the answer.
   - A bill that is saved already has the switch on its payment, for its payer, as long as nobody has paid or marked a share. It then belongs to that friend alone, and the others owe nothing for it. The friend who got it reads why they are asked whether their share is right.
 - An app from before this does not send it, so the server then keeps what it knows, and makes a bill of it only if the payment is split.
+
+### Borrowing
+
+A friend asks for money until a day. SlashIt asks the other one, leads to paying, and reminds the one who borrowed, so that nobody has to ask for their money back. It holds no money, and there is no interest and no fee.
+
+1. **"Borrow money"** on a friend's page: how much, until when ("In a week", "On the 1st" or a day), and what for, which can be skipped. It is there only when both are on SlashIt and have each other as a friend.
+2. **The friend is asked** with Accept and Reject. Nothing counts yet.
+3. **A yes leads on to sending it**, with the amount and the UPI ID ready, as with Repay. The borrower's UPI ID is only shown after the yes.
+4. **Once it is sent,** there is a payment that is all for the borrower, with the day it comes back. The borrower is asked "Is this right?". It is in "You owe" and in the history, and in nobody's spending.
+5. **It is paid back** like anything else: "Repay", or the screenshot of it. Only whoever lent it can confirm.
+
+- **"Adjust with bills"** is on from the start. Then a loan is like any other debt: of ₹1,500, ₹1,100 are left once the borrower pays a dinner where the friend's part is ₹400. With it off, no bill changes the loan. It is then left out of every sum between the two and paid on its own, and the friend's page shows it in a card of its own. Both see the same amounts. The borrower chooses when asking, the lender sees it before the yes, and it stays as it was agreed.
+- **Nothing waits for good.** A request without an answer ends after 3 days, and the borrower hears it. The lender is asked once, after a day, whether it was sent, and 3 days after the yes it ends as not sent. If the money was sent all the same, the lender can still say so later, because then it has moved. None of this holds up anything else between the two.
+- **"More time"** asks for a later day. Until there is a yes, the old day stays, also when nobody answers.
+- **Nobody is pestered.** There is one open request for each friend at a time, a day's wait after a no or no answer, and at most 3 requests a day to one friend and 10 in all.
+- **A request is answered once.** Two taps, two phones or a lost connection make one loan, because the payment has the ID of the request.
+- **What was agreed stays.** Amount, person and group of a loan can't be changed. Whoever lent it can delete it, which lets it go.
+- **A screenshot is never guessed at.** It pays the loan alone, everything else, or all of it, whichever fits the amount. If a bill and a loan are equally large, SlashIt does not offer to mark either.
+- **An older app** shows a loan as a payment for one friend, with the right balance. It can't ask for one, and answers a request with Yes and No.
+
+The requests are in `apps/server/src/loans.ts`. What ends by time is worked out with the other due work (`whatIsDue`), not by a job.
 
 ### Payment
 
@@ -502,6 +526,7 @@ Each part has one job and can be tested by itself.
 | Server: splits | People, payments, shares and balances, each limited to what the signed-in user may see | Postgres through Drizzle |
 | Server: pictures | Draws each picture again, keeps it in a private bucket, and hands out short-lived links | Neon storage, `sharp` |
 | Server: groups | Groups, codes, joining, and the page behind an invite link | Postgres through Drizzle |
+| Server: loans | Requests to borrow or for more time, and what becomes of them | Postgres through Drizzle |
 | Server: notices | Who hears about which change, the list, and sending to phones | Postgres through Drizzle, Firebase Cloud Messaging |
 | Glass | Shows the page behind a pane, blurred and bent at the rim | Small local Expo module (Android) |
 | Screens | Sign in, home, friend, group, join, payment, review, split, send, notifications, settings | Our own parts, Expo Router, `expo-notifications` |
@@ -518,11 +543,12 @@ The text reader is a local module because the existing community packages have n
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |
 | group_votes | id, group_id, user_id (who it is about), yes (the accounts that agreed), created_at. One for each person in a group, only while it is not decided |
-| payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional), given (money given to one friend, and not a bill) |
+| payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional), given (money given to one friend, and not a bill), due_on and adjusts (a loan: the day it comes back, and whether bills make it smaller) |
+| loan_requests | id (also that of the payment it becomes), from_id (who borrows), to_id (who lends), payment_id (only when it asks for more time), amount_paise, due_on, note, adjusts, state (asked, accepted, refused, withdrawn, unsent or done), changed_at, created_at. Ones that are over are deleted after 30 days |
 | shares | id, payment_id, person_id, amount_paise, settled_at, settled_by, claimed_at, claimed_by and claim_ends (someone says it is paid, it is not confirmed, and when no answer counts as yes), agreed (whether the friend says it is right, empty until they do) |
 | history | id, payment_id (stays after the payment is deleted), payer_id, person_id, actor_id (nobody when no answer counted as yes), kind, title, amount_paise, was_paise, change_paise, created_at. One for each step of each share |
 | pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |
-| notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), vote_id (optional), created_at, seen_at, pushed_at |
+| notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), vote_id (optional), loan_id (optional), created_at, seen_at, pushed_at |
 | devices | token (the phone's address), user_id, session_id (at Clerk), asks (whether its app can ask questions) |
 
 - The tables are written once, in `apps/server/src/schema.ts`. After changing them, `bun run migration --name <name>` in `apps/server` writes the next step into `drizzle/`. `bun run deploy` applies new steps before it changes the server on Neon, and a server on this computer applies them when it starts. A step that has been applied anywhere is never edited.

@@ -69,10 +69,12 @@ describe("asking to borrow", () => {
     expect(await notices(ravi)).toMatchObject([{ title: "Meera said yes to ₹1,500", asks: false, loan: { id: body.id, asks: null } }]);
   });
 
-  test("only whoever is asked sees the UPI ID to send it to", async () => {
+  test("the UPI ID to send it to is only for the lender, and only after a yes", async () => {
     const { body } = await ask();
-    expect((await loan(ravi, body.id)).body.friend.upiId).toBeNull();
-    expect((await loan(meera, body.id)).body.friend.upiId).toBe("ravi@bank");
+    const ids = async () => [(await loan(ravi, body.id)).body.friend.upiId, (await loan(meera, body.id)).body.friend.upiId, (await withRavi()).loans![0]!.friend.upiId];
+    expect(await ids()).toEqual([null, null, null]);
+    expect((await meera.callNew("POST", `/loans/${body.id}/answer`, { yes: true })).body.friend.upiId).toBe("ravi@bank");
+    expect(await ids()).toEqual([null, "ravi@bank", "ravi@bank"]);
   });
 
   test("a no is told, and the same friend cannot be asked again right away", async () => {
@@ -161,7 +163,7 @@ describe("answering", () => {
     await ask();
     await Bun.sleep(30);
     const [notice] = await notices(meera);
-    expect(t.phones.sent).toMatchObject([{ title: "Ravi asks to borrow ₹1,500 until 15 January", asks: true, accepts: true, requestId: null, noticeId: notice!.id }]);
+    expect(t.phones.sent).toMatchObject([{ title: "Ravi asks to borrow ₹1,500 until 15 January", asks: true, accepts: true, requestId: null, loanId: notice!.loan!.id, noticeId: notice!.id }]);
     expect(t.phones.sent[0]!.text).not.toContain("Is this right?");
     expect((await meera.call("POST", `/notices/${notice!.id}/answer`, { yes: true })).status).toBe(200);
   });
@@ -181,7 +183,7 @@ describe("the loan", () => {
     expect(hers).toMatchObject({ netPaise: 150000, loans: [], items: [{ direction: "owed", loan: { dueOn: "2027-01-15", adjusts: true } }] });
     expect(his).toMatchObject({ netPaise: -150000, restPaise: -150000, upiId: "meera@bank" });
     expect((await notices(ravi))[0]).toMatchObject({ title: "Meera says they sent you ₹1,500", text: "Phone. Give it back by 15 January. Is this right?", asks: true, paymentId: made.id });
-    expect((await ravi.callNew("GET", `/balances/p_${meeraOfRavi.id}/history`)).body.list).toMatchObject([{ title: "Phone", kind: "added", balancePaise: -150000 }]);
+    expect((await ravi.callNew("GET", `/balances/p_${meeraOfRavi.id}/history`)).body.list).toMatchObject([{ title: "Phone", kind: "added", loan: true, balancePaise: -150000 }]);
   });
 
   test("without a note it is called a loan", async () => {
@@ -233,6 +235,12 @@ describe("the loan", () => {
     for (const change of [more, { ...fields, amountPaise: 300000 }, { ...fields, given: true }]) expect(await meera.call("PUT", `/payments/${made.id}`, change)).toMatchObject({ status: 409, body: { error: "loan" } });
     for (const who of [meera, ravi]) expect(await who.call("POST", `/payments/${made.id}/given`, { yes: true })).toMatchObject({ status: 409, body: { error: "loan" } });
     expect((await both()).hers.netPaise).toBe(150000);
+  });
+
+  test("the screenshot of sending it is known to be the same", async () => {
+    const made = await lend();
+    const { same } = (await meera.callNew("POST", "/payments/same", { id: randomUUID(), note: "", amountPaise: 150000, payee: "Ravi", paidAt: t.clock.now.toISOString(), upiRef: "700000000009", exact: true })).body;
+    expect(same).toMatchObject({ paymentId: made.id });
   });
 
   test("the lender can let it go by deleting it", async () => {
@@ -316,6 +324,7 @@ describe("a screenshot of giving it back", () => {
   test("closes the bills and leaves that loan as it is", async () => {
     const made = await lend({ adjusts: false });
     await split(meera, raviOfMeera, 10000, "Taxi");
+    expect((await match(meera, 10000, true))!.covers).toBe("bills");
     expect((await repay(meera, `p_${raviOfMeera.id}`, 10000, true)).status).toBe(204);
     const hers = await withRavi();
     expect(hers.items.find((item) => item.paymentId === made.id)!.claim).toBeNull();
@@ -325,8 +334,9 @@ describe("a screenshot of giving it back", () => {
   test("finds the loan also beside a bill that it has nothing to do with", async () => {
     const made = await lend();
     await split(meera, raviOfMeera, 10000, "Taxi");
-    expect((await match(ravi, 150000))!.shareIds).toEqual([made.shares[0]!.id]);
-    expect((await match(ravi, 160000))!.shareIds).toHaveLength(2);
+    expect(await match(ravi, 150000)).toMatchObject({ covers: "loan", shareIds: [made.shares[0]!.id] });
+    const all = (await match(ravi, 160000))!;
+    expect([all.covers, all.shareIds.length]).toEqual([undefined, 2]);
     // With a bill of Ravi's in it, paying all of the loan would be too much.
     await split(ravi, meeraOfRavi, 40000);
     expect(await match(ravi, 150000)).toBeNull();
@@ -461,5 +471,16 @@ describe("more time", () => {
     await meera.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: true });
     const [notice] = (await notices(meera)).filter((one) => one.loan);
     expect((await meera.callNew("POST", `/notices/${notice!.id}/answer`, { yes: true })).status).toBe(404);
+  });
+
+  test("is not asked any more once the loan is paid back, and nobody hears about it later", async () => {
+    const { id, shares } = await lend();
+    await moreTime(id);
+    for (const who of [ravi, meera]) await who.callNew("POST", `/shares/${shares[0]!.id}/settled`, { settled: true });
+    expect((await notices(meera)).filter((one) => one.asks)).toEqual([]);
+    expect((await meera.callNew("GET", `/payments/${id}`)).body.loan).toEqual({ dueOn: "2027-01-15", adjusts: true });
+    later(3.1);
+    await kiran.callNew("GET", "/people");
+    expect(await told(ravi, "Meera did not answer")).toBeUndefined();
   });
 });

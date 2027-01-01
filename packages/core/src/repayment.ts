@@ -1,8 +1,10 @@
 import type { RepaymentReceipt } from "./api";
 
 /** Only this person's own balances, with no account IDs or UPI IDs. A null balance cannot be marked paid. */
-export type RepaymentChoice = { key: string; name: string; netPaise: number | null; shareIds: string[]; /** What else can be paid at once, such as a loan alone. */ also?: RepaymentPart[] };
-export type RepaymentPart = { netPaise: number; shareIds: string[] };
+export type RepaymentChoice = { key: string; name: string; netPaise: number | null; shareIds: string[]; covers?: Covers; /** What else can be paid at once, such as a loan alone. */ also?: RepaymentPart[] };
+export type RepaymentPart = { netPaise: number; shareIds: string[]; covers?: Covers };
+/** One loan, or everything but the loans that bills do not change. Without it, it is everything. */
+type Covers = "loan" | "bills";
 export type RepaymentOptions = { used: boolean; choices: RepaymentChoice[] };
 
 const normal = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
@@ -14,5 +16,5 @@ export function matchRepayment(receipt: RepaymentReceipt, choices: RepaymentChoi
   const friend = same[0]!;
   const expected = receipt.received ? receipt.amountPaise : -receipt.amountPaise;
   const parts = [friend, ...(friend.also ?? [])].filter((part) => part.netPaise === expected && part.shareIds.length);
-  return parts.length === 1 ? { ...friend, netPaise: expected, shareIds: parts[0]!.shareIds } : null;
+  return parts.length === 1 ? { ...friend, covers: undefined, ...parts[0]! } : null;
 }

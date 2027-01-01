@@ -124,6 +124,8 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="adjusted/[key]" />
           <Stack.Screen name="spending" />
           <Stack.Screen name="payment/[id]" />
+          <Stack.Screen name="borrow/[key]" />
+          <Stack.Screen name="loan/[id]" />
           <Stack.Screen name="group/[id]" />
           <Stack.Screen name="group-spending/[id]" />
           <Stack.Screen name="settlement/[id]" />

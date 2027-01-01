@@ -231,7 +231,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
   const cuts = mine || owes ? await cutsWith(db, me) : new Map<string, number>();
   const ended = imageEnded(rows.map(({ share }) => share), now);
   const { loan } = loanOf(payment);
-  const [later] = loan ? await db.select({ id: loanRequests.id, dueOn: loanRequests.dueOn, fromId: loanRequests.fromId }).from(loanRequests).where(and(eq(loanRequests.paymentId, id), eq(loanRequests.state, "asked"))) : [];
+  const [later] = loan && rows.some(({ share }) => !share.settledAt) ? await db.select({ id: loanRequests.id, dueOn: loanRequests.dueOn, fromId: loanRequests.fromId }).from(loanRequests).where(and(eq(loanRequests.paymentId, id), eq(loanRequests.state, "asked"))) : [];
   return {
     id: payment.id,
     title: titleOf(payment),

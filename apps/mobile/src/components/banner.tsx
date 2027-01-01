@@ -10,6 +10,7 @@ import { errorText } from "../lib/api";
 import { tell } from "../lib/dialogs";
 import { useDraft, type Draft } from "../lib/draft";
 import { feel } from "../lib/haptics";
+import { answersOf } from "../lib/loans";
 import { useNotices } from "../lib/notices";
 import { useQuickSplits, withWhom, type QuickSplit } from "../lib/quick-split";
 import { isSame } from "../lib/same";
@@ -115,13 +116,15 @@ export function Banner() {
   const questions = data?.list.filter((notice) => (notice.requestId || notice.asks) && !sent.includes(notice.id)) ?? [];
   const asked = questions.find((notice) => notice.id === fresh?.id) ?? (fresh ? null : home ? questions[0] : null);
   const notice = asked ?? (fresh && !sent.includes(fresh.id) ? fresh : null);
-  // The page of the payment asks the same.
-  if (!notice || (asked?.paymentId && path === `/payment/${asked.paymentId}`)) return null;
-  const [yes, no] = notice.requestId ? ["Accept", "Reject"] : ["Yes", "No"];
+  // The page of the payment or of the loan asks the same.
+  if (!notice || (asked?.paymentId && path === `/payment/${asked.paymentId}`) || (asked?.loan && path === `/loan/${asked.loan.id}`)) return null;
+  const [yes, no] = answersOf(notice);
   const reply = (agrees: boolean) => {
     dismiss();
     setSent((old) => [...old, notice.id]);
     answer(notice, agrees)
+      // A yes to lending leads on to sending it.
+      .then(({ next }) => agrees && next && "loanId" in next && router.push({ pathname: "/loan/[id]", params: { id: next.loanId } }))
       .catch((problem) => tell("Your answer was not saved", errorText(problem)))
       .finally(() => setSent((old) => old.filter((id) => id !== notice.id)));
   };
@@ -130,8 +133,8 @@ export function Banner() {
     <Pane key={notice.id} news={notice.id} icon={<Bell color={colors.accent} />} title={notice.title} text={notice.text} touch={fresh ? "news" : null} stays={!!asked && home} locked={!!asked && home} onPress={() => open(notice)} onClose={dismiss}>
       {asked ? (
         <>
-          <SmallButton label={yes!} name={`${yes}. ${notice.title}`} filled onPress={() => reply(true)} />
-          <SmallButton label={no!} name={`${no}. ${notice.title}`} onPress={() => reply(false)} />
+          <SmallButton label={yes} name={`${yes}. ${notice.title}`} filled onPress={() => reply(true)} />
+          <SmallButton label={no} name={`${no}. ${notice.title}`} onPress={() => reply(false)} />
           {home && more ? (
             <Press accessibilityLabel={`${more} more questions`} hitSlop={12} onPress={() => router.push("/notices")} style={styles.more}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: colors.accent }}>{`${more} more`}</Text>
