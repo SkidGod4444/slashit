@@ -1,9 +1,11 @@
-import type { Activity, FriendKey } from "./api";
+import type { Activity, FriendKey, GroupBill } from "./api";
 
 /** What the bars can stand for. */
 export type Unit = "day" | "week" | "month" | "year";
 export const UNITS: Unit[] = ["day", "week", "month", "year"];
 export type Spent = { period: string; paise: number };
+/** What the bars and the kinds are made of. `minePaise` is the part that counts. */
+export type Counted = Pick<Activity, "title" | "paidAt" | "minePaise">;
 
 const two = (part: number) => String(part).padStart(2, "0");
 const dayOf = (date: Date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
@@ -28,7 +30,7 @@ function step(period: string, by: number): string {
 }
 export const periodBefore = (period: string) => step(period, -1);
 
-function sums(unit: Unit, list: Activity[]): Map<string, number> {
+function sums(unit: Unit, list: Counted[]): Map<string, number> {
   const spent = new Map<string, number>();
   for (const { paidAt, minePaise } of list) {
     const period = periodOf(unit, new Date(paidAt));
@@ -41,7 +43,7 @@ function sums(unit: Unit, list: Activity[]): Map<string, number> {
 const BARS: Record<Unit, { least: number; most: number }> = { day: { least: 7, most: 31 }, week: { least: 6, most: 26 }, month: { least: 6, most: 24 }, year: { least: 3, most: 10 } };
 
 /** What you spent in each day, week, month or year, oldest first and with no gaps, from the first payment to now. */
-export function spendingBy(unit: Unit, list: Activity[], now: Date): Spent[] {
+export function spendingBy(unit: Unit, list: Counted[], now: Date): Spent[] {
   const spent = sums(unit, list);
   const known = [...spent.keys(), periodOf(unit, now)].sort();
   const { least, most } = BARS[unit];
@@ -51,7 +53,7 @@ export function spendingBy(unit: Unit, list: Activity[], now: Date): Spent[] {
 }
 
 /** The smaller parts of a period: the months of a year, and the days of a month or a week. A day has none. */
-export function within(period: string, list: Activity[]): Spent[] {
+export function within(period: string, list: Counted[]): Spent[] {
   const unit = unitOf(period);
   if (unit === "day") return [];
   const small = unit === "year" ? "month" : "day";
@@ -80,7 +82,7 @@ export function kindOf(title: string): SpendingKind {
 }
 
 /** Your own part of each kind, the largest first. What has no name that says enough comes last. */
-export function whatFor(list: Activity[]): { kind: SpendingKind; paise: number; count: number }[] {
+export function whatFor(list: Counted[]): { kind: SpendingKind; paise: number; count: number }[] {
   const kinds = [...Map.groupBy(list.filter((entry) => entry.minePaise > 0), (entry) => kindOf(entry.title))];
   return kinds
     .map(([kind, entries]) => ({ kind, paise: entries.reduce((sum, entry) => sum + entry.minePaise, 0), count: entries.length }))
@@ -111,6 +113,21 @@ export function addsUp(list: Activity[]) {
     sum.spentPaise += minePaise;
   }
   return sum;
+}
+
+/** What a group spent in a period, or in all without one: the bills, their sum, and what each one paid and what their own part is. You come first, and then the largest part. */
+export function groupSpent<Bill extends GroupBill>(people: { isMe: boolean }[], all: Bill[], period: string | null) {
+  const bills = all.filter((bill) => period === null || periodOf(unitOf(period), new Date(bill.paidAt)) === period);
+  const each = people.map(({ isMe }, who) => ({ who, isMe, paidPaise: 0, partPaise: 0 }));
+  for (const { payer, amountPaise, parts } of bills) {
+    each[payer]!.paidPaise += amountPaise;
+    for (const { who, paise } of parts) each[who]!.partPaise += paise;
+  }
+  return {
+    bills,
+    spentPaise: bills.reduce((sum, bill) => sum + bill.amountPaise, 0),
+    each: each.filter((one) => one.paidPaise || one.partPaise).sort((a, b) => Number(b.isMe) - Number(a.isMe) || b.partPaise - a.partPaise || b.paidPaise - a.paidPaise),
+  };
 }
 
 /** How many days a period has, or has had so far when it is not over. */

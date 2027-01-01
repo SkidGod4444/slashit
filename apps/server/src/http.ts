@@ -7,7 +7,7 @@ import type { Db } from "./db";
 import { splitEarlierPayments } from "./earlier";
 import { HttpError, notFound, reason } from "./errors";
 import { writeLinks, type Files } from "./files";
-import { changeCode, createGroup, deleteGroup, getGroup, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
+import { changeCode, createGroup, deleteGroup, getGroup, getGroupSpending, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
 import { getHistory } from "./history";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
@@ -75,6 +75,7 @@ const routes: Route[] = [
   { method: "GET", path: path("/groups"), run: (c, me) => listGroups(c.db, me) },
   { method: "POST", path: path("/groups"), run: async (c, me) => createGroup(c.db, me, (await c.body(groupSchema)).name) },
   { method: "GET", path: path("/groups/:id"), run: (c, me) => getGroup(c.db, me, c.params[0]!) },
+  { method: "GET", path: path("/groups/:id/spending"), run: (c, me) => getGroupSpending(c.db, me, c.params[0]!) },
   { method: "PATCH", path: path("/groups/:id"), run: async (c, me) => renameGroup(c.db, me, c.params[0]!, (await c.body(groupSchema)).name) },
   { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/groups/:id/code"), run: (c, me) => changeCode(c.db, me, c.params[0]!) },

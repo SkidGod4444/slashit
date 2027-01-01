@@ -181,6 +181,24 @@ export type GroupMember = Person & {
 export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; /** What is left of it, see GroupMember. */ leftPaise?: number; members: GroupMember[] };
 export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** What is left of that, see GroupMember. */ leftPaise?: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
 export type GroupDetail = Group & { plan?: GroupPlan; /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
+/** What a group spent, for anyone in it. Repayments are left out, because they are nobody's spending. */
+export type GroupSpending = {
+  name: string;
+  /** Everyone in the group, and whoever else paid or has a part: someone who left it, or a friend without an account. */
+  people: { name: string; /** Only of those who are in the group. */ photo: string | null; isMe: boolean }[];
+  /** The newest first. */
+  bills: GroupBill[];
+};
+export type GroupBill = {
+  paymentId: string;
+  title: string;
+  paidAt: string;
+  amountPaise: number;
+  /** Who paid it, as their place in `people`. */
+  payer: number;
+  /** Everyone's part, the payer's own too. Together they are the amount. */
+  parts: { who: number; paise: number }[];
+};
 /** Payments of yours from before someone joined, which can be split equally with them too. `paid` counts those that stay as they are, because someone has paid their share. */
 export type EarlierSplit = { payments: EarlierPayment[]; paid: number };
 export type EarlierPayment = {

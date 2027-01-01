@@ -1,4 +1,4 @@
-import { periodBefore, periodOf, unitOf, whatFor, type Activity, type GroupIcon, type SpendingKind, type Spent, type Unit } from "@slashit/core";
+import { periodBefore, periodOf, unitOf, whatFor, type Counted, type GroupIcon, type SpendingKind, type Spent, type Unit } from "@slashit/core";
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -31,6 +31,10 @@ type SpendingProps = {
   /** Null for all of them. */
   period: string | null;
   figure: string;
+  /** Whose it is, in front of the time. */
+  spent?: string;
+  /** Says what counts, as long as there is no time before to compare with. */
+  note?: string;
   onUnit: (unit: Unit) => void;
   onPick: (period: string | null) => void;
   /** Offers everything at once, next to the days, weeks, months and years. */
@@ -39,12 +43,12 @@ type SpendingProps = {
   onMore?: () => void;
 };
 
-/** What you spent, as one figure and a bar for each day, week, month or year. Tap a bar, or slide a finger along them, to pick one. */
-export function Spending({ unit, bars, period, figure, onUnit, onPick, all, onMore }: SpendingProps) {
+/** What you or a group spent, as one figure and a bar for each day, week, month or year. Tap a bar, or slide a finger along them, to pick one. */
+export function Spending({ unit, bars, period, figure, spent = "You spent", note = "Your share only", onUnit, onPick, all, onMore }: SpendingProps) {
   const colors = useColors();
   const now = new Date();
   const before = period && bars.find((bar) => bar.period === periodBefore(period));
-  const title = `You spent ${period ? inPeriod(period, now) : "in all"}`;
+  const title = `${spent} ${period ? inPeriod(period, now) : "in all"}`;
   return (
     <View style={[sheet, styles.card]}>
       <Image source={require("../../assets/images/wall.png")} resizeMode="cover" style={[styles.wall, { bottom: BELOW + under(unit) }]} />
@@ -68,7 +72,7 @@ export function Spending({ unit, bars, period, figure, onUnit, onPick, all, onMo
           </View>
           <RollingText text={figure} style={[styles.figure, { color: colors.ink, fontSize: figure.length <= 9 ? 46 : 34 }]} />
         </Press>
-        <Text style={{ fontSize: 15, color: colors.soft }}>{before && before.paise ? `${periodName(before.period, now)} was ${roundRupees(before.paise)}.` : "Your share only"}</Text>
+        <Text style={{ fontSize: 15, color: colors.soft }}>{before && before.paise ? `${periodName(before.period, now)} was ${roundRupees(before.paise)}.` : note}</Text>
       </View>
       <Bars key={unit} bars={bars} period={period} onPick={onPick} />
     </View>
@@ -205,10 +209,10 @@ const KINDS: Record<SpendingKind, { icon: GroupIcon; name: string }> = {
 export const kindName = (kind: SpendingKind) => KINDS[kind].name;
 
 /** Whether enough payments say what they were for. One bar for "Other" would tell nobody anything. */
-export const saysWhatFor = (list: Activity[]) => whatFor(list).some((part) => part.kind !== "other");
+export const saysWhatFor = (list: Counted[]) => whatFor(list).some((part) => part.kind !== "other");
 
-/** Your own part of each kind of spending, as a bar beside its icon. Only the largest ones, if `most` says so. */
-export function WhatFor({ list, most, picked, onPick }: { list: Activity[]; most?: number; picked?: SpendingKind | null; onPick: (kind: SpendingKind) => void }) {
+/** What counts of each kind of spending, as a bar beside its icon. Only the largest ones, if `most` says so. */
+export function WhatFor({ list, most, picked, onPick }: { list: Counted[]; most?: number; picked?: SpendingKind | null; onPick: (kind: SpendingKind) => void }) {
   const colors = useColors();
   const parts = whatFor(list);
   const top = Math.max(...parts.map((part) => part.paise));

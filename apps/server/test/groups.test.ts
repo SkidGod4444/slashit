@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import type { GroupDetail } from "@slashit/core";
-import { groupMembers, users } from "../src/schema";
+import { groupSpent, type GroupDetail, type GroupSpending } from "@slashit/core";
+import { eq } from "drizzle-orm";
+import { groupMembers, payments, users } from "../src/schema";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -210,6 +211,81 @@ describe("payments", () => {
     expect(edited.body).toMatchObject({ title: "Taxi home", group: null });
     expect((await asha.call("GET", `/groups/${id}`)).body.payments.map((one: any) => one.title).sort()).toEqual(["Dinner", "Taxi home"]);
     expect((await rahul.call("GET", "/balances")).body).toMatchObject({ owedPaise: 0, owePaise: 22000 });
+  });
+});
+
+describe("what a group spent", () => {
+  const spending = async (who: Client, id: string) => (await who.call("GET", `/groups/${id}/spending`)).body as GroupSpending;
+  /** Name, what they paid and what their part is. */
+  const each = ({ people, bills }: GroupSpending) => groupSpent(people, bills, null).each.map(({ who, paidPaise, partPaise }) => [people[who]!.name, paidPaise, partPaise]);
+
+  /** Asha pays 960 for the three and for Meera, who has no account. Rahul pays 200 for Asha and Priya, and nothing for himself. */
+  async function trip() {
+    const { id, code } = await make();
+    await join(rahul, code);
+    await join(priya, code);
+    const mine = [await addFriend(asha, "Rahul bhai", "+919876543211"), await addFriend(asha, "Priya", "+919876543212"), await addFriend(asha, "Meera")];
+    const { body: dinner } = await asha.call("POST", "/payments", payment([[mine[0]!, 32000], [mine[1]!, 30001], [mine[2]!, 9999]], { groupId: id }));
+    const his = [await addFriend(rahul, "Asha didi", "+919876543210"), await addFriend(rahul, "Priya", "+919876543212")];
+    const { body: taxi } = await rahul.call("POST", "/payments", payment([[his[0]!, 12000], [his[1]!, 8000]], { groupId: id, note: "Taxi", amountPaise: 20000, paidAt: "2026-12-29T10:00:00Z" }));
+    await asha.call("POST", "/payments", payment([[mine[0]!, 7000]], { note: "Not in the group" }));
+    return { id, code, dinner, taxi };
+  }
+
+  test("everyone sees the same bills and parts, which add up to what the group page says", async () => {
+    const { id, dinner, taxi } = await trip();
+    const [a, r, p] = await Promise.all([asha, rahul, priya].map((who) => spending(who, id)));
+    expect(each(a!)).toEqual([["Asha", 96000, 36000], ["Priya", 0, 38001], ["Rahul bhai", 20000, 32000], ["Meera", 0, 9999]]);
+    expect(each(r!)).toEqual([["Rahul K", 20000, 32000], ["Priya", 0, 38001], ["Asha didi", 96000, 36000], ["Meera", 0, 9999]]);
+    expect(each(p!)).toEqual([["Priya", 0, 38001], ["Asha", 96000, 36000], ["Rahul K", 20000, 32000], ["Meera", 0, 9999]]);
+    expect(a!.name).toBe("Goa trip");
+    expect(a!.bills.map(({ parts, ...bill }) => ({ ...bill, payer: a!.people[bill.payer]!.name }))).toEqual([
+      { paymentId: taxi.id, title: "Taxi", paidAt: "2026-12-29T10:00:00.000Z", amountPaise: 20000, payer: "Rahul bhai" },
+      { paymentId: dinner.id, title: "Dinner", paidAt: "2026-12-28T15:44:00.000Z", amountPaise: 96000, payer: "Asha" },
+    ]);
+    for (const who of [asha, rahul, priya]) {
+      const { people, bills } = await spending(who, id);
+      for (const bill of bills) expect(bill.parts.reduce((sum, part) => sum + part.paise, 0)).toBe(bill.amountPaise);
+      expect(groupSpent(people, bills, null).spentPaise).toBe((await who.call("GET", `/groups/${id}`)).body.spentPaise);
+    }
+  });
+
+  test("paying someone back changes nothing, and a repayment in the group is not spent", async () => {
+    const { id, dinner } = await trip();
+    const before = await spending(priya, id);
+    expect(before.bills).toHaveLength(2);
+    await asha.call("POST", `/shares/${dinner.shares[1].id}/settled`, { settled: true });
+    await t.db.insert(payments).values({ id: crypto.randomUUID(), payerId: priya.me.id, groupId: id, amountPaise: 5000, paidAt: t.clock.now, note: "Group repayment", given: true, groupCredit: true });
+    expect(await spending(priya, id)).toEqual(before);
+  });
+
+  test("who has left keeps their part under one name, and whoever joins later sees it all", async () => {
+    const { id, code } = await trip();
+    await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`);
+    expect((await rahul.call("GET", `/groups/${id}/spending`)).status).toBe(404);
+    const kabir = await t.signUp("+919876543213", "Kabir");
+    await join(kabir, code);
+    // Nothing of Kabir's yet, so there is no row for them.
+    expect(each(await spending(kabir, id))).toEqual([["Priya", 0, 38001], ["Asha", 96000, 36000], ["Rahul K", 20000, 32000], ["Meera", 0, 9999]]);
+  });
+
+  test("a stranger sees nothing, and nobody sees numbers, accounts or the picture of someone outside", async () => {
+    const { id } = await trip();
+    await t.db.update(users).set({ photo: "rahul.webp" }).where(eq(users.id, rahul.me.id));
+    const face = async () => (await spending(priya, id)).people.find((one) => one.name === "Rahul K")!.photo;
+    expect(await face()).toMatch(/^https:/);
+    await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`);
+    expect(await face()).toBeNull();
+    const text = JSON.stringify(await spending(priya, id));
+    for (const secret of ["98765", "@", asha.me.id, rahul.me.id]) expect(text).not.toContain(secret);
+    const kabir = await t.signUp("+919876543213", "Kabir");
+    expect((await kabir.call("GET", `/groups/${id}/spending`)).status).toBe(404);
+    expect((await t.call("GET", `/groups/${id}/spending`)).status).toBe(401);
+  });
+
+  test("a new group has spent nothing", async () => {
+    const { id } = await make();
+    expect(await spending(asha, id)).toEqual({ name: "Goa trip", people: [{ name: "Asha", photo: null, isMe: true }], bills: [] });
   });
 });
 

@@ -11,6 +11,7 @@ import { EarlierCard } from "../../components/earlier";
 import { Faces } from "../../components/faces";
 import { GroupBadge, GroupCover } from "../../components/group-look";
 import { GroupSettlement } from "../../components/group-settlement";
+import { Forward } from "../../components/icons";
 import { Press } from "../../components/motion";
 import { Loading, Page } from "../../components/screen";
 import { SmallButton } from "../../components/small-button";
@@ -80,12 +81,19 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
     <Page title={name} float={alone || inviting ? null : <AddPayment group={group} />}>
       <GroupCover>
         <View style={styles.row}>
-          <View accessible style={{ flex: 1 }}>
-            <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : simplified && (group.netPaise || plan.debts.length) ? "Even in this plan" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
-              {left ? formatRupees(Math.abs(left)) : name}
-            </Text>
-            {spentPaise ? <Text style={styles.onCover}>{`${formatRupees(spentPaise)} spent together`}</Text> : null}
+          <View style={{ flex: 1 }}>
+            <View accessible>
+              <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : simplified && (group.netPaise || plan.debts.length) ? "Even in this plan" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
+                {left ? formatRupees(Math.abs(left)) : name}
+              </Text>
+            </View>
+            {spentPaise ? (
+              <Press accessibilityLabel={`${formatRupees(spentPaise)} spent together. See who paid and where it went`} hitSlop={8} onPress={() => router.push({ pathname: "/group-spending/[id]", params: { id } })} style={styles.spent}>
+                <Text style={styles.onCover}>{`${formatRupees(spentPaise)} spent together`}</Text>
+                <Forward color={colors.onAccent} />
+              </Press>
+            ) : null}
           </View>
           <GroupBadge onOrange name={name} size={76} />
         </View>
@@ -154,6 +162,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 14 },
   onCover: { fontSize: 16, lineHeight: 22, color: "#FFFFFF" },
   figure: { fontSize: 44, lineHeight: 54, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1, color: "#FFFFFF" },
+  spent: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6, marginLeft: -2, paddingLeft: 14, paddingRight: 16, paddingVertical: 7, borderRadius: 18, backgroundColor: "rgba(255, 255, 255, 0.2)" },
   title: { paddingHorizontal: 6, fontSize: 20, fontWeight: "700", letterSpacing: -0.2 },
   code: { alignItems: "center", gap: 4, paddingVertical: 20, borderRadius: 26 },
   letters: { fontSize: 38, lineHeight: 46, fontWeight: "700", letterSpacing: 2 },

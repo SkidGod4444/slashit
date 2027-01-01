@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { filterActivity, sumActivity, type ActivityFilter } from "./activity";
-import type { Activity } from "./api";
-import { addsUp, daysIn, kindOf, periodBefore, periodOf, periodStart, spendingBy, UNITS, unitOf, whatFor, whoPaid, within } from "./spending";
+import type { Activity, GroupBill } from "./api";
+import { addsUp, daysIn, groupSpent, kindOf, periodBefore, periodOf, periodStart, spendingBy, UNITS, unitOf, whatFor, whoPaid, within } from "./spending";
 
 const on = (year: number, month: number, day: number, hour = 12) => new Date(year, month - 1, day, hour);
 const spent = (title: string, date: Date, minePaise: number, more: Partial<Activity> = {}): Activity => ({
@@ -120,4 +120,33 @@ test("the average counts only the days that are over or have begun", () => {
   expect(daysIn("2026", now)).toBe(365);
   expect(daysIn("2027-01", now)).toBe(31);
   expect(daysIn("2026-12-31", now)).toBe(1);
+});
+
+const bill = (title: string, date: Date, payer: number, parts: number[]): GroupBill => ({
+  paymentId: title, title, paidAt: date.toISOString(), amountPaise: parts.reduce((sum, paise) => sum + paise, 0), payer, parts: parts.flatMap((paise, who) => (paise ? [{ who, paise }] : [])),
+});
+const people = [{ isMe: false }, { isMe: true }, { isMe: false }, { isMe: false }];
+const bills = [bill("Dinner", on(2026, 12, 31), 0, [40000, 20000, 30001]), bill("Cab", on(2026, 12, 1, 0), 1, [0, 5000, 5000]), bill("Hotel", on(2026, 11, 30, 23), 2, [70000, 70000, 70000])];
+
+test("what each one paid, and what everyone's part is, both add up to what the group spent", () => {
+  expect(groupSpent(people, bills, null)).toEqual({
+    bills,
+    spentPaise: 310001,
+    // You first, and then the largest part. The fourth has nothing to do with it.
+    each: [
+      { who: 1, isMe: true, paidPaise: 10000, partPaise: 95000 },
+      { who: 0, isMe: false, paidPaise: 90001, partPaise: 110000 },
+      { who: 2, isMe: false, paidPaise: 210000, partPaise: 105001 },
+    ],
+  });
+  for (const period of [null, "2026", "2026-12", "2026-11", "w2026-12-27", "2026-12-31"]) {
+    const { each, spentPaise } = groupSpent(people, bills, period);
+    expect([each.reduce((sum, one) => sum + one.paidPaise, 0), each.reduce((sum, one) => sum + one.partPaise, 0)]).toEqual([spentPaise, spentPaise]);
+  }
+});
+
+test("a group's bars are what it spent in each of them", () => {
+  const whole = bills.map((one) => ({ ...one, minePaise: one.amountPaise }));
+  for (const unit of UNITS) for (const { period, paise } of spendingBy(unit, whole, now)) expect([period, groupSpent(people, bills, period).spentPaise]).toEqual([period, paise]);
+  expect(groupSpent(people, bills, "2025")).toEqual({ bills: [], spentPaise: 0, each: [] });
 });

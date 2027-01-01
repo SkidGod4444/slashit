@@ -34,6 +34,7 @@ It also takes care of this:
 - **Reminders** come on the phone of whoever owes, after 3 days and then once a week. You don't have to ask a friend for your money.
 - **Nothing is saved twice.** SlashIt notices when a payment is there already, and asks when it isn't sure.
 - **All totals on one page:** what you spent, what you owe, what friends owe you and what is adjusted, by day, week, month or year.
+- **What a group spent together:** who paid, what each person's part is and where it went.
 - **Money given up front** is used up by that friend's bills, and is nobody's spending.
 - **A history** like a bank passbook shows how each balance came about.
 
