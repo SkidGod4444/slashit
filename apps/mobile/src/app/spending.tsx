@@ -1,4 +1,4 @@
-import { addsUp, daysIn, filterActivity, formatRupees, friendTotals, kindOf, spendingBy, sumFriends, unitOf, whoPaid, within, type Activity, type FriendKey, type SpendingKind, type Unit } from "@slashit/core";
+import { addsUp, daysIn, filterActivity, formatRupees, friendTotals, kindFor, spendingBy, sumFriends, unitOf, whoPaid, within, type Activity, type FriendKey, type SpendingKind, type Unit } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -50,7 +50,7 @@ function Details({ all, start, photos }: { all: Activity[]; start: string | null
   const friendOf = (key: string | null) => (key ? others.findIndex((one) => one.key === key) : null);
   const smaller = period ? within(period, all) : [];
   const spent = list.filter((entry) => entry.minePaise > 0);
-  const shown = kind ? spent.filter((entry) => kindOf(entry.title) === kind) : spent;
+  const shown = kind ? spent.filter((entry) => kindFor(entry) === kind) : spent;
   const sum = shown.reduce((total, entry) => total + entry.minePaise, 0);
   const named = saysWhatFor(list);
   const openFriend = (key: FriendKey) => router.push({ pathname: "/friend/[key]", params: { key } });

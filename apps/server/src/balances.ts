@@ -1,4 +1,4 @@
-import { titleOf, type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me } from "@slashit/core";
+import { kindsOf, titleOf, type Activity, type BalanceItem, type Balances, type Friend, type FriendDetail, type FriendKey, type Me, type Said } from "@slashit/core";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cutsOf } from "./cut";
@@ -9,7 +9,7 @@ import { groupMembers, groups, payments, people, shares, users } from "./schema"
 import { claimOf, markPaid, markUnpaid, settledBy } from "./shares";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
-type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { disputed: boolean; connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; taken?: { splitAt: string; disputed: boolean }; item: BalanceItem };
+type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { disputed: boolean; connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; taken?: { splitAt: string; disputed: boolean }; /** Only for the activity. */ said?: Said; item: BalanceItem };
 
 const settler = alias(users, "settler");
 const payer = alias(users, "payer");
@@ -60,8 +60,10 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
     settledBy: settledBy(me, share, settlerName),
     claim: claimOf(me, share, settlerName),
   });
+  const said = ({ note, payee }: Said) => (activity ? { said: { note, payee } } : {});
   const all = [
     ...given.map((row): Entry => ({
+      ...said(row.payment),
       key: `p_${row.person.id}`,
       connected: !row.person.removedAt,
       personId: row.person.removedAt ? null : row.person.id,
@@ -78,6 +80,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
       item: item("owed", row),
     })),
     ...taken.map((row): Entry => ({
+      ...said(row.payment),
       key: row.known ? `p_${row.known.id}` : `u_${row.payer.id}`,
       connected: !row.removedAt,
       personId: row.known && !row.known.removedAt ? row.known.id : null,
@@ -133,14 +136,19 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
 
 /** Every payment I am part of, newest first, with my own part of it and who is on the other side. */
 export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
-  return [...Map.groupBy(await entries(db, me, true), (entry) => entry.item.paymentId).values()].map((group) => {
+  const all = await entries(db, me, true);
+  const list = [...Map.groupBy(all, (entry) => entry.item.paymentId).values()];
+  const kinds = kindsOf(list.map(([first]) => (first!.item.given ? { note: null, payee: null } : first!.said!)), [me.name, ...new Set(all.map((entry) => entry.name))]);
+  return list.map((group, i) => {
     const { item, totalPaise } = group[0]!;
+    const spentOn = kinds[i]!;
     const shared = group.reduce((sum, entry) => sum + entry.item.amountPaise, 0);
     const given = item.direction === "owed";
     return {
       ...group[0]!.taken,
       paymentId: item.paymentId,
       title: item.title,
+      ...(spentOn === "other" ? {} : { spentOn }),
       paidAt: item.paidAt,
       kind: given ? "given" : "taken",
       totalPaise,

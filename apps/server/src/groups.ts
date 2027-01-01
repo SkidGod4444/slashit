@@ -1,4 +1,4 @@
-import { readInvite, titleOf, type Group, type GroupBill, type GroupDetail, type GroupMember, type GroupPayment, type GroupSpending, type Invite, type Me } from "@slashit/core";
+import { kindsOf, readInvite, titleOf, type Group, type GroupBill, type GroupDetail, type GroupMember, type GroupPayment, type GroupSpending, type Invite, type Me } from "@slashit/core";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cutsOf, leftOf, sharesWith, unsettledIn, type Debt } from "./cut";
@@ -153,15 +153,18 @@ export async function getGroupSpending(db: Db, me: Me, id: string): Promise<Grou
   };
   for (const { user, known } of members) place(user.id, nameOf(known, user), user.photo);
   for (const row of rows) place(row.payer.id, nameOf(row.payerToMe, row.payer));
+  const splits = [...Map.groupBy(rows, (row) => row.payment.id).values()];
+  const kinds = kindsOf(splits.map(([first]) => first!.payment), [...list.map((one) => one.name), ...rows.flatMap((row) => row.friend?.name ?? [])]);
   return {
     name: group.name,
     people: list,
-    bills: [...Map.groupBy(rows, (row) => row.payment.id).values()].map((split): GroupBill => {
+    bills: splits.map((split, i): GroupBill => {
+      const spentOn = kinds[i]!;
       const { payment, payer } = split[0]!;
       const parts = split.flatMap(({ friend, friendToMe, paise }) => (friend && paise ? [{ who: place(friend.accountId ?? friend.id, friendToMe ?? friend.name), paise }] : []));
       const own = payment.amountPaise - parts.reduce((sum, part) => sum + part.paise, 0);
       const who = place(payer.id, payer.name);
-      return { paymentId: payment.id, title: titleOf(payment), paidAt: payment.paidAt.toISOString(), amountPaise: payment.amountPaise, payer: who, parts: own ? [{ who, paise: own }, ...parts] : parts };
+      return { paymentId: payment.id, title: titleOf(payment), ...(spentOn === "other" ? {} : { spentOn }), paidAt: payment.paidAt.toISOString(), amountPaise: payment.amountPaise, payer: who, parts: own ? [{ who, paise: own }, ...parts] : parts };
     }),
   };
 }
