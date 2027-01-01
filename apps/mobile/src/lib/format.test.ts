@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { inPeriod, monthName, periodName, underBars } from "./format";
+import { inPeriod, monthName, periodName, underBars, whatFor } from "./format";
 
 const now = new Date(2026, 11, 31, 13);
 
@@ -32,4 +32,10 @@ test("below the bars, the year stands where it begins and on the first one", () 
 
 test("a bar for a day says which weekday it was, and its month where that begins", () => {
   expect(underBars(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"])).toEqual([["Wed", "30 Dec"], ["Thu", "31"], ["Fri", "1 Jan"], ["Sat", "2"]]);
+});
+
+test("below an amount it says what it was for, if anyone said so", () => {
+  const given = true;
+  const words = [{ title: "Dinner" }, { title: "Payment to Rahul" }, { title: "Payment" }, { title: "Money given", given }, { title: "Train tickets", given }].map(whatFor);
+  expect(words).toEqual(["for Dinner", "to Rahul", undefined, undefined, "for Train tickets"]);
 });

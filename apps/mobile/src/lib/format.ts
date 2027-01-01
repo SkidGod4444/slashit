@@ -105,3 +105,6 @@ export function nameList(names: string[]): string {
 /** "₹300 for Dinner", or "₹300 to Rahul" when nobody said what it was for. */
 export const amountFor = ({ amountPaise, title, given }: { amountPaise: number; title: string; given?: boolean }) =>
   `${formatRupees(amountPaise)}${given ? ` given${title === "Money given" ? "" : forTitle(title)}` : toWhom(title) ? ` to ${toWhom(title)}` : forTitle(title) || " payment"}`;
+
+/** The same without the amount, for right below it. Nothing when nobody said what it was for. */
+export const whatFor = ({ title, given }: { title: string; given?: boolean }) => (given && title === "Money given" ? undefined : toWhom(title) ? `to ${toWhom(title)}` : forTitle(title).trim() || undefined);

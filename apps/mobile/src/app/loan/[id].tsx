@@ -92,7 +92,7 @@ function Details({ loan, onChange }: { loan: LoanRequest; onChange: (loan: LoanR
         )
       }
     >
-      <SumCover owe={mine} picture={<StartBadge onOrange icon="coin" size={76} />} label={headline} figure={amount} text={next} />
+      <SumCover picture={<StartBadge onOrange icon="coin" size={76} />} label={headline} figure={amount} text={next} />
       <Card error={error}>
         <ListRow title="Back by" value={dueDay(dueOn)} />
         {note ? <ListRow title="For" value={note} /> : null}
