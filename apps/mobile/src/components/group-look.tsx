@@ -54,8 +54,8 @@ const STARTS = {
   coin: ICONS.coin,
 } satisfies Record<string, ImageRequireSource>;
 export type Start = keyof typeof STARTS;
-export const StartBadge = ({ icon, size }: { icon: Start; size: number }) => (
-  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
+export const StartBadge = ({ icon, size, onOrange }: { icon: Start; size: number; onOrange?: boolean }) => (
+  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, onOrange ? styles.glass : styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
     <Image source={STARTS[icon]} fadeDuration={0} style={{ width: size * 0.74, height: size * 0.74 }} />
   </View>
 );

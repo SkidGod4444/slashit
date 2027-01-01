@@ -118,7 +118,7 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 ### Groups
 
 - **Making one** takes only a name. The next screen has its code, like `K7RM-4QXT`, and sends the link on WhatsApp or any other way. Friends are never picked from the contact book for a group.
-- **Joining:** the link opens the invite: the group's name, who made it and when, how many are in it, and those of them you know already. "Accept invite" joins, and nothing happens before that. Typing or pasting the code leads to the same screen. A link opened before signing in is kept until after it.
+- **Joining:** the link opens the invite: the group's name, who made it and when, how many are in it, and those of them you know already. "Accept invite" joins, and nothing happens before that. Typing the code, or "Paste code" with the code or the whole message copied, leads to the same screen. What was copied is read only on that tap. The page also says where a code comes from, and leads to making a group. A link opened before signing in is kept until after it.
 - **The code** has 8 characters without look-alikes such as 0 and O. Capitals, spaces and dashes do not matter. A wrong code, an old code and a code that never was get the same answer.
 - **The link** is `/j/CODE`. It opens a small page that shows the code and opens the app. The page says nothing about the group.
 - **How a group looks:** an icon of our own, chosen from its name (a trip, a flat, food and so on, and the coin when nothing fits), and an orange cover on its page with the invite button. System emojis are never used. The words are in `packages/core/src/group.ts`, the drawings in `apps/mobile/assets/logo/groups`.
