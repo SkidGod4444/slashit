@@ -203,6 +203,21 @@ describe("the loan", () => {
     expect((await both()).hers.netPaise).toBe(150000);
   });
 
+  test("costs nothing: what comes back is what was sent, also when it is late and got more time", async () => {
+    const sneaky = { id: randomUUID(), personId: meeraOfRavi.id, amountPaise: 150000, dueOn: "2027-01-15", note: "Phone", interest: 10, feePaise: 5000, lateFeePaise: 5000 };
+    await ravi.callNew("POST", "/loans", sneaky);
+    await meera.callNew("POST", `/loans/${sneaky.id}/answer`, { yes: true });
+    await meera.callNew("POST", `/loans/${sneaky.id}/sent`);
+    const later22 = (await ravi.callNew("POST", `/loans/${sneaky.id}/later`, { dueOn: "2027-01-22" })).body.loan.later;
+    await meera.callNew("POST", `/loans/${later22.id}/answer`, { yes: true });
+    later(200);
+    for (const [who, person, sign] of [[ravi, meeraOfRavi, -1], [meera, raviOfMeera, 1]] as const) {
+      const { body } = await who.callNew("GET", `/payments/${sneaky.id}`);
+      expect([body.amountPaise, body.payerPaise, body.shares.map((one: { amountPaise: number }) => one.amountPaise)]).toEqual([150000, 0, [150000]]);
+      expect((await who.callNew("GET", `/balances/p_${person.id}`)).body.netPaise).toBe(sign * 150000);
+    }
+  });
+
   test("is nobody's spending", async () => {
     await lend({ note: "Dinner" });
     for (const who of [meera, ravi]) {

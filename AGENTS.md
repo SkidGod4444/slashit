@@ -27,6 +27,7 @@ There is no other way to run the server. Never point it, a script or a test at a
 - Never let one person's silence stop others. What waits for an answer may hold only the shares that it is about. It needs a time limit, and something safe that happens at the end of it.
 - Never count money as paid because the one who owes it says so. Only the one who gets it can confirm.
 - Never guess an amount or a name. If it is not certain, ask the person.
+- Never let borrowing become a lending service: no interest, no fee of any kind, nobody who is not a friend on both sides, no money that SlashIt holds, and no words that offer loans. Only the owner can change one of these, [after legal advice](docs/design.md#borrowing).
 - Never put a real name, number, UPI ID, receipt or screenshot into code, tests, pictures, commits or comments. Make them up.
 - Never drop a screenshot or its reading. SlashIt learns from them, and the app says so where it asks for one.
 
