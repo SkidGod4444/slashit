@@ -9,8 +9,8 @@
     <a href="CONTRIBUTING.md">Contribute</a>
   </p>
   <p>
-    <img src="docs/images/home.png" width="200" alt="Home: what you spent this month as a bar chart, and what you and your friends owe each other">
-    <img src="docs/images/split.png" width="200" alt="A shared screenshot: SlashIt has read the amount, and asks who was with you">
+    <img src="docs/images/home.png" width="200" alt="Home: what you spent each month as a bar chart, and what you gave and took in all">
+    <img src="docs/images/split.png" width="200" alt="A shared screenshot: SlashIt has read the amount and the shop, and two friends are picked">
     <img src="docs/images/group.png" width="200" alt="A group that settles up with a few payments">
     <img src="docs/images/repay.png" width="200" alt="What you owe a friend, what it is for, and the button to repay it">
   </p>
@@ -33,7 +33,7 @@ It also takes care of this:
 - **Paying back counts by itself.** Share the screenshot of it, and SlashIt offers to mark the debt as paid.
 - **Reminders** come on the phone of whoever owes, after 3 days and then once a week. You don't have to ask a friend for your money.
 - **Nothing is saved twice.** SlashIt notices when a payment is there already, and asks when it isn't sure.
-- **What you spent** by day, week, month or year, with only your own part of each bill.
+- **All totals on one page:** what you spent, what you owe, what friends owe you and what is adjusted, by day, week, month or year.
 - **Money given up front** is used up by that friend's bills, and is nobody's spending.
 - **A history** like a bank passbook shows how each balance came about.
 
