@@ -98,7 +98,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
   );
   return (
     <Page title={name} float={alone || inviting ? null : <AddPayment group={group} />}>
-      <GroupCover>
+      <GroupCover owe={left < 0}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <View accessible>
