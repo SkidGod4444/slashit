@@ -1,4 +1,4 @@
-import { formatRupees, periodOf, type LoanRequest } from "@slashit/core";
+import { formatRupees, periodOf, UNNAMED_LOAN, type LoanRequest } from "@slashit/core";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
@@ -86,7 +86,7 @@ function Details({ loan, onChange }: { loan: LoanRequest; onChange: (loan: LoanR
           </>
         ) : (
           <>
-            {state === "accepted" ? <Repay to={friend} paise={amountPaise} titles={[note ?? "Loan"]} what={{ loan: id }} onPaid={async () => open()} /> : null}
+            {state === "accepted" ? <Repay to={friend} paise={amountPaise} titles={[note ?? UNNAMED_LOAN]} what={{ loan: id }} onPaid={async () => open()} /> : null}
             <Action variant={state === "accepted" ? "text" : "filled"} label={state === "accepted" ? "I sent it already" : "I sent it"} disabled={busy} onPress={sent} />
           </>
         )

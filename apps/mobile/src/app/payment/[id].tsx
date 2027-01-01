@@ -1,4 +1,4 @@
-import { canBeGiven, daysAfter, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, type Payment, type PaymentShare } from "@slashit/core";
+import { canBeGiven, daysAfter, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, UNNAMED_LOAN, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -178,7 +178,7 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       }
     >
       <View style={{ gap: 18 }}>
-        <Intro title={amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
+        <Intro title={loan && payment.title === UNNAMED_LOAN ? formatRupees(payment.amountPaise) : amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
         {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
       </View>
       {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}

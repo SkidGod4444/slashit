@@ -45,14 +45,14 @@ export function DatePicker({ start, ahead, onCancel, onPick }: Props) {
     <Animated.View entering={SlideInDown.springify(480).dampingRatio(0.86)} style={[styles.place, { bottom: bottom + 10 }]}>
       <Glass thick style={styles.sheet}>
         <View style={styles.head}>
-          <Press accessibilityLabel="Earlier month" hitSlop={8} disabled={month === earliest} onPress={() => turn(-1)} style={[styles.turn, month === earliest && { opacity: 0.25 }]}>
-            <Back color={colors.accent} />
+          <Press accessibilityLabel="Earlier month" hitSlop={8} disabled={month === earliest} onPress={() => turn(-1)} style={styles.turn}>
+            <Back color={month === earliest ? colors.mine : colors.accent} />
           </Press>
           <Text accessibilityLiveRegion="polite" style={{ fontSize: 21, fontWeight: "700", color: colors.ink }}>
             {monthName(month, now)}
           </Text>
-          <Press accessibilityLabel="Later month" hitSlop={8} disabled={month >= latest} onPress={() => turn(1)} style={[styles.turn, month >= latest && { opacity: 0.25 }]}>
-            <Forward color={colors.accent} />
+          <Press accessibilityLabel="Later month" hitSlop={8} disabled={month >= latest} onPress={() => turn(1)} style={styles.turn}>
+            <Forward color={month >= latest ? colors.mine : colors.accent} />
           </Press>
         </View>
         <View>

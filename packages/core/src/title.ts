@@ -6,6 +6,9 @@ const TO = `${UNNAMED} to `;
 /** What a payment is called: what it was for, or else who got it. A name alone would leave friends guessing who that is. */
 export const titleOf = ({ note, payee, given }: { note: string | null; payee: string | null; given: boolean }) => note ?? (given ? "Money given" : payee ? TO + niceName(payee) : UNNAMED);
 
+/** What a loan is called when nobody said what it is for. */
+export const UNNAMED_LOAN = "Loan";
+
 /** Who got it, when that is all the title says. */
 export const toWhom = (title: string) => (title.startsWith(TO) ? title.slice(TO.length) : null);
 

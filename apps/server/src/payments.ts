@@ -1,4 +1,4 @@
-import { canBeGiven, formatRupees, forTitle, IMAGE_DAYS, imageEnded, titleOf, type Me, type Payment, type Reading } from "@slashit/core";
+import { canBeGiven, formatRupees, forTitle, IMAGE_DAYS, imageEnded, titleOf, UNNAMED_LOAN, type Me, type Payment, type Reading } from "@slashit/core";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cutsWith } from "./cut";
@@ -60,8 +60,6 @@ export async function createPayment(db: Db, me: Me, id: string, fields: PaymentF
   return getPayment(db, me, id, now);
 }
 
-/** What a loan is called when nobody said what it is for. */
-export const UNNAMED_LOAN = "Loan";
 /** An older app shows a loan as any other payment, and offers more than can be done with it. */
 const isLoan = (why: string) => new HttpError(409, "loan", why);
 

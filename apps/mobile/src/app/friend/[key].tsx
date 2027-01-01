@@ -188,7 +188,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       ) : null}
       {items.length ? <FriendSum items={items} /> : null}
       {apart.length ? (
-        <Card title={apart.length === 1 ? "Loan" : "Loans"} help="Bills between you don't change it. Tap it to pay it back.">
+        <Card title={apart.length === 1 ? "Loan" : "Loans"} help={`Bills between you don't change it.${apart.some((item) => item.direction === "owe" && !item.claim) ? " Tap it to pay it back." : ""}`}>
           {apart.map(row)}
         </Card>
       ) : null}

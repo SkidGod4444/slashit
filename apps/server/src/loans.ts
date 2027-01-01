@@ -1,10 +1,10 @@
-import { daysAfter, formatRupees, LOAN_MOST_DAYS, sayDay, type Answered, type loanSchema, type LoanRequest, type Me, type Payment } from "@slashit/core";
+import { daysAfter, formatRupees, LOAN_MOST_DAYS, sayDay, UNNAMED_LOAN, type Answered, type loanSchema, type LoanRequest, type Me, type Payment } from "@slashit/core";
 import { and, eq, gt, inArray, isNull, lte, notExists, or } from "drizzle-orm";
 import type { z } from "zod";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
-import { getPayment, saveShares, UNNAMED_LOAN } from "./payments";
+import { getPayment, saveShares } from "./payments";
 import { holdLists, keepPerson, nameOf } from "./people";
 import { loanRequests, notices, payments, people, shares, users } from "./schema";
 import { agree, answerNotice } from "./shares";
@@ -78,8 +78,9 @@ export async function askLoan(db: Db, me: Me, { id, personId, ...wanted }: z.out
     if (await tx.$count(loanRequests, and(between(me.id, friend.accountId), isNull(loanRequests.paymentId), OPEN))) throw new HttpError(409, "already_asked", `You asked ${friend.name} already. Wait for an answer, or take it back`);
     await checkOften(tx, me, { id: friend.accountId, name: friend.name }, null, now);
     await tx.insert(loanRequests).values({ id, fromId: me.id, toId: friend.accountId, ...wanted, changedAt: now, createdAt: now });
-    const text = `${wanted.note ? `${wanted.note}. ` : ""}${wanted.adjusts ? "Bills between you make it smaller" : "Bills between you don't change it"}`;
-    await leaveNotice(tx, me, friend.accountId, "splits", null, now, (name) => ({ title: `${name} asks to borrow ${formatRupees(wanted.amountPaise)} until ${sayDay(wanted.dueOn, today(now))}`, text }), { loanId: id });
+    // The day comes first in the text: a banner has no room for it in the title.
+    const text = `Until ${sayDay(wanted.dueOn, today(now))}. ${wanted.note ? `${wanted.note}. ` : ""}${wanted.adjusts ? "Bills between you make it smaller" : "Bills between you don't change it"}`;
+    await leaveNotice(tx, me, friend.accountId, "splits", null, now, (name) => ({ title: `${name} asks to borrow ${formatRupees(wanted.amountPaise)}`, text }), { loanId: id });
   });
   return getLoan(db, me, id);
 }
@@ -170,7 +171,7 @@ export async function askLater(db: Db, me: Me, paymentId: string, dueOn: string,
     await tx.insert(loanRequests).values({ id, fromId: me.id, toId: loan.lender.id, paymentId, amountPaise, dueOn, note, adjusts, changedAt: now, createdAt: now });
     // Nobody asks for more time to give back what they did not get.
     await agree(tx, me, [loan.shareId], true, now);
-    await leaveNotice(tx, me, loan.lender.id, "splits", paymentId, now, (name) => ({ title: `${name} asks for more time, until ${sayDay(dueOn, today(now))}`, text: `${note}, ${formatRupees(amountPaise)}. Without an answer, ${sayDay(loan.dueOn!, today(now))} stays` }), { loanId: id });
+    await leaveNotice(tx, me, loan.lender.id, "splits", paymentId, now, (name) => ({ title: `${name} asks for more time`, text: `Until ${sayDay(dueOn, today(now))}. ${note}, ${formatRupees(amountPaise)}. Without an answer, ${sayDay(loan.dueOn!, today(now))} stays` }), { loanId: id });
   });
   return getPayment(db, me, paymentId, now);
 }

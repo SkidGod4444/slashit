@@ -51,7 +51,7 @@ describe("asking to borrow", () => {
     const { status, body } = await ask({ note: "Phone" });
     expect(status).toBe(200);
     expect(body).toMatchObject({ mine: true, state: "asked", amountPaise: 150000, dueOn: "2027-01-15", note: "Phone", adjusts: true, friend: { key: `p_${meeraOfRavi.id}`, name: "Meera", upiId: null } });
-    expect(await notices(meera)).toMatchObject([{ title: "Ravi asks to borrow ₹1,500 until 15 January", text: "Phone. Bills between you make it smaller", asks: true, loan: { id: body.id, asks: "answer" }, requestId: null, paymentId: null }]);
+    expect(await notices(meera)).toMatchObject([{ title: "Ravi asks to borrow ₹1,500", text: "Until 15 January. Phone. Bills between you make it smaller", asks: true, loan: { id: body.id, asks: "answer" }, requestId: null, paymentId: null }]);
     expect((await withRavi()).loans).toMatchObject([{ id: body.id, mine: false, state: "asked" }]);
     expect((await withMeera()).loans).toMatchObject([{ id: body.id, mine: true, state: "asked" }]);
   });
@@ -163,7 +163,7 @@ describe("answering", () => {
     await ask();
     await Bun.sleep(30);
     const [notice] = await notices(meera);
-    expect(t.phones.sent).toMatchObject([{ title: "Ravi asks to borrow ₹1,500 until 15 January", asks: true, accepts: true, requestId: null, loanId: notice!.loan!.id, noticeId: notice!.id }]);
+    expect(t.phones.sent).toMatchObject([{ title: "Ravi asks to borrow ₹1,500", asks: true, accepts: true, requestId: null, loanId: notice!.loan!.id, noticeId: notice!.id }]);
     expect(t.phones.sent[0]!.text).not.toContain("Is this right?");
     expect((await meera.call("POST", `/notices/${notice!.id}/answer`, { yes: true })).status).toBe(200);
   });
@@ -438,7 +438,7 @@ describe("more time", () => {
     // Whoever asks for it has the money, so that is not asked any more.
     expect(body.shares[0].agreed).toBe(true);
     const [notice] = await notices(meera);
-    expect(notice).toMatchObject({ title: "Ravi asks for more time, until 22 January", text: "Loan, ₹1,500. Without an answer, 15 January stays", asks: true, paymentId: id, loan: { asks: "answer" } });
+    expect(notice).toMatchObject({ title: "Ravi asks for more time", text: "Until 22 January. Loan, ₹1,500. Without an answer, 15 January stays", asks: true, paymentId: id, loan: { asks: "answer" } });
     expect((await meera.callNew("POST", `/notices/${notice!.id}/answer`, { yes: true })).body).toEqual({ paymentId: id });
     for (const who of [meera, ravi]) expect((await who.callNew("GET", `/payments/${id}`)).body.loan).toEqual({ dueOn: "2027-01-22", adjusts: true });
     expect(await told(ravi, "Meera gave you more time")).toBe("Loan, ₹1,500. Give it back by 22 January");
