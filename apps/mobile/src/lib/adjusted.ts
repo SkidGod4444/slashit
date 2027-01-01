@@ -1,4 +1,4 @@
-import { formatRupees, type BalanceItem, type Friend, type FriendTotal, type GroupMember } from "@slashit/core";
+import { formatRupees, type BalanceItem, type Friend, type FriendTotal, type GroupMember, type Payment } from "@slashit/core";
 
 const signOf = (item: BalanceItem) => (item.direction === "owed" ? 1 : -1);
 /** What is still to pay of a share, with its sign. */
@@ -80,6 +80,26 @@ export function placesOf(items: BalanceItem[]): Place[] {
 
 /** Under the amount of an open share. Nothing when all of it is still to pay. */
 export const cutText = (amountPaise: number, cutPaise = 0): string | undefined => (!cutPaise ? undefined : cutPaise >= amountPaise ? "adjusted" : `${formatRupees(amountPaise - cutPaise)} left`);
+
+/**
+ * Below the bar of a payment: what is still to pay of it. What is adjusted needs no paying, and what someone only says is paid
+ * still does. Nobody is told what two others adjust between them, so of a friend's bill it says only what is left for me.
+ */
+export function leftText({ payer, shares }: Pick<Payment, "payer" | "shares">): string {
+  const about = payer.isMe ? shares : shares.filter((share) => share.isMe);
+  const settled = (list: typeof shares) => list.filter((share) => share.settledAt);
+  const rupees = (list: typeof shares) => formatRupees(sum(list.map((share) => share.amountPaise)));
+  const left = sum(about.map((share) => (share.settledAt ? 0 : share.amountPaise - (share.cutPaise ?? 0))));
+  const whole = about.every((share) => !share.settledAt && !share.cutPaise);
+  if (!shares.length) return "Nothing to pay back";
+  if (!payer.isMe && about.length) {
+    if (settled(about).length === about.length) return `Your ${rupees(about)} is paid`;
+    return !left ? "Nothing left for you to pay" : whole ? `Your ${rupees(about)} is left to pay` : `${formatRupees(left)} of your ${rupees(about)} left to pay`;
+  }
+  if (settled(shares).length === shares.length) return `All ${rupees(shares)} paid back`;
+  if (!about.length) return `${rupees(settled(shares))} of ${rupees(shares)} paid back`;
+  return !left ? "Nothing left to pay back" : whole ? `${rupees(shares)} left to pay back` : `${formatRupees(left)} of ${rupees(shares)} left to pay back`;
+}
 
 /** Below a friend's name, next to what is left to pay: what of it needs no paying, or not yet. */
 export const aboutTotal = ({ adjustedPaise, unusedPaise, waitingPaise }: Pick<FriendTotal, "adjustedPaise" | "unusedPaise" | "waitingPaise">): string | undefined =>

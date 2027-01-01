@@ -482,7 +482,7 @@ For a payment without a picture, everything is on one page, in the order people 
 - Two entries with the same email, number or account are the same person. Entries without any of them are kept separate.
 - **Who pays what** is one list: you and each friend, with a tick, a picture and an amount. Tapping a name takes someone out, and you are in it like anyone else.
 - "Equally" and "Different amounts" are right above the names. Tapping an amount starts to type it, without choosing that first.
-- **The bar** shows the bill cut between people: grey for the payer, and a shade of orange for each friend, light and dark in turns. The same shade is around their picture or in front of their name. On a payment, a tick in a part says that it is paid back (`components/split-bar.tsx`).
+- **The bar** shows the bill cut between people: grey for the payer, and a shade of orange for each friend, light and dark in turns. The same shade is around their picture or in front of their name. On a payment, a tick in a part says that it is paid back (`components/split-bar.tsx`). Below it stands what is left to pay back, without what is adjusted. What someone only says is paid is still left. On a friend's bill it is only about your own share, because what the others adjust is between them and your friend.
 - The payer is included by default and can be taken out.
 - **Equal:** the amount is divided in paise. Leftover paise go to the payer, or to the first person if the payer is not included.
 - **Custom:** type each friend's amount. The payer takes what is left. Without the payer, the amounts must add up to the total. What is missing stands above "Save split", also with the keyboard open, and Save stays disabled until it is settled.
