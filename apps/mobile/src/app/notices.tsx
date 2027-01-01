@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
-import { LineBadge, ROW_BADGE, StartBadge, type Start } from "../components/group-look";
+import { LineBadge, PAGE_BADGE, ROW_BADGE, StartBadge, type Start } from "../components/group-look";
 import { Bell } from "../components/icons";
 import { Question } from "../components/question";
 import { Loading, Message, Page } from "../components/screen";
@@ -63,7 +63,7 @@ export default function NoticesScreen() {
   const ask = push === "off" ? <Action label="Turn on notifications" onPress={() => void turnOn()} /> : null;
   if (!data.list.length && !friends.length)
     return (
-      <Message bar={TITLE} title="Nothing yet" text="Friend requests, splits and payments show up here.">
+      <Message bar={TITLE} picture={<LineBadge size={PAGE_BADGE}><Bell color={colors.onAccent} /></LineBadge>} title="Nothing yet" text="Friend requests, splits and payments show up here.">
         {ask}
       </Message>
     );

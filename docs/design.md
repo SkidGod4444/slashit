@@ -273,6 +273,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - **A picture in front of a row** says what a payment was for, and a white line icon on orange says what a row does. Red is only for what takes something away. History has none, because its rows need the width for what was left after each step.
 - **Who pays whom** is shown with both faces. Your own payments come first, with "Repay". Once a group has a plan, its list of people has no amounts any more, so it comes after the payments.
 - **Notifications** have the same pictures as their switches in Settings, and money that someone asks for has the coin.
+- **A page that is only a message** (nothing there yet, a link that no longer works, settle up first) has a picture of what it is about above the words. Only an error while loading has none. Signing in starts with the logo.
 - **The coin** that spins while something loads, and when a page is pulled down, is large enough to see its cut: 104 points on a page, and about 70 in a card or above a page that is pulled down.
 - **Buttons** for joining a group, making one, adding a friend and borrowing each have a drawn icon on orange, like the kinds of payments.
 - What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.

@@ -7,7 +7,7 @@ import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
 import { CodeBoxes } from "../components/code-boxes";
 import { Faces } from "../components/faces";
-import { GroupBadge, GroupCover, StartBadge } from "../components/group-look";
+import { GroupBadge, GroupCover, PAGE_BADGE, StartBadge } from "../components/group-look";
 import { Message, Page } from "../components/screen";
 import { Text } from "../components/text";
 import { sheet, useColors } from "../components/theme";
@@ -49,7 +49,7 @@ function Linked({ code, onType }: { code: string; onType: () => void }) {
   if (invite) return <Invited code={code} invite={invite} />;
   if (invite === null)
     return (
-      <Message close bar="Group invite" title="This invite no longer works" text="Ask your friend for a new one.">
+      <Message close bar="Group invite" picture={<StartBadge icon="ticket" size={PAGE_BADGE} />} title="This invite no longer works" text="Ask your friend for a new one.">
         <Action label="Type a code instead" variant="outlined" onPress={onType} />
       </Message>
     );

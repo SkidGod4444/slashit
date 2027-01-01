@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { AmountGuesses } from "../components/amount-guesses";
+import { LineBadge, PAGE_BADGE, StartBadge } from "../components/group-look";
+import { Picture } from "../components/icons";
 import { NoteField } from "../components/note-field";
 import { SameNotice } from "../components/notice";
 import { Message, Page } from "../components/screen";
@@ -23,6 +25,16 @@ import { sayWhatItWas } from "../lib/sent-to";
 import { useSession } from "../lib/session";
 import { useAction } from "../lib/use-action";
 import { useLoad } from "../lib/use-load";
+
+/** Above what is said about a picture. */
+function PictureBadge() {
+  const colors = useColors();
+  return (
+    <LineBadge size={PAGE_BADGE}>
+      <Picture color={colors.onAccent} />
+    </LineBadge>
+  );
+}
 
 /** Opens when another app shares a screenshot. It asks who to split with, while the screenshot is being read. */
 export default function HandleShare() {
@@ -69,7 +81,7 @@ export default function HandleShare() {
   const current = draft ?? leaving;
   if (current?.imageUri) return <Choose key={current.id} draft={current} onLeave={setLeaving} onHandOver={() => (handedOver.current = true)} />;
   return (
-    <Message title="No image came through" text="Share the screenshot again.">
+    <Message picture={<PictureBadge />} title="No image came through" text="Share the screenshot again.">
       <Action label="Go to home" onPress={() => router.dismissTo("/")} />
     </Message>
   );
@@ -118,7 +130,7 @@ function Receipt({ failed, used, repaid, reload, splitInstead, draft, onLeave }:
     );
   if (used)
     return (
-      <Message close title="Receipt already used" text="You already used this receipt for a repayment.">
+      <Message close picture={<PictureBadge />} title="Receipt already used" text="You already used this receipt for a repayment.">
         <Action label="Go to home" onPress={() => router.dismissTo("/")} />
       </Message>
     );
@@ -140,7 +152,7 @@ function Receipt({ failed, used, repaid, reload, splitInstead, draft, onLeave }:
       router.replace({ pathname: "/friend/[key]", params: { key: match.key } });
     });
   return (
-    <Message close bar="Repayment" title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `${match.covers === "loan" ? "This pays the loan back" : match.covers === "bills" ? "This covers everything but the loan" : "This covers the full balance"}. ${match.name} will be asked to confirm.\n\nSlashIt saves and learns from the screenshot. Friends can't see it.`}>
+    <Message close bar="Repayment" picture={<StartBadge icon="swap" size={PAGE_BADGE} />} title={receipt.received ? `Received ${amount} from ${match.name}?` : `Paid ${match.name} back ${amount}?`} text={error ?? `${match.covers === "loan" ? "This pays the loan back" : match.covers === "bills" ? "This covers everything but the loan" : "This covers the full balance"}. ${match.name} will be asked to confirm.\n\nSlashIt saves and learns from the screenshot. Friends can't see it.`}>
       <Action label={busy ? "Saving" : "Mark as paid"} disabled={busy} onPress={confirm} />
       <Action variant="text" label="Split instead" disabled={busy} onPress={splitInstead} />
     </Message>

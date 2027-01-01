@@ -1,11 +1,13 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
-export function Intro({ title, text }: { title: string; text?: string }) {
+export function Intro({ picture, title, text }: { /** Above the title. */ picture?: ReactNode; title: string; text?: string }) {
   const colors = useColors();
   return (
     <View style={styles.box}>
+      {picture}
       <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>
         {title}
       </Text>

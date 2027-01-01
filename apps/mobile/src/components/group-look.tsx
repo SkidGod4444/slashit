@@ -36,6 +36,8 @@ export const GroupBadge = ({ name, ...look }: { name: string; size: number; onOr
 
 /** In front of the words of a row. */
 export const ROW_BADGE = 40;
+/** Above the words of a page that is only a message. */
+export const PAGE_BADGE = 84;
 
 /** `still` is for the rows of a long list: it does not jump, and has no shadow to draw. */
 export function IconBadge({ icon, size, onOrange, still }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean }) {
@@ -72,7 +74,7 @@ export const StartBadge = ({ icon, size, onOrange }: { icon: Start; size: number
 /** One of the line icons on the same tile, where there is no drawing. */
 export const LineBadge = ({ size, alert, children }: { size: number; /** It takes something away. */ alert?: boolean; /** In white. */ children: ReactNode }) => (
   <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, alert ? styles.alert : styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
-    {children}
+    <View style={{ transform: [{ scale: size / ROW_BADGE }] }}>{children}</View>
   </View>
 );
 

@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
-import { StartBadge } from "../components/group-look";
+import { PAGE_BADGE, StartBadge } from "../components/group-look";
 import { Repay } from "../components/repay";
 import { Message, Page } from "../components/screen";
 import { BillBadge } from "../components/spending";
@@ -29,7 +29,7 @@ const find = (code: string) =>
     throw problem;
   });
 
-const Gone = () => <Message close bar="Repay" title="This link does not work" text="Ask your friend to send it again." />;
+const Gone = () => <Message close bar="Repay" picture={<StartBadge icon="coin" size={PAGE_BADGE} />} title="This link does not work" text="Ask your friend to send it again." />;
 
 function Linked({ code }: { code: string }) {
   const { data, error, reload } = useLoad(() => find(code), code);
@@ -50,7 +50,7 @@ function Owed({ code, request, reload }: { code: string; request: PayRequest; re
   const [picked, setPicked] = useState<string | null>(null);
   const person = people.length === 1 ? people[0]! : people.find((one) => one.personId === picked || (!picked && one.isMe));
 
-  if (!people.length) return <Message close bar="Repay" title="Nothing left to repay" text={`${to.name} deleted this payment.`} />;
+  if (!people.length) return <Message close bar="Repay" picture={<StartBadge icon="coin" size={PAGE_BADGE} />} title="Nothing left to repay" text={`${to.name} deleted this payment.`} />;
   if (!person)
     return (
       <Page close title="Repay">
