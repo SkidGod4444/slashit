@@ -2,7 +2,7 @@ import { formatRupees, type BalanceItem } from "@slashit/core";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { summaryOf } from "../lib/adjusted";
 import { roundRupees } from "../lib/format";
-import { StartBadge } from "./group-look";
+import { StartBadge, type Start } from "./group-look";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -21,12 +21,17 @@ const halves = (text: string) => {
   return { rupees: rupees!, paise: paise ? `.${paise}` : "" };
 };
 
-/** What a friend spent for you, what they owe you, and what of it needs no paying: three cards of one size, however large the amounts are. */
+/** What a friend spent for you, what they owe you, and what of it needs no paying. */
 export function FriendSum({ items }: { items: BalanceItem[] }) {
   const colors = useColors();
-  const { width } = useWindowDimensions();
   const looks = { theirs: { icon: "cart", color: colors.owe }, mine: { icon: "coin", color: colors.accent }, none: { icon: "swap", color: colors.soft } } as const;
-  const parts = summaryOf(items);
+  return <SumCards parts={summaryOf(items).map(({ label, paise, side }) => ({ label, paise, ...looks[side] }))} />;
+}
+
+/** Three cards of one size, however large the amounts are. */
+export function SumCards({ parts }: { parts: { label: string; paise: number; icon: Start; color: string }[] }) {
+  const colors = useColors();
+  const { width } = useWindowDimensions();
   const write = parts.some((part) => part.paise >= LAKH) ? roundRupees : formatRupees;
   const amounts = parts.map((part) => halves(write(part.paise)));
   // All three share one size, so that the longest one fits.
@@ -34,14 +39,14 @@ export function FriendSum({ items }: { items: BalanceItem[] }) {
   const size = Math.min(LARGEST, Math.floor(room / Math.max(...amounts.map(({ rupees, paise }) => wide(rupees) + PAISE * wide(paise)))));
   return (
     <View style={styles.row}>
-      {parts.map(({ label, paise, side }, i) => (
+      {parts.map(({ label, paise, icon, color }, i) => (
         <View key={label} accessible accessibilityLabel={`${label}, ${formatRupees(paise)}`} style={[sheet, styles.card]}>
-          <StartBadge icon={looks[side].icon} size={36} />
+          <StartBadge icon={icon} size={36} />
           <View>
             <Text style={{ fontSize: room < 90 ? 12.5 : 14, lineHeight: 19, color: colors.soft }} numberOfLines={1} adjustsFontSizeToFit>
               {label}
             </Text>
-            <Text style={[styles.amount, { fontSize: size, color: paise ? looks[side].color : colors.soft }]} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={[styles.amount, { fontSize: size, color: paise ? color : colors.soft }]} numberOfLines={1} adjustsFontSizeToFit>
               {amounts[i]!.rupees}
               <Text style={{ fontSize: size * PAISE }}>{amounts[i]!.paise}</Text>
             </Text>

@@ -33,12 +33,14 @@ type SpendingProps = {
   figure: string;
   onUnit: (unit: Unit) => void;
   onPick: (period: string | null) => void;
+  /** Offers everything at once, next to the days, weeks, months and years. */
+  all?: boolean;
   /** Shows where it comes from. */
   onMore?: () => void;
 };
 
 /** What you spent, as one figure and a bar for each day, week, month or year. Tap a bar, or slide a finger along them, to pick one. */
-export function Spending({ unit, bars, period, figure, onUnit, onPick, onMore }: SpendingProps) {
+export function Spending({ unit, bars, period, figure, onUnit, onPick, all, onMore }: SpendingProps) {
   const colors = useColors();
   const now = new Date();
   const before = period && bars.find((bar) => bar.period === periodBefore(period));
@@ -47,7 +49,11 @@ export function Spending({ unit, bars, period, figure, onUnit, onPick, onMore }:
     <View style={[sheet, styles.card]}>
       <Image source={require("../../assets/images/wall.png")} resizeMode="cover" style={[styles.wall, { bottom: BELOW + under(unit) }]} />
       <View style={styles.side}>
-        <Segments label="Bars for each" value={unit} options={UNIT_NAMES} onChange={onUnit} />
+        {all ? (
+          <Segments label="Time" value={period ? unit : null} options={[{ value: null, label: "All" }, ...UNIT_NAMES]} onChange={(next) => (next ? onUnit(next) : onPick(null))} />
+        ) : (
+          <Segments label="Bars for each" value={unit} options={UNIT_NAMES} onChange={onUnit} />
+        )}
       </View>
       <View style={styles.side}>
         <Press accessibilityLabel={`${title}, ${figure}${onMore ? ". See where it went" : ""}`} disabled={!onMore} onPress={onMore}>
