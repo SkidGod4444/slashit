@@ -1,12 +1,13 @@
 import { formatRupees, readPayLink, type PayRequest } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
+import { StartBadge } from "../components/group-look";
 import { Repay } from "../components/repay";
 import { Message, Page } from "../components/screen";
-import { Text } from "../components/text";
+import { BillBadge } from "../components/spending";
+import { SumCover } from "../components/sum-cover";
 import { useColors } from "../components/theme";
 import { api, RequestError } from "../lib/api";
 import { formatDay } from "../lib/format";
@@ -70,6 +71,7 @@ function Owed({ code, request, reload }: { code: string; request: PayRequest; re
   const row = (item: (typeof items)[number]) => (
     <ListRow
       key={item.shareId}
+      start={<BillBadge title={item.title} />}
       title={item.title}
       text={`${formatDay(new Date(item.paidAt))}${item.settledAt ? ", paid" : item.claimed ? ", not confirmed yet" : item.direction === "owed" ? ", taken off" : ""}`}
       value={item.direction === "owed" ? `-${formatRupees(item.amountPaise)}` : formatRupees(item.amountPaise)}
@@ -96,10 +98,7 @@ function Owed({ code, request, reload }: { code: string; request: PayRequest; re
         )
       }
     >
-      <View accessible style={styles.header}>
-        <Text style={{ fontSize: 17, color: colors.soft }}>{netPaise > 0 ? owes : waits ? `Waiting for ${to.isMe ? "you" : to.name} to confirm` : "All paid"}</Text>
-        {netPaise > 0 ? <Text style={[styles.figure, { color: colors.owe }]}>{formatRupees(netPaise)}</Text> : null}
-      </View>
+      <SumCover picture={<StartBadge onOrange icon="coin" size={76} />} {...(netPaise > 0 ? { label: owes, figure: formatRupees(netPaise) } : { title: waits ? `Waiting for ${to.isMe ? "you" : to.name} to confirm` : "All paid" })} />
       {open.length ? (
         <Card title="What it is for" help={to.key ? `${to.name} owes you too, so less may be left to pay.` : to.isMe ? "This is what your friend sees." : taken ? `${person.name} has SlashIt too, and can repay this there.` : null}>
           {open.map(row)}
@@ -109,8 +108,3 @@ function Owed({ code, request, reload }: { code: string; request: PayRequest; re
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  header: { alignItems: "center", gap: 2, paddingVertical: 8 },
-  figure: { fontSize: 50, lineHeight: 60, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1 },
-});

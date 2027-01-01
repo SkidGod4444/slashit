@@ -1,17 +1,19 @@
 import { canBeGiven, daysAfter, formatRupees, IMAGE_DAYS, imageEnded, niceName, sentTo, UNNAMED_LOAN, type Payment, type PaymentShare } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { View } from "react-native";
+import { useState, type ReactNode } from "react";
 import { Action } from "../../components/action";
 import { Card, ListRow, ToggleRow } from "../../components/card";
 import { openDays } from "../../components/date-row";
-import { Intro } from "../../components/intro";
+import { GroupBadge, IconBadge, LineBadge, ROW_BADGE } from "../../components/group-look";
+import { Bin, Bubble, Pen, Picture } from "../../components/icons";
 import { NoteField } from "../../components/note-field";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
 import { Screenshot } from "../../components/screenshot";
+import { noteIcon } from "../../components/spending";
 import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
+import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
 import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
@@ -165,6 +167,12 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
     ...(myShare && !myShare.settledAt && !myShare.claim && myShare.agreed === null ? [<Question key="share" title={loan ? `${payer.name} sent you ${rupees(myShare)}` : given ? `${payer.name} gave you ${rupees(myShare)}` : `Your share is ${rupees(myShare)}`} text={loan ? `You give it back by ${dueDay(loan.dueOn)}.` : !given && sentTo(payment.payee ?? "", [me]) ? `${payer.name} sent this to you. Say no if it was only money for you, and not a bill.` : undefined} yes="Yes" no="No" busy={busy} onAnswer={(yes) => setAgreed(myShare, yes)} />] : []),
   ];
   const wrong = payer.isMe ? payment.shares.filter((share) => share.agreed === false && !share.settledAt && !share.claim) : [];
+  const figure = formatRupees(payment.amountPaise);
+  const badge = (icon: ReactNode, alert?: boolean) => (
+    <LineBadge alert={alert} size={ROW_BADGE}>
+      {icon}
+    </LineBadge>
+  );
   const loanOpen = loan && payment.shares.some((share) => !share.settledAt && !share.claim);
   return (
     <Page
@@ -177,10 +185,13 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
         )
       }
     >
-      <View style={{ gap: 18 }}>
-        <Intro title={loan && payment.title === UNNAMED_LOAN ? formatRupees(payment.amountPaise) : amountFor(payment)} text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`} />
-        {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
-      </View>
+      <SumCover
+        picture={<IconBadge onOrange icon={given || loan ? "coin" : noteIcon(payment.title)} size={76} />}
+        figure={figure}
+        title={loan && payment.title === UNNAMED_LOAN ? undefined : amountFor(payment).slice(figure.length).trim()}
+        text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`}
+      />
+      {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
       {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}
       {questions.length ? (
         <Card marked title="Is this right?">
@@ -236,23 +247,23 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
         <Card title="Details">
           {gotIt ? <ToggleRow title="Money given, not a bill" text={`It went to ${gotIt.name}`} value={false} disabled={busy} onChange={() => makeGiven(gotIt)} /> : null}
           {canSay ? <ToggleRow title="Money given, not a bill" text="Used for bills later. Not your spending" value={given} disabled={busy} onChange={setGiven} /> : null}
-          {payment.group ? <ListRow title="Group" text={payment.group.name} /> : null}
+          {payment.group ? <ListRow start={<GroupBadge name={payment.group.name} size={ROW_BADGE} />} title="Group" text={payment.group.name} /> : null}
           {payment.upiRef ? <ListRow title="UPI reference" text={payment.upiRef} /> : null}
         </Card>
       ) : null}
       {image ? <Screenshot source={fromLink(image)} app={payment.sourceApp} text="Friends can't see it. SlashIt learns from it to read better." /> : null}
       {payer.isMe ? (
         <Card error={picture.error}>
-          {given || loan ? null : <ListRow title="Send on WhatsApp" opens onPress={() => router.push({ pathname: "/send/[id]", params: { id: payment.id } })} />}
-          {payment.groupLocked ? <ListRow title="Group settlement" text="To correct this payment, add a separate bill." /> : loan ? null : <ListRow title="Edit" opens onPress={edit} />}
+          {given || loan ? null : <ListRow start={badge(<Bubble color={colors.onAccent} />)} title="Send on WhatsApp" opens onPress={() => router.push({ pathname: "/send/[id]", params: { id: payment.id } })} />}
+          {payment.groupLocked ? <ListRow title="Group settlement" text="To correct this payment, add a separate bill." /> : loan ? null : <ListRow start={badge(<Pen color={colors.onAccent} />)} title="Edit" opens onPress={edit} />}
           {image ? (
-            <ListRow title="Delete picture" onPress={removeImage} />
+            <ListRow start={badge(<Picture color={colors.onAccent} />)} title="Delete picture" onPress={removeImage} />
           ) : payment.imageKept ? (
-            <ListRow title="Delete old picture" text={`Hidden ${IMAGE_DAYS} days after it was all paid. SlashIt still learns from it.`} onPress={removeImage} />
+            <ListRow start={badge(<Picture color={colors.onAccent} />)} title="Delete old picture" text={`Hidden ${IMAGE_DAYS} days after it was all paid. SlashIt still learns from it.`} onPress={removeImage} />
           ) : imageEnded(payment.shares, new Date()) ? null : (
-            <ListRow title={picture.busy ? "Saving the picture" : "Add a picture"} onPress={addImage} />
+            <ListRow start={badge(<Picture color={colors.onAccent} />)} title={picture.busy ? "Saving the picture" : "Add a picture"} onPress={addImage} />
           )}
-          {payment.groupLocked ? null : <ListRow title="Delete" color={colors.alert} onPress={remove} />}
+          {payment.groupLocked ? null : <ListRow start={badge(<Bin color={colors.onAccent} />, true)} title="Delete" color={colors.alert} onPress={remove} />}
         </Card>
       ) : null}
     </Page>

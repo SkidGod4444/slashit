@@ -34,12 +34,21 @@ const ICONS: Record<GroupIcon, ImageRequireSource> = {
 /** A group's icon on an orange tile, like the app's own. It jumps when another icon takes its place. */
 export const GroupBadge = ({ name, ...look }: { name: string; size: number; onOrange?: boolean }) => <IconBadge icon={groupIcon(name)} {...look} />;
 
-export function IconBadge({ icon, size, onOrange }: { icon: GroupIcon; size: number; onOrange?: boolean }) {
+/** In front of the words of a row. */
+export const ROW_BADGE = 40;
+
+/** `still` is for the rows of a long list: it does not jump, and has no shadow to draw. */
+export function IconBadge({ icon, size, onOrange, still }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean }) {
+  const picture = <Image source={ICONS[icon]} fadeDuration={0} style={{ width: size * 0.7, height: size * 0.7 }} />;
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, { width: size, height: size, borderRadius: size * 0.32 }, onOrange ? styles.glass : styles.orange]}>
-      <Animated.View key={icon} entering={ZoomIn.springify(BOUNCE.duration).dampingRatio(BOUNCE.dampingRatio)}>
-        <Image source={ICONS[icon]} fadeDuration={0} style={{ width: size * 0.7, height: size * 0.7 }} />
-      </Animated.View>
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, { width: size, height: size, borderRadius: size * 0.32 }, onOrange ? styles.glass : still ? styles.flat : styles.orange]}>
+      {still ? (
+        picture
+      ) : (
+        <Animated.View key={icon} entering={ZoomIn.springify(BOUNCE.duration).dampingRatio(BOUNCE.dampingRatio)}>
+          {picture}
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -61,8 +70,8 @@ export const StartBadge = ({ icon, size, onOrange }: { icon: Start; size: number
 );
 
 /** One of the line icons on the same tile, where there is no drawing. */
-export const LineBadge = ({ size, children }: { size: number; /** In white. */ children: ReactNode }) => (
-  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
+export const LineBadge = ({ size, alert, children }: { size: number; /** It takes something away. */ alert?: boolean; /** In white. */ children: ReactNode }) => (
+  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, alert ? styles.alert : styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
     {children}
   </View>
 );
@@ -81,6 +90,8 @@ export function GroupCover({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   badge: { alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
   orange: { backgroundImage: "linear-gradient(160deg, #FF9A45, #F4640F 55%, #DC4600)", boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(190, 70, 0, 0.22)" },
+  alert: { backgroundImage: "linear-gradient(160deg, #D9574E, #B3261E 60%, #971B14)" },
+  flat: { backgroundImage: "linear-gradient(160deg, #FF9A45, #F4640F 55%, #DC4600)" },
   glass: { backgroundColor: "rgba(255, 255, 255, 0.2)", boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.55)" },
   cover: { gap: 18, padding: 22, borderRadius: 32, borderCurve: "continuous", overflow: "hidden", boxShadow: "0 12px 28px rgba(200, 70, 0, 0.26)" },
   // The same slant as on Home and in the logo.

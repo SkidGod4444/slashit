@@ -38,6 +38,33 @@ export const Phone = ({ color }: IconProps) => (
     <View style={[styles.chin, { backgroundColor: color }]} />
   </View>
 );
+/** What happened before. */
+export const Clock = ({ color }: IconProps) => (
+  <View style={[styles.clock, { borderColor: color }]}>
+    <View style={[styles.minutes, { backgroundColor: color }]} />
+    <View style={[styles.hours, { backgroundColor: color }]} />
+  </View>
+);
+/** Something to say to a friend. */
+export const Bubble = ({ color }: IconProps) => (
+  <View style={styles.bubble}>
+    <View style={[styles.speech, { borderColor: color }]} />
+    <View style={[styles.tail, { borderTopColor: color }]} />
+  </View>
+);
+export const Pen = ({ color }: IconProps) => (
+  <View style={styles.pen}>
+    <View style={[styles.shaft, { borderColor: color }]} />
+    <View style={[styles.nib, { borderTopColor: color }]} />
+  </View>
+);
+export const Bin = ({ color }: IconProps) => (
+  <View style={styles.bin}>
+    <View style={[styles.grip, { backgroundColor: color }]} />
+    <View style={[styles.lid, { backgroundColor: color }]} />
+    <View style={[styles.can, { borderColor: color }]} />
+  </View>
+);
 export const Person = ({ color }: IconProps) => (
   <View style={styles.person}>
     <View style={[styles.head, { borderColor: color }]} />
@@ -76,6 +103,19 @@ const styles = StyleSheet.create({
   hill: { position: "absolute", bottom: -9, right: 1, width: 14, height: 14, borderRadius: 2, transform: [{ rotate: "45deg" }] },
   phone: { width: 15, height: 23, borderWidth: 2.2, borderRadius: 4, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 },
   chin: { width: 5, height: 2, borderRadius: 1 },
+  clock: { width: 22, height: 22, borderWidth: 2.2, borderRadius: 11 },
+  minutes: { position: "absolute", left: 7.7, top: 3.4, width: 2.2, height: 7, borderRadius: 1.1 },
+  hours: { position: "absolute", left: 7.7, top: 8.2, width: 6, height: 2.2, borderRadius: 1.1 },
+  bubble: { width: 23, height: 21 },
+  speech: { width: 23, height: 16, borderWidth: 2.2, borderRadius: 6 },
+  tail: { position: "absolute", left: 5, top: 15, borderTopWidth: 6, borderRightWidth: 7, borderRightColor: "transparent" },
+  pen: { width: 9, height: 24, alignItems: "center", transform: [{ rotate: "45deg" }] },
+  shaft: { width: 9, height: 16, borderWidth: 2.2, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  nib: { borderTopWidth: 6, borderLeftWidth: 4.5, borderRightWidth: 4.5, borderLeftColor: "transparent", borderRightColor: "transparent" },
+  bin: { width: 20, height: 21, alignItems: "center" },
+  grip: { width: 7, height: 2.2, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  lid: { width: 19, height: 2.4, borderRadius: 1.2 },
+  can: { width: 14, height: 14.5, marginTop: 1.6, borderWidth: 2.2, borderTopWidth: 0, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
   person: { width: 20, height: 21, alignItems: "center", gap: 2 },
   head: { width: 10, height: 10, borderWidth: 2.2, borderRadius: 5 },
   shoulders: { width: 19, height: 9, borderWidth: 2.2, borderBottomWidth: 0, borderTopLeftRadius: 9.5, borderTopRightRadius: 9.5 },

@@ -1,14 +1,17 @@
 import { askMessage, formatRupees, type FriendDetail } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow, ToggleRow } from "../../components/card";
 import { FriendSum } from "../../components/friend-sum";
+import { LineBadge, ROW_BADGE, StartBadge } from "../../components/group-look";
+import { Bell, Clock, Cross, Person } from "../../components/icons";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
 import { Loading, Page } from "../../components/screen";
-import { Text } from "../../components/text";
+import { SHORTCUT, Shortcuts, type Shortcut } from "../../components/shortcuts";
+import { BillBadge } from "../../components/spending";
+import { CoverFace, SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
 import { cutText, onlyGivenIn, partsOf, restOf, sidesOf, standing } from "../../lib/adjusted";
 import { api, errorText } from "../../lib/api";
@@ -112,11 +115,20 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const waiting = (loans ?? []).filter((loan) => !requests.includes(loan));
   const canBorrow = !!loans && !!friend.personId && !loans.some((loan) => loan.mine);
 
+  const reminds = prefs?.enabled && friend.joined && friend.items.length ? prefs : null;
+  const shortcuts: Shortcut[] = [
+    ...(canBorrow ? [{ label: "Borrow money", icon: <StartBadge icon="coin" size={SHORTCUT} />, onPress: () => router.push({ pathname: "/borrow/[key]", params: { key: friend.key } }) }] : []),
+    ...(both ? [{ label: "How it adds up", icon: <StartBadge icon="swap" size={SHORTCUT} />, onPress: () => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } }) }] : []),
+    ...(friend.items.length ? [{ label: "History", icon: <LineBadge size={SHORTCUT}><Clock color={colors.onAccent} /></LineBadge>, onPress: () => router.push({ pathname: "/history/[key]", params: { key: friend.key } }) }] : []),
+  ];
+
+  // Words joined by \u00a0 stay on one line.
   const row = (item: FriendDetail["items"][number]) => (
     <ListRow
       key={item.shareId}
+      start={<BillBadge title={item.title} money={item.given || !!item.loan} />}
       title={item.title}
-      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked by ${item.settledBy}` : ""}` : item.claim?.group ? "waiting for group confirmation" : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.loan ? loanText(item.loan, item.direction) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes you" : "you owe"}`}
+      text={`${formatDay(new Date(item.paidAt))}${item.group ? `, ${item.group}` : ""}, ${item.settledAt ? `${item.given ? "cleared" : "paid"}${item.settledBy ? `, marked\u00a0by\u00a0${item.settledBy}` : ""}` : item.claim?.group ? "waiting for group confirmation" : item.claim ? (item.claim.forMe ? `${name} says it's ${item.given ? "cleared" : "paid"}` : `waiting for ${name} to confirm`) : item.loan ? loanText(item.loan, item.direction) : item.given ? (item.direction === "owed" ? "you gave them" : "they gave you") : item.direction === "owed" ? "owes\u00a0you" : "you\u00a0owe"}`}
       value={both && !item.settledAt ? signed(item.direction === "owed" ? item.amountPaise : -item.amountPaise) : formatRupees(item.amountPaise)}
       valueColor={item.settledAt || (item.cutPaise ?? 0) >= item.amountPaise ? colors.soft : item.direction === "owed" ? colors.accent : colors.owe}
       state={item.settledAt ? undefined : cutText(item.amountPaise, item.cutPaise)}
@@ -147,10 +159,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       }
     >
       {picture}
-      <View accessible style={styles.header}>
-        <Text style={{ fontSize: 17, color: colors.soft }}>{headline}</Text>
-        {netPaise ? <Text style={[styles.figure, { color: netPaise > 0 ? colors.brand : colors.owe }]}>{formatRupees(Math.abs(netPaise))}</Text> : null}
-      </View>
+      <SumCover picture={<CoverFace name={name} photo={friend.photo} />} {...(netPaise ? { label: headline, figure: formatRupees(Math.abs(netPaise)) } : { title: headline })} />
       {asked.length ? (
         <Card marked title="Is this right?">
           <Question
@@ -186,28 +195,12 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
           ))}
         </Card>
       ) : null}
+      {/* After the questions, because those wait for an answer. */}
+      {shortcuts.length ? <Shortcuts list={shortcuts} /> : null}
       {items.length ? <FriendSum items={items} /> : null}
       {apart.length ? (
         <Card title={apart.length === 1 ? "Loan" : "Loans"} help={`Bills between you don't change it.${apart.some((item) => item.direction === "owe" && !item.claim) ? " Tap it to pay it back." : ""}`}>
           {apart.map(row)}
-        </Card>
-      ) : null}
-      {items.length || canBorrow ? (
-        <Card>
-          {canBorrow ? <ListRow title="Borrow money" opens onPress={() => router.push({ pathname: "/borrow/[key]", params: { key: friend.key } })} /> : null}
-          {both ? <ListRow title="How it adds up" opens onPress={() => router.push({ pathname: "/adjusted/[key]", params: { key: friend.key, from: "friend" } })} /> : null}
-          {prefs?.enabled && friend.joined && friend.items.length ? (
-            <ToggleRow
-              title="Remind me when I owe them"
-              value={!prefs.muted.includes(friend.key)}
-              onChange={(enabled) => {
-                const muted = prefs.muted.filter((key) => key !== friend.key);
-                if (!enabled) muted.push(friend.key);
-                void repayments.save({ ...prefs, muted }).catch((problem) => tell("Not saved", errorText(problem)));
-              }}
-            />
-          ) : null}
-          {friend.items.length ? <ListRow title="History" opens onPress={() => router.push({ pathname: "/history/[key]", params: { key: friend.key } })} /> : null}
         </Card>
       ) : null}
       {open.length ? (
@@ -216,27 +209,43 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
         </Card>
       ) : null}
       {closed.length ? <Card title="Paid">{closed.map(row)}</Card> : null}
-      {friend.personId || friend.connected ? (
+      {reminds || friend.personId || friend.connected ? (
         <Card error={open.length ? null : error}>
+          {reminds ? (
+            <ToggleRow
+              start={
+                <LineBadge size={ROW_BADGE}>
+                  <Bell color={colors.onAccent} />
+                </LineBadge>
+              }
+              title="Remind me when I owe them"
+              value={!reminds.muted.includes(friend.key)}
+              onChange={(enabled) => {
+                const muted = reminds.muted.filter((key) => key !== friend.key);
+                if (!enabled) muted.push(friend.key);
+                void repayments.save({ ...reminds, muted }).catch((problem) => tell("Not saved", errorText(problem)));
+              }}
+            />
+          ) : null}
           {friend.joined || !friend.personId ? null : (
-            <ListRow title={friend.username ? `Request sent to @${friend.username}` : "Find them on SlashIt"} text={friend.username ? "Waiting for them. Wrong person? Tap here" : "By their name or username"} color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { personId: friend.personId!, name } })} />
+            <ListRow start={<StartBadge icon="friend" size={ROW_BADGE} />} title={friend.username ? `Request sent to @${friend.username}` : "Find them on SlashIt"} text={friend.username ? "Waiting for them. Wrong person? Tap here" : "By their name or username"} color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { personId: friend.personId!, name } })} />
           )}
           {friend.personId ? (
             <ListRow
+              start={
+                <LineBadge size={ROW_BADGE}>
+                  <Person color={colors.onAccent} />
+                </LineBadge>
+              }
               title={friend.phone || friend.email ? "Edit friend" : "Add email or number"}
               text={friend.joined ? (friend.username ? `@${friend.username}` : "On SlashIt") : friend.email ? `${friend.email}, not on SlashIt yet` : "So they see the split too"}
               opens
               onPress={() => router.push({ pathname: "/person", params: { id: friend.personId!, name, phone: friend.phone ?? "", email: friend.email ?? "" } })}
             />
           ) : null}
-          {friend.connected ? <ListRow title={friend.joined ? "Unfriend" : "Remove friend"} text={all.length ? "Once everything between you is paid" : undefined} color={colors.alert} onPress={unfriend} /> : null}
+          {friend.connected ? <ListRow start={<LineBadge alert size={ROW_BADGE}><Cross color={colors.onAccent} /></LineBadge>} title={friend.joined ? "Unfriend" : "Remove friend"} text={all.length ? "Once everything between you is paid" : undefined} color={colors.alert} onPress={unfriend} /> : null}
         </Card>
       ) : null}
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  header: { alignItems: "center", gap: 2, paddingVertical: 8 },
-  figure: { fontSize: 50, lineHeight: 60, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1 },
-});
