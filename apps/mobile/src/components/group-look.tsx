@@ -40,8 +40,8 @@ export const ROW_BADGE = 40;
 export const PAGE_BADGE = 84;
 
 /** `still` is for the rows of a long list: it does not jump, and has no shadow to draw. */
-export function IconBadge({ icon, size, onOrange, still }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean }) {
-  const picture = <Image source={ICONS[icon]} fadeDuration={0} style={{ width: size * 0.7, height: size * 0.7 }} />;
+export function IconBadge({ icon, size, onOrange, still, onReady }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean; /** The icon is there, so a picture can be taken. */ onReady?: () => void }) {
+  const picture = <Image source={ICONS[icon]} fadeDuration={0} onLoadEnd={onReady} style={{ width: size * 0.7, height: size * 0.7 }} />;
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, { width: size, height: size, borderRadius: size * 0.32 }, onOrange ? styles.glass : still ? styles.flat : styles.orange]}>
       {still ? (

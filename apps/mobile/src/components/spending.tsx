@@ -208,6 +208,7 @@ const KINDS: Record<SpendingKind, { icon: GroupIcon; name: string }> = {
   other: { icon: "coin", name: "Other" },
 };
 export const kindName = (kind: SpendingKind) => KINDS[kind].name;
+export const kindIcon = (kind: SpendingKind) => KINDS[kind].icon;
 /** The picture beside what someone types, so that they see at once what it counts as. */
 export function noteIcon(note: string): GroupIcon {
   const icon = groupIcon(note);
