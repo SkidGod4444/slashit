@@ -1,0 +1,9 @@
+{
+  "kind": "fixed",
+  "icon": "cart",
+  "title": "See what's really left of a bill",
+  "text": [
+    "A payment now says how much is still to pay back. What you and a friend have adjusted isn't counted any more, because nobody has to pay it.",
+    "On a friend's bill it says what is left for you."
+  ]
+}

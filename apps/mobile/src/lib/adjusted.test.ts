@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { BalanceItem } from "@slashit/core";
-import { aboutTotal, cutText, memberText, onlyGivenIn, owesOf, partsOf, placesOf, restOf, sidesOf, standing, summaryOf } from "./adjusted";
+import type { BalanceItem, PaymentShare } from "@slashit/core";
+import { aboutTotal, cutText, leftText, memberText, onlyGivenIn, owesOf, partsOf, placesOf, restOf, sidesOf, standing, summaryOf } from "./adjusted";
 import { claimText, givenText, paidText, silenceText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
@@ -111,5 +111,41 @@ describe("a loan that bills do not change", () => {
     expect(onlyGivenIn(partsOf([money, apart("owe", 1500)]).main)).toBe(true);
     expect(onlyGivenIn([money, item("owe", 1, 0)])).toBe(false);
     expect(onlyGivenIn([])).toBe(false);
+  });
+});
+
+describe("what is left of a payment, below its bar", () => {
+  const paid = { settledAt: "2026-12-29T10:00:00.000Z" };
+  const share = (rupees: number, cut?: number, more: Partial<PaymentShare> = {}): PaymentShare => ({ id: "s", personId: null, userId: null, phone: null, name: "Asha", joined: true, isMe: false, amountPaise: rupees * 100, settledAt: null, settledBy: null, claim: null, agreed: null, cutPaise: cut === undefined ? undefined : cut * 100, ...more });
+  const say = (isMe: boolean, ...shares: PaymentShare[]) => leftText({ payer: { name: "Rahul", upiId: null, isMe }, shares });
+
+  test("of a bill that I paid, without what is adjusted or paid", () => {
+    expect(say(true, share(50, 50), share(50, 50), share(50, 0), share(50, 45))).toBe("₹55 of ₹200 left to pay back");
+    expect(say(true, share(50, 0), share(50, 0, paid))).toBe("₹50 of ₹100 left to pay back");
+    expect(say(true, share(50, 0), share(50, 0))).toBe("₹100 left to pay back");
+    expect(say(true, share(50, 50), share(50, 0, paid))).toBe("Nothing left to pay back");
+    expect(say(true, share(50, 0, paid), share(50, 0, paid))).toBe("All ₹100 paid back");
+    expect(say(true)).toBe("Nothing to pay back");
+  });
+
+  test("what a friend only says is paid is still left", () => {
+    expect(say(true, share(50, 0, { claim: { by: "Asha", until: null, forMe: true } }), share(50, 0, paid))).toBe("₹50 of ₹100 left to pay back");
+  });
+
+  test("an older server does not say what is adjusted", () => {
+    expect(say(true, share(50), share(50, undefined, paid))).toBe("₹50 of ₹100 left to pay back");
+  });
+
+  test("of a friend's bill only my share, because what the others adjust is between them and the friend", () => {
+    const other = share(70, 0);
+    expect(say(false, other, share(50, 45, { isMe: true }))).toBe("₹5 of your ₹50 left to pay");
+    expect(say(false, other, share(50, 0, { isMe: true }))).toBe("Your ₹50 is left to pay");
+    expect(say(false, other, share(50, 50, { isMe: true }))).toBe("Nothing left for you to pay");
+    expect(say(false, other, share(50, 0, { isMe: true, ...paid }))).toBe("Your ₹50 is paid");
+  });
+
+  test("of a bill in my group that I am not in, only what is confirmed as paid", () => {
+    expect(say(false, share(50, 0), share(50, 0, paid))).toBe("₹50 of ₹100 paid back");
+    expect(say(false, share(50, 0, paid))).toBe("All ₹50 paid back");
   });
 });

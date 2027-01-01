@@ -15,7 +15,7 @@ import { noteIcon } from "../../components/spending";
 import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
 import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
-import { cutText } from "../../lib/adjusted";
+import { cutText, leftText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
 import { useDraft } from "../../lib/draft";
@@ -191,7 +191,7 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
         title={loan && payment.title === UNNAMED_LOAN ? undefined : whatFor(payment)}
         text={`${payer.isMe ? "You" : payer.name} ${loan ? `lent it to ${myShare ? "you" : payment.shares[0]!.name}` : given ? `gave it to ${myShare ? "you" : payment.shares[0]!.name}` : payment.payee && payment.note ? `paid ${niceName(payment.payee)}` : "paid"} on ${formatDateTime(new Date(payment.paidAt))}`}
       />
-      {given || loan ? null : <SplitBar pieces={piecesOf(payment)} />}
+      {given || loan ? null : <SplitBar pieces={piecesOf(payment)} caption={leftText(payment)} />}
       {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}
       {questions.length ? (
         <Card marked title="Is this right?">

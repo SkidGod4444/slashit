@@ -1,4 +1,4 @@
-import { formatRupees, type Payment } from "@slashit/core";
+import type { Payment } from "@slashit/core";
 import { StyleSheet, View } from "react-native";
 import { Tick } from "./icons";
 import { Text } from "./text";
@@ -29,13 +29,9 @@ export function Shade({ friend }: { friend: number | null }) {
 }
 
 /** The bill as one bar, cut at a slant between people. Grey is the payer's own part, each friend has a shade of orange, and a tick shows what is paid back. */
-export function SplitBar({ pieces, caption: text }: { pieces: Piece[]; caption?: string }) {
+export function SplitBar({ pieces, caption }: { pieces: Piece[]; caption: string }) {
   const colors = useColors();
-  const sum = (some: Piece[]) => some.reduce((total, p) => total + p.paise, 0);
-  const paid = sum(pieces.filter((p) => p.paid));
-  const owed = sum(pieces.filter((p) => p.friend !== null));
-  const total = sum(pieces);
-  const caption = text ?? (owed === 0 ? "Nothing to pay back" : paid === owed ? `All ${formatRupees(owed)} paid back` : `${formatRupees(paid)} of ${formatRupees(owed)} paid back`);
+  const total = pieces.reduce((sum, piece) => sum + piece.paise, 0);
   return (
     <View accessible accessibilityLabel={caption} style={styles.box}>
       <View style={styles.clip}>

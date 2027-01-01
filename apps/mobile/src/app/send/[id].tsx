@@ -10,7 +10,7 @@ import { noteIcon } from "../../components/spending";
 import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
 import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
-import { cutText } from "../../lib/adjusted";
+import { cutText, leftText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
 import { formatDay, whatFor } from "../../lib/format";
 import { useMe } from "../../lib/session";
@@ -56,7 +56,7 @@ function SendList({ payment }: { payment: Payment }) {
     <Page title="Tell your friends" footer={<Action label="Done" onPress={() => router.dismissTo("/")} />}>
       {picture}
       <SumCover picture={<IconBadge onOrange icon={noteIcon(title)} size={76} />} figure={formatRupees(payment.amountPaise)} title={whatFor(payment)} text="Saved" />
-      <SplitBar pieces={piecesOf(payment)} />
+      <SplitBar pieces={piecesOf(payment)} caption={leftText(payment)} />
       <Card title="One by one">
         {payment.shares.map((share, i) => (
           <ListRow key={share.id} start={<Shade friend={i} />} title={share.name} text={status(share)} value={formatRupees(share.amountPaise)} state={cutText(share.amountPaise, share.cutPaise)} valueColor={(share.cutPaise ?? 0) >= share.amountPaise ? colors.soft : colors.accent} onPress={() => sendOne(share)} />
