@@ -1,4 +1,4 @@
-import { formatRupees, type BalanceItem, type GroupMember } from "@slashit/core";
+import { formatRupees, type BalanceItem, type FriendTotal, type GroupMember } from "@slashit/core";
 
 const signOf = (item: BalanceItem) => (item.direction === "owed" ? 1 : -1);
 /** What is still to pay of a share, with its sign. */
@@ -48,6 +48,16 @@ export function placesOf(items: BalanceItem[]): Place[] {
 
 /** Under the amount of an open share. Nothing when all of it is still to pay. */
 export const cutText = (amountPaise: number, cutPaise = 0): string | undefined => (!cutPaise ? undefined : cutPaise >= amountPaise ? "adjusted" : `${formatRupees(amountPaise - cutPaise)} left`);
+
+/** Below a friend's name, next to what is left to pay: what of it needs no paying, or not yet. */
+export const aboutTotal = ({ adjustedPaise, unusedPaise, waitingPaise }: Pick<FriendTotal, "adjustedPaise" | "unusedPaise" | "waitingPaise">): string | undefined =>
+  [
+    adjustedPaise && `${formatRupees(adjustedPaise)} adjusted`,
+    unusedPaise && (unusedPaise > 0 ? `has ${formatRupees(unusedPaise)} of yours` : `you have ${formatRupees(-unusedPaise)} of theirs`),
+    waitingPaise && `${formatRupees(waitingPaise)} not confirmed yet`,
+  ]
+    .filter(Boolean)
+    .join(", ") || undefined;
 
 /** Next to a friend in a group: what is between you there, and whether what you owe each other elsewhere takes care of it. */
 export function memberText({ netPaise, restPaise, leftPaise = netPaise }: Pick<GroupMember, "netPaise" | "restPaise" | "leftPaise">): string | undefined {

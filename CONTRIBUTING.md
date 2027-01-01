@@ -87,6 +87,26 @@ cd apps/server && bun run migration --name <name>
 
 Screens are in `apps/mobile/src/app`, and what they are made of in `apps/mobile/src/components`. Use those parts, not ready-made ones from a library. With `bun run mobile` running, a change shows on the phone as soon as you save the file.
 
+### Say what is new
+
+After each update, the app tells people once what is new and what is fixed. Every pull request that they may notice brings its own note: one file in `apps/mobile/src/whats-new`, named with the day and a few words, such as `2027-01-01-totals.json`.
+
+```json
+{
+  "kind": "new",
+  "icon": "coin",
+  "title": "All your totals on one page",
+  "text": ["See what you spent, what you owe and what friends owe you.", "To open it, tap “See more” on Home."]
+}
+```
+
+- `kind` is `new` or `fixed`. `icon` is the name of a picture in `apps/mobile/assets/images/groups`.
+- `title` has at most 36 letters. `text` has up to 4 short paragraphs, with at most 200 letters each: what it does for them, and where to find it.
+- Write for someone who has never seen the code. No names of files, and nothing about one real person or group.
+- Nothing else is needed. The app finds the file by itself, and nobody has to collect the notes for an update.
+
+If nobody can notice the change, tick "Nobody notices this" in the pull request and say why. GitHub refuses a change to the app, the server or `packages/core` that has neither.
+
 ### The native part
 
 **Do not write Kotlin or Swift for what Expo can do.** Look for an Expo package first. TypeScript works on Android and iPhone and goes out as an update. A native change means that everyone has to install the app again.

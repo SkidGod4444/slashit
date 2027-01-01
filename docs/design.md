@@ -206,7 +206,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
  ----------------------------------
  Food ₹724   Fun ₹601   Shopping ₹240
  ----------------------------------
- Given to friends / Taken from friends
+ Given in all     / Taken in all
  ₹5,518           / ₹785
  ₹1,692 unpaid    / ₹217 not used
  ----------------------------------
@@ -214,21 +214,23 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
  ----------------------------------
  Payments
  (  All  |  Given  |  Taken  )
- [December v] [All friends v] [Paid and unpaid v]
+ [Any time v] [All friends v] [Paid and unpaid v]
  29 Dec  Dinner     You paid for Rahul      ₹460
                            ( Add payment )
 ```
 
 - "You spent" is the user's own part of each split bill, whoever paid it. "Given" is what friends' parts came to when the user paid. "Taken" is the user's part when a friend paid.
-- **Spending by day, week, month or year.** Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
-- **"See more"** opens the Spending page: the bars, the average, where it went, who paid, and each payment. **"How it adds up"** there leads from the bills you paid to what you spent, and the payments below add up to the same figure, to the paisa. Nothing is estimated.
+- **Spending by day, week, month or year.** The chart starts with the time that it is now. Given, taken and the list start with everything, because what is unpaid does not end with a month: on 1 January, all of the old year was gone from Home. Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
+- **"See more"** opens the Totals page, for everything or for one day, week, month or year: what you spent, what you owe, what friends owe and what is adjusted, each friend with their part of it, the average, where it went, who paid, and each payment. What is open is of the payments from that time, as it stands now: a bill of December that was paid in January is not open in December any more. What waits for a yes is not counted as owed, and neither is money given. **"How it adds up"** there leads from the bills you paid to what you spent, and the payments below add up to the same figure, to the paisa. Nothing is estimated.
 - **Behind the bars** are short zigzags and our own icons in pale orange. They fade out behind text, and no line there is long enough to look like a chart of its own.
+- **The year is there where it is not clear:** below the first bar on the screen and the first one of a new year, above the payments of another year, and below their dates in a group.
 - The list can be narrowed by time, given or taken, friend, and paid or unpaid, all at once.
 - "Friends" is the balance now, whatever month is picked. Debts in both directions are combined into one figure for each person. Tapping a person lists every payment between you.
 - **Money given is no debt.** What is left of it says "not used" under Given and Taken, and "you have ₹217" or "has your ₹217" at the friend. It is not in "You owe".
 - Home rounds to whole rupees. The friend and payment screens show the exact amount.
 - "Add payment" offers a photo, a screenshot or typing the amount, each with an icon. It shrinks to a plus sign while the list scrolls down.
 - Swiping an unpaid payment to the left says that everything still open between the user and their friends in it is paid. Pulling the list down reloads it.
+- **After an update,** a small window on Home says once what is new and what is fixed. Each pull request brings its own note in `apps/mobile/src/whats-new`, and GitHub refuses one without. It is a file and not the text of the pull request, because that can still be edited after the merge, and nobody would look at it again before it is on every phone. The phone remembers which notes it has shown. Tapping a line brings up a page from the bottom with the details, which can be pulled down again. It waits until nothing else is going on: no screenshot, question or payment being filled in. Whoever skipped an update hears of both, and someone who has just signed up of none. "What's new" in Settings has all of it.
 - **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: pick a screenshot, type an amount, or add a friend or a group.
 
 ### Look

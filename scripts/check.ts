@@ -2,12 +2,16 @@
 import { $ } from "bun";
 
 type Files = Map<string, string>;
-export type State = { /** Every text file as it is now. */ files: Files; /** The steps of the database on main. */ steps: Files; changed: string[]; /** What the pull request says about itself. Null outside of one. */ about: string | null };
+export type State = { /** Every text file as it is now. */ files: Files; /** The steps of the database on main. */ steps: Files; changed: string[]; /** Those of them that main does not have. */ added: string[]; /** What the pull request says about itself. Null outside of one. */ about: string | null };
 
 const STEPS = "apps/server/drizzle/";
 const JOURNAL = `${STEPS}meta/_journal.json`;
 const NATIVE = /^apps\/mobile\/(modules\/|app\.json$|app\.config\.ts$|assets\/(fonts\/|images\/(winter\/)?(android-icon|icon|notification|splash-icon)|images\/opening\/coin))/;
 export const NATIVE_BOX = "The native part changes";
+/** People may notice what changes here, so the app tells them about it after the update. */
+const SEEN = /^(apps\/(mobile|server)|packages\/core)\/src\//;
+const NOTE = /^apps\/mobile\/src\/whats-new\/.+\.json$/;
+export const UNSEEN_BOX = "Nobody notices this";
 /** These name what is not allowed. */
 const RULES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "scripts/check.ts", "scripts/check.test.ts"];
 
@@ -19,7 +23,12 @@ const WORDS: { where: RegExp; not?: RegExp; what: RegExp; why: string }[] = [
   { where: /^apps\/server\/src\//, not: /\/index\.ts$/, what: /\bBun\.|from "bun/, why: "uses Bun's own APIs. The real server runs on Node.js" },
 ];
 
-export function problemsIn({ files, steps, changed, about }: State): string[] {
+/** What changed and may be noticed, when there is no note about it. */
+export const untoldIn = ({ changed, added }: Pick<State, "changed" | "added">): string | undefined =>
+  added.some((path) => NOTE.test(path)) ? undefined : changed.find((path) => SEEN.test(path) && !NOTE.test(path) && !/\.test\.tsx?$/.test(path));
+const HOW = "Write a note for the people who use the app in apps/mobile/src/whats-new. CONTRIBUTING.md says how";
+
+export function problemsIn({ files, steps, changed, added, about }: State): string[] {
   const problems: string[] = [];
   for (const path of files.keys()) if (/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)) problems.push(`${path} is from another tool. Delete it, and use only Bun`);
   for (const [path, text] of files) if (!RULES.includes(path)) for (const { where, not, what, why } of WORDS) if (where.test(path) && !not?.test(path) && what.test(text)) problems.push(`${path} ${why}`);
@@ -38,6 +47,8 @@ export function problemsIn({ files, steps, changed, about }: State): string[] {
   const native = changed.filter((path) => NATIVE.test(path));
   if (native.length && about !== null && !new RegExp(`- \\[[xX]\\] ${NATIVE_BOX}`).test(about))
     problems.push(`${native[0]}${native.length > 1 ? ` and ${native.length - 1} more` : ""} is native. An update can't carry that, so everyone would have to install the app again. Use an Expo package in TypeScript. If there is none, tick "${NATIVE_BOX}" in the pull request and say why`);
+  const untold = untoldIn({ changed, added });
+  if (untold && about !== null && !new RegExp(`- \\[[xX]\\] ${UNSEEN_BOX}, because:[^\\S\\n]*\\S`).test(about)) problems.push(`${untold} changes what people use, and nothing tells them. ${HOW}. If nobody can notice it, tick "${UNSEEN_BOX}" in the pull request and say why`);
   return problems;
 }
 
@@ -58,9 +69,14 @@ if (import.meta.main) {
   }
   const steps: Files = new Map();
   for (const path of await list($`git ls-tree -rz --name-only ${main} ${STEPS}`)) steps.set(path, await $`git show ${main}:${path}`.text());
-  const changed = [...(await list($`git diff -z --name-only ${main}...HEAD`)), ...(await list($`git diff -z --name-only HEAD`)), ...(await list($`git ls-files -z --others --exclude-standard`))];
-  const problems = problemsIn({ files, steps, changed: [...new Set(changed)], about: process.env.PULL_REQUEST ?? null });
+  const changed = [...new Set([...(await list($`git diff -z --name-only ${main}...HEAD`)), ...(await list($`git diff -z --name-only HEAD`)), ...(await list($`git ls-files -z --others --exclude-standard`))])];
+  const known = new Set(await list($`git ls-tree -rz --name-only ${main}`));
+  const added = changed.filter((path) => files.has(path) && !known.has(path));
+  const about = process.env.PULL_REQUEST ?? null;
+  const problems = problemsIn({ files, steps, changed, added, about });
   for (const problem of problems) console.error(`✗ ${problem}`);
   if (problems.length) process.exit(1);
   console.log("The rules that a computer can check are kept");
+  // The pull request can still say that nobody notices it, so here it is only a hint.
+  if (about === null && untoldIn({ changed, added })) console.log(`Something is still missing for the pull request: ${HOW}`);
 }

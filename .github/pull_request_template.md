@@ -13,5 +13,8 @@
 - [ ] There are tests for it, and `docs/design.md` says so if a decision changed
 - [ ] I tried it in SlashIt (Dev) with made-up people, or it can't be seen
 
+<!-- The app tells people what is new after an update, from the file that you add to apps/mobile/src/whats-new (see CONTRIBUTING.md). Tick this only when there is nothing to tell, and say why. -->
+- [ ] Nobody notices this, because:
+
 <!-- Tick this only if modules/, app.json, app.config.ts, fonts, icons or a native package change. Then everyone has to install the app again, so say why Expo and TypeScript are not enough. -->
 - [ ] The native part changes, because:

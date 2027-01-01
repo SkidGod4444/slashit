@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BalanceItem } from "@slashit/core";
-import { cutText, memberText, placesOf, sidesOf, standing, summaryOf } from "./adjusted";
+import { aboutTotal, cutText, memberText, placesOf, sidesOf, standing, summaryOf } from "./adjusted";
 import { claimText, givenText, paidText, silenceText } from "./format";
 
 const item = (direction: "owed" | "owe", rupees: number, cut: number, group?: string | null, more: Partial<BalanceItem> = {}): BalanceItem => ({
@@ -30,6 +30,11 @@ test("three figures about a friend", () => {
 test("who has to pay whom", () => {
   expect([5000, -5000, 0].map((paise) => standing("Asha", paise))).toEqual(["Asha owes you", "You owe Asha", "You and Asha are settled"]);
   expect([5000, -5000].map((paise) => standing("Asha", paise, true))).toEqual(["Your money with Asha", "Asha's money with you"]);
+});
+
+test("what of it needs no paying, below a friend's name", () => {
+  const none = { adjustedPaise: 0, unusedPaise: 0, waitingPaise: 0 };
+  expect([none, { ...none, adjustedPaise: 78300 }, { ...none, unusedPaise: 70000 }, { ...none, unusedPaise: -20050 }, { adjustedPaise: 100, unusedPaise: 0, waitingPaise: 50000 }].map(aboutTotal)).toEqual([undefined, "₹783 adjusted", "has ₹700 of yours", "you have ₹200.50 of theirs", "₹1 adjusted, ₹500 not confirmed yet"]);
 });
 
 test("a friend in a group", () => {

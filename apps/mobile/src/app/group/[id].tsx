@@ -63,7 +63,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       key={one.id}
       title={one.title}
       text={`${one.payer.isMe ? "You" : one.payer.name} paid ${formatRupees(one.amountPaise)}`}
-      start={<DateTile date={new Date(one.paidAt)} />}
+      start={<DateTile date={new Date(one.paidAt)} year />}
       {...side(one.sharePaise)}
       {...((one.leftPaise ?? one.netPaise) ? {} : { valueColor: colors.soft })}
       state={paidText(one.sharePaise, one.netPaise, one.restPaise, one.leftPaise)}

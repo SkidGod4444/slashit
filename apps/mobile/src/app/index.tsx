@@ -66,16 +66,21 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
   const alone = fresh && !balances.friends.length && !groups.length;
   // The page has its own large button then.
   const small = useSharedValue(fresh ? 1 : 0);
-  const [filter, setFilter] = useState<ActivityFilter>(() => ({ period: current("month"), kind: null, friend: null, settled: null }));
+  const [filter, setFilter] = useState<ActivityFilter>({ period: null, kind: null, friend: null, settled: null });
   const [unit, setUnit] = useState<Unit>("month");
   const change = (part: Partial<ActivityFilter>) => setFilter((old) => ({ ...old, ...part }));
 
+  // The chart is about the day, week, month or year that it is now. Everything below it is about all there is, until someone picks
+  // a time. Otherwise whatever is still unpaid would be gone from Home with each new month.
   const { period } = filter;
-  const bars = spendingBy(unit, activity, new Date());
+  const now = new Date();
+  const charted = period ?? current(unit);
+  const bars = spendingBy(unit, activity, now);
   const people = [...new Map(activity.flatMap((entry) => entry.friends.map((friend) => [friend.key, friend.name] as const)))].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
-  // The figures and charts at the top follow the period. The other filters are for the list.
-  const then = filterActivity(activity, { period, kind: null, friend: null, settled: null });
-  const total = sumActivity(then);
+  const all = { kind: null, friend: null, settled: null };
+  const then = filterActivity(activity, { ...all, period: charted });
+  // Given and taken are for the same payments as the list, because tapping one of them narrows it. Its other filters are left out.
+  const total = sumActivity(period ? then : activity);
   const showSpending = () => router.push({ pathname: "/spending", params: period ? { period } : {} });
   const shown = filterActivity(activity, filter);
   const found = sumActivity(shown);
@@ -86,7 +91,6 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
     if (sections.at(-1)?.key === key) sections.at(-1)!.data.push(entry);
     else sections.push({ key, data: [entry] });
   }
-  const clear = { kind: null, friend: null, settled: null };
 
   function onScroll(y: number) {
     const moved = y - scrolled.get();
@@ -111,7 +115,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
           sections={sections}
           keyExtractor={(entry) => entry.paymentId}
           renderItem={({ item, index, section }) => <Row entry={item} first={index === 0} last={index === section.data.length - 1} reload={reload} />}
-          renderSectionHeader={({ section }) => (period && unitOf(period) !== "year" ? null : <Text style={[styles.section, { color: colors.soft }]}>{monthName(section.key)}</Text>)}
+          renderSectionHeader={({ section }) => (period && unitOf(period) !== "year" ? null : <Text style={[styles.section, { color: colors.soft }]}>{monthName(section.key, now)}</Text>)}
           stickySectionHeadersEnabled={false}
           // Every part of the page is drawn once more for each piece of glass over it, so those out of sight are left out.
           removeClippedSubviews
@@ -133,13 +137,14 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
                     <Spending
                       unit={unit}
                       bars={bars}
-                      period={period}
-                      figure={roundRupees(total.spentPaise)}
+                      period={charted}
+                      figure={roundRupees(sumActivity(then).spentPaise)}
                       onUnit={(next) => {
                         setUnit(next);
-                        change({ period: current(next) });
+                        change({ period: null });
                       }}
-                      onPick={(picked) => change({ period: picked })}
+                      // The bar of now is lit before anyone has picked it, so the first tap on it picks it.
+                      onPick={(picked) => change({ period: picked ?? (period ? null : charted) })}
                       onMore={showSpending}
                     />
                     {saysWhatFor(then) ? (
@@ -149,6 +154,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
                     ) : null}
                   </View>
                   <GivenTaken
+                    when={period ? inPeriod(period, now) : "in all"}
                     given={{ paise: total.givenPaise, openPaise: total.givenOpenPaise, unusedPaise: total.givenUnusedPaise }}
                     taken={{ paise: total.takenPaise, openPaise: total.takenOpenPaise, unusedPaise: total.takenUnusedPaise }}
                     onPick={(kind) => {
@@ -176,7 +182,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
                       <Text style={{ flex: 1, fontSize: 15, color: colors.soft }}>
                         {[`${shown.length} ${shown.length === 1 ? "payment" : "payments"}`, found.givenPaise && `${roundRupees(found.givenPaise)} given`, found.takenPaise && `${roundRupees(found.takenPaise)} taken`].filter(Boolean).join(", ")}
                       </Text>
-                      <Link label="Clear" onPress={() => change(clear)} />
+                      <Link label="Clear" onPress={() => change(all)} />
                     </View>
                   ) : (
                     <View style={{ height: 14 }} />
@@ -189,9 +195,9 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
             fresh ? undefined : (
               <View style={styles.empty}>
                 <Text style={{ fontSize: 17, lineHeight: 24, color: colors.soft }}>
-                  {narrowed ? "Nothing matches." : `No payments ${period ? inPeriod(period, new Date()) : "yet"}.`}
+                  {narrowed ? "Nothing matches." : `No payments ${period ? inPeriod(period, now) : "yet"}.`}
                 </Text>
-                <Link label={narrowed ? "Clear filters" : "Show all"} onPress={() => change(narrowed ? clear : { period: null })} />
+                <Link label={narrowed ? "Clear filters" : "Show all"} onPress={() => change(narrowed ? all : { period: null })} />
               </View>
             )
           }
