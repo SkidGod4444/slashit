@@ -1,8 +1,10 @@
-import { formatRupees, periodOf, sayDay, type Loan, type LoanRequest, type Notice } from "@slashit/core";
+import { formatRupees, periodOf, sayDay, type Friend, type Loan, type LoanRequest, type Notice } from "@slashit/core";
 
 export const today = () => periodOf("day", new Date());
 /** "15 January". */
 export const dueDay = (day: string) => sayDay(day, today());
+/** Whom I can ask for money, as far as Home knows. Whether they have added me too is found out on the page that asks. */
+export const canAsk = (friends: Friend[]) => friends.filter(({ personId, joined }) => personId !== null && joined);
 /** What bills between the two do to a loan. */
 export const adjustText = ({ adjusts }: Pick<Loan, "adjusts">) => (adjusts ? "Bills between you make it smaller" : "Bills between you don't change it");
 /** On a friend's page, next to the day of the payment. */
