@@ -67,6 +67,8 @@ function App() {
   const [toAsk, setToAsk] = useState<Permission[]>();
   useEffect(() => void permissionsToAsk().then(setToAsk), []);
   const asked = useCallback(() => setToAsk([]), []);
+  const [opened, setOpened] = useState(false);
+  const open = useCallback(() => setOpened(true), []);
   const ready = me !== undefined && toAsk !== undefined;
   return (
     <>
@@ -75,7 +77,7 @@ function App() {
       {!ready || toAsk.length ? null : (
         <NoticesProvider>
           <QuickSplitProvider>
-            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}{me ? <TellWhatsNew me={me} /> : null}<Banner /></>}>
+            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}{me ? <TellWhatsNew me={me} opened={opened} /> : null}<Banner /></>}>
               <Navigator me={me} />
             </OverlayHost>
           </QuickSplitProvider>
@@ -83,7 +85,7 @@ function App() {
       )}
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
       <KeepNew picture={COIN} color={colors.brand} />
-      <Opening ready={ready && !update.wait} updating={update.updating} />
+      <Opening ready={ready && !update.wait} updating={update.updating} onOver={open} />
     </>
   );
 }
