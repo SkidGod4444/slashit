@@ -9,36 +9,51 @@
     <a href="CONTRIBUTING.md">Contribute</a>
   </p>
   <p>
-    <img src="docs/images/home.png" width="250" alt="Home, with the month's spending, what friends owe, and the button to add a payment">
-    <img src="docs/images/payment.png" width="250" alt="A payment of ₹7,960, split with one friend">
-    <img src="docs/images/repay.png" width="250" alt="The page to repay ₹1 to a friend">
+    <img src="docs/images/home.png" width="200" alt="Home: what you spent this month as a bar chart, and what you and your friends owe each other">
+    <img src="docs/images/split.png" width="200" alt="A shared screenshot: SlashIt has read the amount, and asks who was with you">
+    <img src="docs/images/group.png" width="200" alt="A group that settles up with a few payments">
+    <img src="docs/images/repay.png" width="200" alt="What you owe a friend, what it is for, and the button to repay it">
   </p>
 </div>
 
 ## What it does
 
-1. **Share** the screenshot of a UPI payment to SlashIt. It reads the amount, who was paid, the date and the UPI reference on your phone.
+1. **Share** the screenshot of a UPI payment to SlashIt. Your phone reads the amount, who got it, the date and the UPI reference.
 2. **Split** it with friends or a group, equally or by amount.
-3. **Send** a picture of what they owe on WhatsApp, with a short link.
-4. **Get paid back.** The link opens a page to repay in any UPI app, with the amount and the note filled in.
+3. **Send** a picture of what they owe on WhatsApp, with one short link.
+4. **Get paid back.** The link opens SlashIt, which makes a QR code with the amount for your friend's own UPI app. Above ₹2,000 they type the amount there.
 
-Friends see the same balance in their own app, and hear about it when something changes. A history like a bank passbook shows how each balance came about. When two people owe each other, in a group or outside it, the smaller amount is taken off both sides, and a page shows how it adds up. Money that a friend gives you up front is used up by their share of what you pay, and does not count as your spending.
+SlashIt never moves money. Each payment happens in the UPI app that you pick.
 
-SlashIt never moves money. A payment happens in the UPI app that you pick.
+It also takes care of this:
+
+- **Both sides agree.** Friends are asked whether a split is right. Nobody gets rid of a debt by saying that they paid it, because whoever gets the money has to confirm.
+- **Debts cancel out.** When two people owe each other, the smaller amount is taken off both sides. "How it adds up" shows the sum.
+- **Fewer payments in a group.** In a group of three or more, "Simplify group debts" finds a short way to settle everything. It starts once everyone in the group has turned it on.
+- **Paying back counts by itself.** Share the screenshot of it, and SlashIt offers to mark the debt as paid.
+- **Reminders** come on the phone of whoever owes, after 3 days and then once a week. You don't have to ask a friend for your money.
+- **Nothing is saved twice.** SlashIt notices when a payment is there already, and asks when it isn't sure.
+- **What you spent** by day, week, month or year, with only your own part of each bill.
+- **Money given up front** is used up by that friend's bills, and is nobody's spending.
+- **A history** like a bank passbook shows how each balance came about.
 
 ## Get the app
 
-- **Android:** download the APK from [Releases](https://github.com/SkidGod4444/slashit/releases). The app updates itself after that, except when its native part changes.
+- **Android 7 or newer:** download the APK from [Releases](https://github.com/SkidGod4444/slashit/releases/latest). Your phone asks whether it may install it. After that the app updates itself. Only when its native part changes do you need to download it again.
 - **iPhone:** the code is written for iOS too, but nobody has tested it on an iPhone yet, and there is no download.
 
 SlashIt is not in the Play Store or the App Store.
 
-## What it stores
+## What it stores, and who sees it
 
 You should know this before you use the app:
 
-- **Payment screenshots** that you save are kept in a private bucket, and only you see them in the app. The maintainers use them, together with the text that was read from them, to train a better reader. There is no switch for this. A screenshot leaves the app 30 days after everything in its payment is paid, but the file is kept for training. Deleting the payment or its picture yourself deletes both the picture and the text for good. The screenshot of paying a friend back is kept too when you mark it as paid with it, and that one can't be deleted in the app.
-- **Details of your phone**, such as model, battery, network type and app version, are saved when you open the app, and deleted after 90 days. Crashes and start-up times go to Expo.
+- **Payment screenshots** that you save are kept in a private bucket, and only you see them in the app. The maintainers use them, together with the text that was read from them, to train a better reader. There is no switch for this.
+  - A screenshot leaves the app 30 days after everything in its payment is paid, but the file is kept for training. Deleting the payment or its picture yourself deletes both the picture and the text for good.
+  - The screenshot of paying a friend back is kept too when you mark it as paid with it, and that one can't be deleted in the app.
+- **Your friends** see the payments that they have a share in, and your UPI ID when you paid. In a group, everyone sees every payment made for it, and each other's name and number.
+- **Anyone who is signed in** can find you by your name, your username or your full UPI ID, and sees those three. If your UPI ID is a phone number, most of its digits are hidden.
+- **Details of your phone**, such as model, battery, network type and app version, are saved when you open the app, and deleted after 90 days. Crashes, start-up times and each start of the app go to Expo.
 - **Never read:** your location, your other apps, and your contacts, apart from the one you pick.
 
 The full list is in the [design](docs/design.md#telemetry-and-crashes).
@@ -91,7 +106,11 @@ The maintainers' commands, for putting a new version online, are in [docs/releas
 
 ## Contribute
 
-Ideas, bug reports and pull requests are welcome. If you work with an AI tool, it has to follow [AGENTS.md](AGENTS.md). [CONTRIBUTING.md](CONTRIBUTING.md) goes through your [first change](CONTRIBUTING.md#make-your-first-change) step by step, and says [how to change each part](CONTRIBUTING.md#how-to-change-each-part). The [open issues](https://github.com/SkidGod4444/slashit/issues) have ideas to pick from. A receipt that SlashIt reads wrongly is one of the most useful things to report, but **never attach a real screenshot**: it has names, numbers and UPI IDs in it.
+Ideas, bug reports and pull requests are welcome.
+
+- **Start here:** [CONTRIBUTING.md](CONTRIBUTING.md) goes through your [first change](CONTRIBUTING.md#make-your-first-change) step by step, and says [how to change each part](CONTRIBUTING.md#how-to-change-each-part). The [open issues](https://github.com/SkidGod4444/slashit/issues) have ideas to pick from.
+- **The rules** are in [AGENTS.md](AGENTS.md), and they are strict because SlashIt deals with real money. They count for people and for AI tools. `main` takes only pull requests that pass every check and have the newest `main` in them.
+- **A receipt that SlashIt reads wrongly** is one of the most useful things to report. **Never attach a real screenshot**: it has names, numbers and UPI IDs in it.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
