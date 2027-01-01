@@ -159,7 +159,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
       }
     >
       {picture}
-      <SumCover picture={<CoverFace name={name} photo={friend.photo} />} {...(netPaise ? { label: headline, figure: formatRupees(Math.abs(netPaise)) } : { title: headline })} />
+      <SumCover owe={netPaise < 0} picture={<CoverFace name={name} photo={friend.photo} />} {...(netPaise ? { label: headline, figure: formatRupees(Math.abs(netPaise)) } : { title: headline })} />
       {asked.length ? (
         <Card marked title="Is this right?">
           <Question

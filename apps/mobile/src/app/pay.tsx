@@ -98,7 +98,7 @@ function Owed({ code, request, reload }: { code: string; request: PayRequest; re
         )
       }
     >
-      <SumCover picture={<StartBadge onOrange icon="coin" size={76} />} {...(netPaise > 0 ? { label: owes, figure: formatRupees(netPaise) } : { title: waits ? `Waiting for ${to.isMe ? "you" : to.name} to confirm` : "All paid" })} />
+      <SumCover owe={netPaise > 0 && !to.isMe} picture={<StartBadge onOrange icon="coin" size={76} />} {...(netPaise > 0 ? { label: owes, figure: formatRupees(netPaise) } : { title: waits ? `Waiting for ${to.isMe ? "you" : to.name} to confirm` : "All paid" })} />
       {open.length ? (
         <Card title="What it is for" help={to.key ? `${to.name} owes you too, so less may be left to pay.` : to.isMe ? "This is what your friend sees." : taken ? `${person.name} has SlashIt too, and can repay this there.` : null}>
           {open.map(row)}

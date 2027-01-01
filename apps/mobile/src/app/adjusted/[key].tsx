@@ -32,6 +32,7 @@ function Sum({ friend: { key, name, photo, items: all, onlyGiven: given }, fromF
   return (
     <Page title="How it adds up" footer={fromFriend ? null : <Action label={`Open ${name}`} onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} />}>
       <SumCover
+        owe={leftPaise < 0}
         picture={<StartBadge onOrange icon="swap" size={76} />}
         {...(leftPaise ? { label: result, figure: formatRupees(Math.abs(leftPaise)) } : { title: result })}
         text={adjustedPaise ? `You and ${name} owe each other. ${formatRupees(adjustedPaise)} is the same on both sides, so nobody pays it.` : undefined}

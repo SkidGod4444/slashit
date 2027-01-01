@@ -7,7 +7,9 @@ import { Text } from "./text";
 const SIZE = 76;
 
 type Props = {
-  /** Above the amount. It says who owes whom, because everything on orange is white and the colour can't. */
+  /** The sum is what you owe. */
+  owe?: boolean;
+  /** Above the amount. It says who owes whom, so that nobody has to know what the colour means. */
   label?: string;
   figure?: string | null;
   /** What it is for. Without an amount, this is the whole headline. */
@@ -18,9 +20,9 @@ type Props = {
 };
 
 /** The top of a page that is about one sum: with a friend, of a payment, or of a loan. */
-export function SumCover({ label, figure, title, text, picture }: Props) {
+export function SumCover({ owe, label, figure, title, text, picture }: Props) {
   return (
-    <GroupCover>
+    <GroupCover owe={owe}>
       <View style={styles.row}>
         <View accessible accessibilityRole="header" style={styles.words}>
           {label ? <Text style={styles.text}>{label}</Text> : null}
@@ -42,7 +44,7 @@ export function SumCover({ label, figure, title, text, picture }: Props) {
   );
 }
 
-/** A friend on orange, in a white ring. */
+/** A friend on the panel, in a white ring. */
 export const CoverFace = ({ name, photo }: Someone) => (
   <View style={styles.ring}>
     <Face name={name} photo={photo} size={SIZE - 6} />

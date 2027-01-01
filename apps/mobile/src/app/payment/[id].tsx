@@ -186,6 +186,7 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       }
     >
       <SumCover
+        owe={Boolean(loanOpen) && !payer.isMe}
         picture={<IconBadge onOrange icon={given || loan ? "coin" : noteIcon(payment.title)} size={76} />}
         figure={figure}
         title={loan && payment.title === UNNAMED_LOAN ? undefined : amountFor(payment).slice(figure.length).trim()}

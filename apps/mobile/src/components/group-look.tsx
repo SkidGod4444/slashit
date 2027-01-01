@@ -76,11 +76,11 @@ export const LineBadge = ({ size, alert, children }: { size: number; /** It take
   </View>
 );
 
-/** The orange panel at the top of a group, cut by the slash. */
-export function GroupCover({ children }: { children: ReactNode }) {
+/** The panel at the top of a page, cut by the slash. It is orange, and dark when the sum on it is what you owe, as with the amounts and friends on Home. */
+export function GroupCover({ owe, children }: { owe?: boolean; children: ReactNode }) {
   const colors = useColors();
   return (
-    <View style={[styles.cover, { backgroundColor: colors.brand }]}>
+    <View style={[styles.cover, { backgroundColor: owe ? colors.owe : colors.brand }, owe && styles.dark]}>
       <View style={styles.slash} />
       {children}
     </View>
@@ -94,6 +94,7 @@ const styles = StyleSheet.create({
   flat: { backgroundImage: "linear-gradient(160deg, #FF9A45, #F4640F 55%, #DC4600)" },
   glass: { backgroundColor: "rgba(255, 255, 255, 0.2)", boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.55)" },
   cover: { gap: 18, padding: 22, borderRadius: 32, borderCurve: "continuous", overflow: "hidden", boxShadow: "0 12px 28px rgba(200, 70, 0, 0.26)" },
+  dark: { boxShadow: "0 12px 28px rgba(60, 30, 10, 0.26)" },
   // The same slant as on Home and in the logo.
   slash: { position: "absolute", top: -60, bottom: -60, right: -70, width: 210, backgroundColor: "rgba(255, 255, 255, 0.13)", transform: [{ rotate: "20deg" }] },
 });

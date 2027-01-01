@@ -3,7 +3,8 @@
   "icon": "coin",
   "title": "Who owes whom, at a glance",
   "text": [
-    "Open a friend, a payment or a loan. The amount is now at the top on orange, with your friend or a picture of what it was for.",
+    "Open a friend, a payment or a loan. The amount is now at the top, with your friend or a picture of what it was for.",
+    "The top is dark when you owe the money, and orange when it comes to you.",
     "On a friend's page, “Borrow money”, “How it adds up” and “History” are buttons near the top. “Remind me when I owe them” is at the bottom.",
     "Each payment in the list has a picture, such as a pizza for food and a car for rides."
   ]
