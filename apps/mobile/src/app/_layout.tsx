@@ -142,6 +142,7 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="send/[id]" />
           <Stack.Screen name="notices" />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="edit-profile" />
           <Stack.Screen name="edit-username" />
         </Stack.Protected>
       </Stack>

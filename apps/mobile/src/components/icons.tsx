@@ -33,6 +33,11 @@ export const Picture = ({ color }: IconProps) => (
     <View style={[styles.hill, { backgroundColor: color }]} />
   </View>
 );
+export const Phone = ({ color }: IconProps) => (
+  <View style={[styles.phone, { borderColor: color }]}>
+    <View style={[styles.chin, { backgroundColor: color }]} />
+  </View>
+);
 export const Person = ({ color }: IconProps) => (
   <View style={styles.person}>
     <View style={[styles.head, { borderColor: color }]} />
@@ -69,6 +74,8 @@ const styles = StyleSheet.create({
   picture: { width: 23, height: 21, borderWidth: 2.2, borderRadius: 5, overflow: "hidden" },
   sun: { position: "absolute", top: 3, left: 3, width: 4.5, height: 4.5, borderRadius: 2.25 },
   hill: { position: "absolute", bottom: -9, right: 1, width: 14, height: 14, borderRadius: 2, transform: [{ rotate: "45deg" }] },
+  phone: { width: 15, height: 23, borderWidth: 2.2, borderRadius: 4, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 },
+  chin: { width: 5, height: 2, borderRadius: 1 },
   person: { width: 20, height: 21, alignItems: "center", gap: 2 },
   head: { width: 10, height: 10, borderWidth: 2.2, borderRadius: 5 },
   shoulders: { width: 19, height: 9, borderWidth: 2.2, borderBottomWidth: 0, borderTopLeftRadius: 9.5, borderTopRightRadius: 9.5 },

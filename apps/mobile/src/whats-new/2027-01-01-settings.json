@@ -1,0 +1,10 @@
+{
+  "kind": "new",
+  "icon": "home",
+  "title": "A tidier Settings page",
+  "text": [
+    "You are at the top now. Tap “Edit profile” to change your photo, name, number, UPI ID or username.",
+    "“What SlashIt keeps” says in short what is saved. Tap a line to read all of it.",
+    "At the bottom you see which version you have, and the day it is from."
+  ]
+}

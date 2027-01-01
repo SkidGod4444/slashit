@@ -1,14 +1,22 @@
 import type { NoticeSettings } from "@slashit/core";
+import { nativeApplicationVersion } from "expo-application";
 import { openSettings } from "expo-linking";
 import { useRouter } from "expo-router";
+import { createdAt } from "expo-updates";
+import { StyleSheet, View } from "react-native";
 import { Card, ListRow, ToggleRow } from "../components/card";
-import { ProfileForm } from "../components/profile-form";
-import { FOUND_BY } from "../components/username-form";
+import { Face } from "../components/faces";
+import { GroupCover, IconBadge, LineBadge, StartBadge } from "../components/group-look";
+import { Person, Phone, Picture } from "../components/icons";
+import { Press } from "../components/motion";
+import { Page } from "../components/screen";
+import { Text } from "../components/text";
 import { useColors } from "../components/theme";
 import { showWhatsNew } from "../components/whats-new";
 import { errorText } from "../lib/api";
 import { ask, tell } from "../lib/dialogs";
 import { useDraft } from "../lib/draft";
+import { formatDateTime } from "../lib/format";
 import { useNotices } from "../lib/notices";
 import { askFor } from "../lib/permissions";
 import { pushPermission, type PushState } from "../lib/push";
@@ -22,8 +30,13 @@ const PUSH_HELP: Record<PushState, string> = {
   unavailable: "For now, only while SlashIt is open.",
 };
 
+/** What SlashIt keeps. The rows say it in short, and a tap says all of it. */
+const PICTURES = "SlashIt learns from your payment pictures, and the text in them, to read better. Friends never see them. They leave the app 30 days after everything is paid, but SlashIt keeps them. Delete the picture of a split yourself, and it is gone for good. Those of repayments stay.";
+const PHONE = "To fix problems, SlashIt saves phone details each time it opens, like model, system, language, battery and free space. Expo, which SlashIt is built with, gets how fast it opened and any crash. Never your payments, contacts or exact location.";
+
+const BADGE = 40;
+
 export default function Settings() {
-  const router = useRouter();
   const colors = useColors();
   const me = useMe();
   const { signOut } = useSession();
@@ -47,28 +60,73 @@ export default function Settings() {
   }
 
   return (
-    <ProfileForm title="Settings" label="Save" onSaved={() => router.back()}>
-      <Card title="Username" help={FOUND_BY}>
-        <ListRow title={me.username ? `@${me.username}` : "Pick a username"} opens onPress={() => router.push("/edit-username")} />
-      </Card>
+    <Page title="Settings">
+      <You />
       <Card title="Notifications" help={push ? PUSH_HELP[push] : null}>
         {push === "off" ? <ListRow title="Turn on notifications" color={colors.accent} onPress={() => void turnOn()} /> : null}
         {push === "blocked" ? <ListRow title="Allow them in the phone's settings" color={colors.accent} opens onPress={() => void openSettings()} /> : null}
         {push === "unavailable" && permission && !permission.granted ? <ListRow title="Allow notifications on this phone" color={colors.accent} opens onPress={() => void allowReminders()} /> : null}
-        {prefs ? <ToggleRow title="When I owe money" text="After 3 days, then once a week" value={prefs.enabled} onChange={(enabled) => void repayments.save({ ...prefs, enabled }).catch((problem) => tell("Not saved", errorText(problem)))} /> : null}
-        <ToggleRow title="Friend requests" value={settings?.friends ?? true} disabled={!settings} onChange={(friends) => change({ friends })} />
-        <ToggleRow title="New and changed splits" value={settings?.splits ?? true} disabled={!settings} onChange={(splits) => change({ splits })} />
-        <ToggleRow title="Paid and not paid" value={settings?.paid ?? true} disabled={!settings} onChange={(paid) => change({ paid })} />
+        {prefs ? <ToggleRow start={<StartBadge icon="coin" size={BADGE} />} title="When I owe money" text="After 3 days, then weekly" value={prefs.enabled} onChange={(enabled) => void repayments.save({ ...prefs, enabled }).catch((problem) => tell("Not saved", errorText(problem)))} /> : null}
+        <ToggleRow start={<StartBadge icon="friend" size={BADGE} />} title="Friend requests" value={settings?.friends ?? true} disabled={!settings} onChange={(friends) => change({ friends })} />
+        <ToggleRow start={<StartBadge icon="cart" size={BADGE} />} title="New and changed splits" value={settings?.splits ?? true} disabled={!settings} onChange={(splits) => change({ splits })} />
+        <ToggleRow start={<StartBadge icon="swap" size={BADGE} />} title="Paid and not paid" value={settings?.paid ?? true} disabled={!settings} onChange={(paid) => change({ paid })} />
+      </Card>
+      <Card title="What SlashIt keeps">
+        <ListRow start={<LineBadge size={BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="To learn from. Friends never see them." opens onPress={() => tell("Payment pictures", PICTURES)} />
+        <ListRow start={<LineBadge size={BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="This phone" text="To fix problems. Never your payments." opens onPress={() => tell("This phone", PHONE)} />
       </Card>
       <Card title="SlashIt">
-        <ListRow title="What's new" opens onPress={() => showWhatsNew()} />
+        <ListRow start={<IconBadge icon="party" size={BADGE} />} title="What's new" opens onPress={() => showWhatsNew()} />
       </Card>
-      <Card title="Payment pictures" help="SlashIt learns from your payment pictures, and the text in them, to read better. Friends never see them. They leave the app 30 days after everything is paid, but SlashIt keeps them. Delete the picture of a split yourself, and it is gone for good. Those of repayments stay." />
-      <Card title="This phone" help="To fix problems, SlashIt saves phone details each time it opens, like model, system, language, battery and free space. Expo, which SlashIt is built with, gets how fast it opened and any crash. Never your payments, contacts or exact location." />
       <Card title="Account">
-        <ListRow title="Email" text={me.email} />
+        <ListRow start={<LineBadge size={BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Email" text={me.email} />
         <ListRow title="Sign out" color={colors.accent} onPress={leave} />
       </Card>
-    </ProfileForm>
+      {/* An update changes the day and not the number, so that someone can tell whether they have it. */}
+      <Text style={[styles.version, { color: colors.soft }]}>{`Version ${nativeApplicationVersion}${createdAt ? ` from ${formatDateTime(createdAt)}` : ""}`}</Text>
+    </Page>
   );
 }
+
+/** How friends see you, and the way to change it. */
+function You() {
+  const router = useRouter();
+  const colors = useColors();
+  const { name, username, upiId, photo } = useMe();
+  return (
+    <Press accessibilityLabel={`Edit profile. ${[name, username && `@${username}`, upiId].filter(Boolean).join(", ")}`} onPress={() => router.push("/edit-profile")}>
+      <GroupCover>
+        <View style={styles.you}>
+          <View style={styles.ring}>
+            <Face name={name} photo={photo} size={76} />
+          </View>
+          <View style={styles.about}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.name}>
+              {name}
+            </Text>
+            {[username && `@${username}`, upiId].map((line) =>
+              line ? (
+                <Text key={line} numberOfLines={1} style={styles.line}>
+                  {line}
+                </Text>
+              ) : null,
+            )}
+          </View>
+        </View>
+        <View style={styles.edit}>
+          <Text style={{ fontSize: 17, fontWeight: "700", color: colors.accent }}>Edit profile</Text>
+        </View>
+      </GroupCover>
+    </Press>
+  );
+}
+
+const styles = StyleSheet.create({
+  you: { flexDirection: "row", alignItems: "center", gap: 16 },
+  ring: { padding: 3, borderRadius: 41, backgroundColor: "#FFFFFF" },
+  about: { flex: 1, gap: 1 },
+  name: { fontSize: 26, lineHeight: 33, fontWeight: "700", letterSpacing: -0.4, color: "#FFFFFF" },
+  line: { fontSize: 16, lineHeight: 22, color: "#FFFFFF" },
+  edit: { minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: "#FFFDF9" },
+  version: { textAlign: "center", fontSize: 14 },
+});

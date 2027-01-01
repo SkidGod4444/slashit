@@ -134,7 +134,7 @@ export function ListRow({ title, text, value, valueColor, state, color, face, st
 }
 
 /** A row with a switch. The whole row can be pressed. */
-export function ToggleRow({ title, text, value, disabled, onChange }: { title: string; text?: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+export function ToggleRow({ title, text, start, value, disabled, onChange }: { title: string; text?: string; /** In front of the words. */ start?: ReactNode; value: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
   const colors = useColors();
   return (
     <Pressable
@@ -147,6 +147,7 @@ export function ToggleRow({ title, text, value, disabled, onChange }: { title: s
       }}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: PRESSED }]}
     >
+      {start}
       <View style={styles.value}>
         <Text style={{ fontSize: 17, lineHeight: 23, fontWeight: "500", color: disabled ? colors.soft : colors.ink }}>{title}</Text>
         {text ? <Text style={{ fontSize: 14, lineHeight: 19, color: colors.soft }}>{text}</Text> : null}
