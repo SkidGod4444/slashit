@@ -3,7 +3,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
+import { LineBadge, ROW_BADGE, StartBadge } from "../components/group-look";
 import { GroupName } from "../components/group-name";
+import { Bin } from "../components/icons";
 import { Loading, Page } from "../components/screen";
 import { useColors } from "../components/theme";
 import { api } from "../lib/api";
@@ -81,8 +83,8 @@ function Form({ group, onChange }: { group: GroupDetail; onChange: (group: Group
         </Card>
       ) : null}
       <Card error={error}>
-        <ListRow title="Change the code" text={changed ? "Done. Now send the new link" : "If the wrong people got it"} onPress={changeCode} />
-        <ListRow title="Delete group" text={unsettled ? "Once everyone is settled up" : undefined} color={colors.alert} onPress={erase} />
+        <ListRow start={<StartBadge icon="ticket" size={ROW_BADGE} />} title="Change the code" text={changed ? "Done. Now send the new link" : "If the wrong people got it"} onPress={changeCode} />
+        <ListRow start={<LineBadge alert size={ROW_BADGE}><Bin color={colors.onAccent} /></LineBadge>} title="Delete group" text={unsettled ? "Once everyone is settled up" : undefined} color={colors.alert} onPress={erase} />
       </Card>
     </Page>
   );

@@ -12,7 +12,7 @@ import { Text } from "./text";
 import { useColors } from "./theme";
 import { barStyles } from "./title-bar";
 
-const MARK = WINTER ? require("../../assets/images/winter/mark.png") : require("../../assets/images/mark.png");
+export const MARK = WINTER ? require("../../assets/images/winter/mark.png") : require("../../assets/images/mark.png");
 
 /** Home's bar: the logo on the left, and what is new and you on the right. */
 export function HomeBar() {

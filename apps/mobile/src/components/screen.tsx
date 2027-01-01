@@ -92,12 +92,13 @@ export function Page({ children, footer, ...frame }: Omit<FrameProps, "scrolled"
 }
 
 /** A full-screen message: something is loading, went wrong, or is empty. */
-export function Message({ bar, close, title, text, children, busy, over }: { /** The name of the screen, for the bar at its top. */ bar?: string; close?: boolean; title?: string; text?: string; children?: ReactNode; busy?: boolean; over?: ReactNode }) {
+export function Message({ bar, close, picture, title, text, children, busy, over }: { /** The name of the screen, for the bar at its top. */ bar?: string; close?: boolean; /** What it is about, above the title. */ picture?: ReactNode; title?: string; text?: string; children?: ReactNode; busy?: boolean; over?: ReactNode }) {
   const colors = useColors();
   return (
     <Frame title={bar} close={close} footer={children} over={over} busy={busy}>
       <View style={styles.message}>
         {busy ? <Spinner /> : null}
+        {picture}
         {title ? <Text style={[styles.title, { color: colors.ink }]}>{title}</Text> : null}
         {text ? <Text style={[styles.body, { color: colors.soft }]}>{text}</Text> : null}
       </View>

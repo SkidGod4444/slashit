@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Share } from "react-native";
 import { BigField } from "../components/big-field";
 import { Card, ListRow } from "../components/card";
-import { Search } from "../components/icons";
+import { LineBadge, ROW_BADGE } from "../components/group-look";
+import { Bubble, Phone, Search } from "../components/icons";
 import { Page } from "../components/screen";
 import { Spinner } from "../components/spinner";
 import { useColors } from "../components/theme";
@@ -134,11 +135,11 @@ export default function AddFriend() {
         <>
           <Card title="Not on SlashIt yet?">
             {isName ? <ListRow title={`Add “${text}”`} text="Just a name is enough" face={{ name: text }} color={colors.accent} onPress={() => void byName()} /> : null}
-            <ListRow title="Pick from contacts" text="Or type their number" opens onPress={() => router.replace({ pathname: "/person", params: isName ? { name: text } : {} })} />
+            <ListRow start={<LineBadge size={ROW_BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="Pick from contacts" text="Or type their number" opens onPress={() => router.replace({ pathname: "/person", params: isName ? { name: text } : {} })} />
           </Card>
           {me.username ? (
             <Card title="Let friends find you">
-              <ListRow title={`@${me.username}`} text="Send your username to a friend" opens onPress={() => void Share.share({ message: usernameMessage(me.username!, inviteUrl) }).catch(() => {})} />
+              <ListRow start={<LineBadge size={ROW_BADGE}><Bubble color={colors.onAccent} /></LineBadge>} title={`@${me.username}`} text="Send your username to a friend" opens onPress={() => void Share.share({ message: usernameMessage(me.username!, inviteUrl) }).catch(() => {})} />
             </Card>
           ) : null}
         </>

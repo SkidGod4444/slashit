@@ -1,9 +1,11 @@
 import { emailSchema, formatPhone, normalizePhone } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow, TextRow } from "../components/card";
+import { Face } from "../components/faces";
+import { PAGE_BADGE, StartBadge } from "../components/group-look";
 import { Page } from "../components/screen";
 import { api, errorText } from "../lib/api";
 import { tell } from "../lib/dialogs";
@@ -56,6 +58,9 @@ export default function PersonScreen() {
 
   return (
     <Page close title={id ? "Edit friend" : "New friend"} footer={<Action label={busy ? "Saving" : id ? "Save" : "Add friend"} onPress={save} disabled={busy || !name.trim()} />}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ alignItems: "center" }}>
+        {name.trim() ? <Face name={name.trim()} size={PAGE_BADGE} /> : <StartBadge icon="friend" size={PAGE_BADGE} />}
+      </View>
       {Platform.OS === "web" ? null : <Action variant="outlined" label="Choose from contacts" onPress={fromContacts} />}
       {choices.length ? (
         <Card title="Which number?" marked>

@@ -2,7 +2,7 @@ import { formatRupees, periodOf, UNNAMED_LOAN, type LoanRequest } from "@slashit
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
-import { StartBadge } from "../../components/group-look";
+import { PAGE_BADGE, StartBadge } from "../../components/group-look";
 import { Repay } from "../../components/repay";
 import { Loading, Message, Page } from "../../components/screen";
 import { SumCover } from "../../components/sum-cover";
@@ -29,7 +29,7 @@ export default function LoanScreen() {
   const { data, error, reload, set } = useLoad(() => load(id), id);
   if (!data) return <Loading error={error} retry={reload} />;
   if (data === "sent") return <Redirect href={{ pathname: "/payment/[id]", params: { id } }} />;
-  if (data === "over") return <Message bar="Borrow money" title="This request is over" text="Nothing was borrowed." />;
+  if (data === "over") return <Message bar="Borrow money" picture={<StartBadge icon="coin" size={PAGE_BADGE} />} title="This request is over" text="Nothing was borrowed." />;
   return <Details loan={data} onChange={set} />;
 }
 

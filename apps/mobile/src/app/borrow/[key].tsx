@@ -7,6 +7,7 @@ import { Action } from "../../components/action";
 import { AmountField, useAmount } from "../../components/amount-field";
 import { Card, TextRow, ToggleRow } from "../../components/card";
 import { openDays } from "../../components/date-row";
+import { PAGE_BADGE, StartBadge } from "../../components/group-look";
 import { Loading, Message, Page } from "../../components/screen";
 import { Segments } from "../../components/segments";
 import { Text } from "../../components/text";
@@ -25,7 +26,7 @@ export default function BorrowScreen() {
   const { name, personId, loans } = data;
   const asked = loans?.find((loan) => loan.mine);
   if (asked) return <Redirect href={{ pathname: "/loan/[id]", params: { id: asked.id } }} />;
-  if (!loans || !personId) return <Message bar="Borrow money" title="Add each other first" text={`You can ask ${name} once you have both added each other on SlashIt.`} />;
+  if (!loans || !personId) return <Message bar="Borrow money" picture={<StartBadge icon="friend" size={PAGE_BADGE} />} title="Add each other first" text={`You can ask ${name} once you have both added each other on SlashIt.`} />;
   return <Ask name={name} personId={personId} fromHome={from === "home"} />;
 }
 

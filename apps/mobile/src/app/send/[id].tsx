@@ -3,8 +3,12 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
+import { IconBadge, LineBadge, ROW_BADGE } from "../../components/group-look";
+import { Bubble } from "../../components/icons";
 import { Loading, Page } from "../../components/screen";
+import { noteIcon } from "../../components/spending";
 import { piecesOf, Shade, SplitBar } from "../../components/split-bar";
+import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
 import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
@@ -29,6 +33,7 @@ function SendList({ payment }: { payment: Payment }) {
   const [opened, setOpened] = useState<string[]>([]);
 
   const { title } = payment;
+  const figure = formatRupees(payment.amountPaise);
   const day = formatDay(new Date(payment.paidAt));
   const mark = (key: string, sent: boolean) => sent && setOpened((keys) => [...keys, key]);
   /** When the two owe each other, what is left is more or less than this share, so it is asked for on the friend's page. */
@@ -51,7 +56,8 @@ function SendList({ payment }: { payment: Payment }) {
   return (
     <Page title="Tell your friends" footer={<Action label="Done" onPress={() => router.dismissTo("/")} />}>
       {picture}
-      <SplitBar pieces={piecesOf(payment)} caption={`${amountFor(payment)}, saved`} />
+      <SumCover picture={<IconBadge onOrange icon={noteIcon(title)} size={76} />} figure={figure} title={amountFor(payment).slice(figure.length).trim()} text="Saved" />
+      <SplitBar pieces={piecesOf(payment)} />
       <Card title="One by one">
         {payment.shares.map((share, i) => (
           <ListRow key={share.id} start={<Shade friend={i} />} title={share.name} text={status(share)} value={formatRupees(share.amountPaise)} state={cutText(share.amountPaise, share.cutPaise)} valueColor={(share.cutPaise ?? 0) >= share.amountPaise ? colors.soft : colors.accent} onPress={() => sendOne(share)} />
@@ -59,6 +65,7 @@ function SendList({ payment }: { payment: Payment }) {
       </Card>
       <Card title="All together" error={error}>
         <ListRow
+          start={<LineBadge size={ROW_BADGE}><Bubble color={colors.onAccent} /></LineBadge>}
           title="Send to a group"
           text={opened.includes("group") ? "Opened in WhatsApp" : "One picture with everyone's share"}
           opens
