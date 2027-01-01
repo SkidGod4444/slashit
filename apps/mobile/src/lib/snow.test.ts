@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { IN_CORNER, knock, land, pathOf, placesOn, push, slide, topAt } from "./snow";
+import { IN_CORNER, knock, land, pathOf, placesOn, push, sink, slide, topAt } from "./snow";
 
 const places = placesOn(380, 30, 0);
 const xs = places.map((place) => place.x);
@@ -62,6 +62,20 @@ test("new snow fills what is missing, and then stops", () => {
   let ticks = 0;
   while (land(snow, deep, 1.5, (ticks * 0.37) % 1)) expect(++ticks).toBeLessThan(2_000);
   for (const [i, one] of snow.entries()) expect(deep[i]! - one).toBeLessThan(0.3);
+});
+
+test("after a finger the snow is again what it was, without a jump", () => {
+  const snow = [...deep];
+  for (let x = 100; x < 250; x += 5) push(snow, xs, x, x + 5, 1);
+  let ticks = 0;
+  for (let more = true; more; ) {
+    const before = [...snow];
+    const heap = sink(snow, deep, 1);
+    more = land(snow, deep, 1.4, (ticks * 0.37) % 1) || heap;
+    for (const [i, one] of snow.entries()) expect(Math.abs(one - before[i]!)).toBeLessThan(2.5);
+    expect(++ticks).toBeLessThan(2_000);
+  }
+  for (const [i, one] of snow.entries()) expect(Math.abs(one - deep[i]!)).toBeLessThan(0.3);
 });
 
 test("a flake floats, a lump drops, and both come down on a card and not beside it", () => {

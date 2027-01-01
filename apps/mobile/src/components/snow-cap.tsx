@@ -5,7 +5,7 @@ import Animated, { measure, useAnimatedRef, useAnimatedStyle, useFrameCallback, 
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../lib/haptics";
 import { useWinter } from "../lib/season";
-import { knock, land, patternWide, PATTERN, placesOn, push, ROUND, slide, type Bit, type Ledge, type Place } from "../lib/snow";
+import { knock, land, patternWide, PATTERN, placesOn, push, ROUND, sink, slide, type Bit, type Ledge, type Place } from "../lib/snow";
 import { air, cards, lies, useSnow } from "../lib/snowing";
 import { InView, Scrolls } from "./motion";
 
@@ -77,7 +77,7 @@ function Snow({ radius }: { radius: number }) {
               ))}
             </>
           )}
-          <Moving key={places.length} box={box} places={places} depth={depth} falls={falls} moves={moves} setMoves={setMoves} />
+          <Moving key={places.length} box={box} places={places} depth={depth} falls={falls && inView} moves={moves} setMoves={setMoves} />
         </>
       ) : null}
     </View>
@@ -95,6 +95,7 @@ function Moving({ box, places, depth, falls, moves, setMoves }: { box: ReturnTyp
 
   function start() {
     setMoves(true);
+    frames.setActive(true);
     feel.tick();
   }
   function rest() {
@@ -123,13 +124,14 @@ function Moving({ box, places, depth, falls, moves, setMoves }: { box: ReturnTyp
     let moving = on;
     let { left, right } = waits.get();
     snow.modify((all) => {
-      if (on) {
-        const off = push(all, xs, last, x, way);
-        if (way < 0) left += off;
-        else right += off;
-      }
       // The same speed on a screen that draws more often.
       for (let i = 0; i < Math.max(1, Math.round(seconds * 120)); i++) {
+        if (on) {
+          // Each time, or it slides past the finger and lies behind it again.
+          const off = push(all, xs, i ? x : last, x, way);
+          if (way < 0) left += off;
+          else right += off;
+        }
         const slid = slide(all, most);
         left += slid.left;
         right += slid.right;
@@ -161,7 +163,11 @@ function Moving({ box, places, depth, falls, moves, setMoves }: { box: ReturnTyp
     .failOffsetY([-14, 14])
     .hitSlop({ bottom: 8, left: 10, right: 10 })
     .onBegin(({ x }) => finger.set({ x, last: x, way: 1, on: false, felt: x }))
-    .onStart(begin)
+    .onStart(() => {
+      // From here on, or the snow comes to rest before the finger has moved on.
+      finger.set({ ...finger.get(), on: true });
+      begin();
+    })
     .onUpdate(({ x, velocityX }) => {
       const { last, felt } = finger.get();
       const far = Math.abs(x - felt) > 26;
@@ -178,16 +184,13 @@ function Moving({ box, places, depth, falls, moves, setMoves }: { box: ReturnTyp
     });
   });
 
-  useEffect(() => {
-    if (moves) frames.setActive(true);
-  }, [moves, frames]);
-  // What is missing comes back while it snows. Once all of it is there, this is a picture again.
+  // What is missing comes back while it snows, and heaps sink. Once it is as it was, this is a picture again.
   useEffect(() => {
     if (!moves || !falls) return;
     const timer = setInterval(() => {
       snow.modify((all) => {
         "worklet";
-        let more = false;
+        let more = sink(all, deep, 1);
         for (let i = 0; i < 3; i++) more = land(all, deep, 1.4, Math.random()) || more;
         if (!more && !finger.get().on) scheduleOnRN(setMoves, false);
         return all;

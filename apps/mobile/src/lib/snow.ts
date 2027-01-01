@@ -149,6 +149,19 @@ export function land(snow: number[], deep: number[], amount: number, chance: num
   return false;
 }
 
+/** A heap sinks back to what fits there. Returns whether there still is one. */
+export function sink(snow: number[], deep: number[], amount: number): boolean {
+  "worklet";
+  let heap = false;
+  for (let i = 0; i < snow.length; i++) {
+    const over = snow[i]! - deep[i]!;
+    if (over <= 0) continue;
+    snow[i]! -= Math.min(over, amount);
+    heap = heap || over > amount;
+  }
+  return heap;
+}
+
 /** The upper edge of a card in the window, for what falls on it. */
 export type Ledge = { left: number; right: number; top: number; radius: number };
 
