@@ -1,0 +1,10 @@
+{
+  "kind": "new",
+  "icon": "people",
+  "title": "See who pays whom in a group",
+  "text": [
+    "With “Simplify group debts” on, a group shows the faces of who pays whom. What you have to pay is first.",
+    "The group's payments are higher up then, and the list of people is below them.",
+    "Each notification has a picture, so you can tell a new bill from a repayment or a friend request."
+  ]
+}

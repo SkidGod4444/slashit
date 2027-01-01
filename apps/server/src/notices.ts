@@ -55,7 +55,7 @@ const loanAsks = (notice: Record<"userId" | "loanId", SQLWrapper>) => sql<"asked
 export async function listNotices(db: Db, me: Me, now: Date, /** The app has the buttons to answer with. */ canAnswer: boolean): Promise<Notices> {
   const waits = and(isNull(friendRequests.rejectedAt), isNotNull(friendRequests.personId));
   const list = await db
-    .select({ id: notices.id, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
+    .select({ id: notices.id, kind: notices.kind, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
     .from(notices)
     .leftJoin(friendRequests, eq(friendRequests.id, notices.requestId))
     .where(and(eq(notices.userId, me.id), or(isNull(notices.requestId), waits)))

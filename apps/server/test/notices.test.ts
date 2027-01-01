@@ -48,6 +48,13 @@ describe("the list", () => {
     expect(await list(asha)).toEqual([]);
   });
 
+  test("each one says which switch in the settings it belongs to", async () => {
+    const { share } = await split();
+    expect((await rahul.callNew("GET", "/notices")).body.list.map((n: { kind: string }) => n.kind)).toEqual(["splits"]);
+    await rahul.callNew("POST", `/shares/${share}/settled`, { settled: true });
+    expect((await asha.callNew("GET", "/notices")).body.list.map((n: { kind: string }) => n.kind)).toEqual(["paid"]);
+  });
+
   test("it uses the name you gave your friend", async () => {
     await addFriend(rahul, "Asha from work", "9876543210");
     await split();

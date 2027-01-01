@@ -4,19 +4,25 @@ import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
+import { LineBadge, ROW_BADGE, StartBadge, type Start } from "../components/group-look";
+import { Bell } from "../components/icons";
 import { Question } from "../components/question";
 import { Loading, Message, Page } from "../components/screen";
+import { useColors } from "../components/theme";
 import { aboutPerson, formatAgo } from "../lib/format";
 import { answersOf } from "../lib/loans";
 import { useNotices } from "../lib/notices";
 import { useAction } from "../lib/use-action";
 
 const TITLE = "Notifications";
+/** The same pictures as at the switches in the settings. */
+const KINDS = { friends: "friend", splits: "cart", paid: "swap" } satisfies Record<string, Start>;
 /** How often the list is loaded again while someone looks at it. When the phone is told about everything, this is only for one that got lost. */
 const EVERY = { told: 60_000, asking: 10_000 };
 
 export default function NoticesScreen() {
   const router = useRouter();
+  const colors = useColors();
   const { data, push, told, open, reload, markSeen, answer, turnOn } = useNotices();
   const { busy, error, run } = useAction();
   /** Those who got a yes while this screen is open. */
@@ -63,7 +69,9 @@ export default function NoticesScreen() {
     );
   const leads = (notice: Notice) => Boolean(notice.paymentId ?? notice.groupId ?? notice.loan);
   const about = (notice: Notice) => `${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`;
-  const row = (notice: Notice) => <ListRow key={notice.id} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={leads(notice)} onPress={leads(notice) ? () => open(notice) : undefined} />;
+  const start = ({ kind, loan, paymentId, groupId }: Notice) =>
+    loan ? <StartBadge icon="coin" size={ROW_BADGE} /> : kind === "splits" && groupId && !paymentId ? <StartBadge icon="people" size={ROW_BADGE} /> : kind ? <StartBadge icon={KINDS[kind]} size={ROW_BADGE} /> : <LineBadge size={ROW_BADGE}><Bell color={colors.onAccent} /></LineBadge>;
+  const row = (notice: Notice) => <ListRow key={notice.id} start={start(notice)} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={leads(notice)} onPress={leads(notice) ? () => open(notice) : undefined} />;
   const requests = data.list.filter((notice) => notice.requestId);
   const questions = data.list.filter((notice) => notice.asks);
   const rest = data.list.filter((notice) => !notice.requestId && !notice.asks);
@@ -82,14 +90,14 @@ export default function NoticesScreen() {
         <Card title="Waiting for you" error={error}>
           {questions.map((notice) => {
             const [yes, no] = answersOf(notice);
-            return <Question key={notice.id} title={notice.title} text={about(notice)} yes={yes} no={no} busy={busy} onOpen={leads(notice) ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />;
+            return <Question key={notice.id} start={start(notice)} title={notice.title} text={about(notice)} yes={yes} no={no} busy={busy} onOpen={leads(notice) ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />;
           })}
         </Card>
       ) : null}
       {requests.length ? (
         <Card title="Friend requests" error={questions.length ? null : error} help="They aren't told if you reject.">
           {requests.map((notice) => (
-            <Question key={notice.id} title={notice.title} text={about(notice)} yes="Accept" no="Reject" busy={busy} onAnswer={(yes) => reply(notice, yes)} />
+            <Question key={notice.id} start={start(notice)} title={notice.title} text={about(notice)} yes="Accept" no="Reject" busy={busy} onAnswer={(yes) => reply(notice, yes)} />
           ))}
         </Card>
       ) : error && !questions.length ? (
