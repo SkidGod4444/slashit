@@ -26,18 +26,18 @@ import { sheet, useColors } from "./theme";
 const notes = require.context("../whats-new", false, /\.json$/);
 const NEWS = inOrder(Object.fromEntries(notes.keys().map((path) => [path, notes(path) as Note])));
 const allTold = () => keep("told", JSON.stringify(NEWS.map(({ id }) => id)));
-/** The opening is over by then, and someone who came for something else has gone on with it. */
+/** Someone who came for something else has gone on with it by then. */
 const CALM = 2_000;
 
 /** After an update, says once what changed. It waits for a calm moment on Home. To someone who has just signed up, nothing is new. */
-export function TellWhatsNew({ me }: { me: Me }) {
+export function TellWhatsNew({ me, opened }: { me: Me; /** Before that, nobody can see it, and the app may still start again with a newer version. */ opened: boolean }) {
   const home = usePathname() === "/";
   const loaded = useFirstScreen();
   const covered = useCovered();
   const { draft } = useDraft();
   const { shown, asks } = useQuickSplits();
   const joined = isSetUp(me);
-  const calm = joined && home && loaded && !covered && !draft && !shown && !asks;
+  const calm = joined && opened && home && loaded && !covered && !draft && !shown && !asks;
   const [done, setDone] = useState(false);
 
   useEffect(() => {

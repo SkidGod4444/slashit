@@ -16,9 +16,17 @@ export const inOrder = (files: Record<string, Note>): News[] =>
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.kind.localeCompare(a.kind) || a.id.localeCompare(b.id));
 
+function read(told: string | null): string[] | null {
+  try {
+    const known: unknown = JSON.parse(told ?? "null");
+    return Array.isArray(known) ? known : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What someone has not been told yet. `told` is what was kept on the phone. */
 export function untold(news: News[], told: string | null): News[] {
-  if (told === null) return news.slice(0, FIRST);
-  const known: string[] = JSON.parse(told);
-  return news.filter(({ id }) => !known.includes(id));
+  const known = read(told);
+  return known ? news.filter(({ id }) => !known.includes(id)) : news.slice(0, FIRST);
 }

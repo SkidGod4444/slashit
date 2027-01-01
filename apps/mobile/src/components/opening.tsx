@@ -38,7 +38,7 @@ const MOST_FRAMES = 45;
 const LONGEST_WAIT = 2500;
 
 /** The first thing you see: the coin from the splash screen is sliced, and the orange behind it parts along the same line to show the app. */
-export function Opening({ ready, updating }: { /** Whether the app behind it can be shown. */ ready: boolean; /** Whether that is because a new version is on its way. */ updating: boolean }) {
+export function Opening({ ready, updating, onOver }: { /** Whether the app behind it can be shown. */ ready: boolean; /** Whether that is because a new version is on its way. */ updating: boolean; onOver: () => void }) {
   const colors = useColors();
   const still = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -59,6 +59,10 @@ export function Opening({ ready, updating }: { /** Whether the app behind it can
   useEffect(() => {
     if (covered) SplashScreen.hide();
   }, [covered]);
+
+  useEffect(() => {
+    if (over) onOver();
+  }, [over, onOver]);
 
   // From here on the first screen can be used, whichever one it is. Expo Observe measures how long that took.
   const { markInteractive } = useObserve();

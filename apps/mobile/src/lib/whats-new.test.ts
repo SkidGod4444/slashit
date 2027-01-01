@@ -20,6 +20,10 @@ test("an app that has never told anything says only the last few", () => {
   expect(ids(null)).toEqual(["2027-01-09-loans", "2027-01-01-totals", "2027-01-01-fix"]);
 });
 
+test("a phone whose file is damaged is told like one that never was, and not stuck", () => {
+  for (const told of ["", "{", "null", "7"]) expect([told, untold(news, told).length]).toEqual([told, 3]);
+});
+
 test("every note can be shown", async () => {
   const folder = resolve(import.meta.dir, "../whats-new");
   for (const file of new Bun.Glob("**/*").scanSync(folder)) {
