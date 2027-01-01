@@ -12,7 +12,7 @@ import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
 import { cutText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
-import { amountFor, formatDay } from "../../lib/format";
+import { formatDay, whatFor } from "../../lib/format";
 import { useMe } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
 import { useLoad } from "../../lib/use-load";
@@ -33,7 +33,6 @@ function SendList({ payment }: { payment: Payment }) {
   const [opened, setOpened] = useState<string[]>([]);
 
   const { title } = payment;
-  const figure = formatRupees(payment.amountPaise);
   const day = formatDay(new Date(payment.paidAt));
   const mark = (key: string, sent: boolean) => sent && setOpened((keys) => [...keys, key]);
   /** When the two owe each other, what is left is more or less than this share, so it is asked for on the friend's page. */
@@ -56,7 +55,7 @@ function SendList({ payment }: { payment: Payment }) {
   return (
     <Page title="Tell your friends" footer={<Action label="Done" onPress={() => router.dismissTo("/")} />}>
       {picture}
-      <SumCover picture={<IconBadge onOrange icon={noteIcon(title)} size={76} />} figure={figure} title={amountFor(payment).slice(figure.length).trim()} text="Saved" />
+      <SumCover picture={<IconBadge onOrange icon={noteIcon(title)} size={76} />} figure={formatRupees(payment.amountPaise)} title={whatFor(payment)} text="Saved" />
       <SplitBar pieces={piecesOf(payment)} />
       <Card title="One by one">
         {payment.shares.map((share, i) => (
