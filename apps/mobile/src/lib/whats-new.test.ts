@@ -1,32 +1,32 @@
 import { expect, test } from "bun:test";
-import { RELEASES, untold } from "./whats-new";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { inOrder, untold, type Note } from "./whats-new";
 
-const made = [3, 2, 1].map((id) => ({ id, date: "2027-01-01", changes: [] }));
-const ids = (told: string | null) => untold(told, made).map(({ id }) => id);
+const note = (kind: Note["kind"] = "new"): Note => ({ kind, icon: "coin", title: "Something", text: ["More about it."] });
+const news = inOrder({ "./2027-01-01-fix.json": note("fixed"), "./2027-01-01-totals.json": note(), "./2027-01-09-loans.json": note(), "./2026-12-31-charts.json": note() });
+const ids = (told: string[] | null) => untold(news, told && JSON.stringify(told)).map(({ id }) => id);
 
-test("an update is told once, also to someone who skipped the one before", () => {
-  expect(ids("3")).toEqual([]);
-  expect(ids("2")).toEqual([3]);
-  expect(ids("1")).toEqual([3, 2]);
+test("the newest day is first, and what is new comes before what is fixed", () => {
+  expect(news.map(({ id, date }) => [id, date])).toEqual([["2027-01-09-loans", "2027-01-09"], ["2027-01-01-totals", "2027-01-01"], ["2027-01-01-fix", "2027-01-01"], ["2026-12-31-charts", "2026-12-31"]]);
 });
 
-test("someone who was never told anything hears only of the last one", () => {
-  expect(ids(null)).toEqual([3]);
-  expect(untold(null, [])).toEqual([]);
+test("everything is told once, also what was written earlier than something already told", () => {
+  expect(ids(news.map(({ id }) => id))).toEqual([]);
+  expect(ids(["2027-01-09-loans", "2026-12-31-charts"])).toEqual(["2027-01-01-totals", "2027-01-01-fix"]);
 });
 
-test("someone who went back to an older app is not told again", () => {
-  expect(ids("9")).toEqual([]);
+test("an app that has never told anything says only the last few", () => {
+  expect(ids(null)).toEqual(["2027-01-09-loans", "2027-01-01-totals", "2027-01-01-fix"]);
 });
 
-test("the list is in order, and everything in it has something to read", () => {
-  expect(RELEASES.map(({ id }) => id)).toEqual(RELEASES.map((_, i) => RELEASES.length - i));
-  expect(RELEASES.map(({ date }) => date).toSorted().toReversed()).toEqual(RELEASES.map(({ date }) => date));
-  for (const { changes } of RELEASES) {
-    expect(changes.length).toBeGreaterThan(0);
-    for (const { title, text } of changes) {
-      expect(title.length).toBeLessThanOrEqual(36); // Two lines in the small window.
-      expect(text.length).toBeGreaterThan(0);
-    }
+test("every note can be shown", async () => {
+  const folder = resolve(import.meta.dir, "../whats-new");
+  for (const file of new Bun.Glob("**/*").scanSync(folder)) {
+    const { kind, icon, title, text, ...more }: Note = await Bun.file(resolve(folder, file)).json();
+    expect([file, /^\d{4}-\d\d-\d\d-[a-z0-9-]+\.json$/.test(file)]).toEqual([file, true]);
+    expect([file, ["new", "fixed"].includes(kind), existsSync(resolve(folder, `../../assets/images/groups/${icon}.png`)), more]).toEqual([file, true, true, {}]);
+    // Two lines in the small window, and a page that is read to its end.
+    expect([file, title.length > 0 && title.length <= 36, text.length > 0 && text.length <= 4, text.every((part) => part.length > 0 && part.length <= 200)]).toEqual([file, true, true, true]);
   }
 });

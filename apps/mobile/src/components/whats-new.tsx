@@ -5,12 +5,12 @@ import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type Scro
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useDraft } from "../lib/draft";
 import { useFirstScreen } from "../lib/first-screen";
+import { keep, readKept } from "../lib/files";
 import { formatDay } from "../lib/format";
 import { feel } from "../lib/haptics";
 import { useQuickSplits } from "../lib/quick-split";
 import { heldRepayment } from "../lib/repayment";
-import { loadSecret, saveSecret } from "../lib/storage";
-import { RELEASES, untold, type Change, type Release } from "../lib/whats-new";
+import { inOrder, untold, type News, type Note } from "../lib/whats-new";
 import { Action } from "./action";
 import { Drawer } from "./drawer";
 import { Glass } from "./glass";
@@ -20,8 +20,10 @@ import { present, useCovered } from "./overlay";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
-const TOLD = "slashit.told";
-const allTold = () => saveSecret(TOLD, String(RELEASES[0]!.id));
+// Every file of that folder, so a new note needs nothing but its file.
+const notes = require.context("../whats-new", false, /\.json$/);
+const NEWS = inOrder(Object.fromEntries(notes.keys().map((path) => [path, notes(path) as Note])));
+const allTold = () => keep("told", JSON.stringify(NEWS.map(({ id }) => id)));
 /** The opening is over by then, and someone who came for something else has gone on with it. */
 const CALM = 2_000;
 
@@ -37,31 +39,28 @@ export function TellWhatsNew({ me }: { me: Me }) {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (!joined) void allTold().catch(() => {});
+    if (!joined) allTold();
   }, [joined]);
   useEffect(() => {
     if (!calm || done) return;
-    let late = false;
-    const timer = setTimeout(async () => {
-      const releases = await loadSecret(TOLD).then(untold).catch(() => []);
-      if (late || heldRepayment(me.id)) return;
+    const timer = setTimeout(() => {
+      if (heldRepayment(me.id)) return;
       setDone(true);
-      if (!releases.length) return;
+      const news = untold(NEWS, readKept("told"));
+      if (!news.length) return;
       // Kept first, so that it can never come back at each start.
-      await allTold().then(() => present((close) => <Window releases={releases} onClose={close} />)).catch(() => {});
+      allTold();
+      present((close) => <Window news={news} onClose={close} />);
     }, CALM);
-    return () => {
-      late = true;
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [calm, done, me.id]);
   return null;
 }
 
-/** Everything that was told so far, with the change that was tapped in view. */
-export const showWhatsNew = (picked?: Change) => present((close) => <Everything picked={picked} onClose={close} />);
+/** Everything that was told so far, with the one that was tapped in view. */
+export const showWhatsNew = (picked?: News) => present((close) => <Everything picked={picked} onClose={close} />);
 
-const Tag = ({ kind }: Pick<Change, "kind">) => {
+const Tag = ({ kind }: Pick<Note, "kind">) => {
   const colors = useColors();
   const fresh = kind === "new";
   return (
@@ -72,7 +71,7 @@ const Tag = ({ kind }: Pick<Change, "kind">) => {
 };
 
 /** The small window after an update. Each line opens its details, and closing them leads back here. */
-function Window({ releases, onClose }: { releases: Release[]; onClose: () => void }) {
+function Window({ news, onClose }: { news: News[]; onClose: () => void }) {
   const colors = useColors();
   const { height } = useWindowDimensions();
   return (
@@ -83,21 +82,21 @@ function Window({ releases, onClose }: { releases: Release[]; onClose: () => voi
             What's new
           </Text>
           <ScrollView bounces={false} style={{ maxHeight: height * 0.5 }}>
-            {releases.flatMap(({ changes }) => changes).map((change) => (
+            {news.map((one) => (
               <Pressable
-                key={change.title}
+                key={one.id}
                 accessibilityRole="button"
                 accessibilityHint="Opens the details"
                 onPress={() => {
                   feel.tap();
-                  showWhatsNew(change);
+                  showWhatsNew(one);
                 }}
                 style={({ pressed }) => [styles.line, pressed && { backgroundColor: "rgba(232, 85, 0, 0.1)" }]}
               >
-                <IconBadge icon={change.icon} size={46} />
+                <IconBadge icon={one.icon} size={46} />
                 <View style={styles.words}>
-                  <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "600", color: colors.ink }}>{change.title}</Text>
-                  <Tag kind={change.kind} />
+                  <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "600", color: colors.ink }}>{one.title}</Text>
+                  <Tag kind={one.kind} />
                 </View>
                 <Forward color={colors.mine} />
               </Pressable>
@@ -110,36 +109,36 @@ function Window({ releases, onClose }: { releases: Release[]; onClose: () => voi
   );
 }
 
-function Everything({ picked, onClose }: { picked?: Change; onClose: () => void }) {
+function Everything({ picked, onClose }: { picked?: News; onClose: () => void }) {
   const colors = useColors();
   const scroller = useRef<ScrollViewInstance>(null);
   return (
     <Drawer title="What's new" onClose={onClose} scroller={scroller}>
-      {RELEASES.flatMap(({ id, date, changes }) => [
-        <Text key={id} accessibilityRole="header" style={[styles.day, { color: colors.soft }]}>
+      {[...Map.groupBy(NEWS, ({ date }) => date)].flatMap(([date, news]) => [
+        <Text key={date} accessibilityRole="header" style={[styles.day, { color: colors.soft }]}>
           {formatDay(new Date(`${date}T12:00`))}
         </Text>,
-        ...changes.map((change) => (
+        ...news.map((one) => (
           <View
-            key={`${id} ${change.title}`}
+            key={one.id}
             onLayout={(event) => {
-              if (change !== picked) return;
+              if (one !== picked) return;
               const { y } = event.nativeEvent.layout;
               // The page knows how long it is only after this.
               requestAnimationFrame(() => scroller.current?.scrollTo({ y: y - 4, animated: false }));
             }}
-            style={[sheet, styles.change, change === picked && { borderWidth: 2, borderColor: colors.brand }]}
+            style={[sheet, styles.change, one === picked && { borderWidth: 2, borderColor: colors.brand }]}
           >
             <View style={styles.head}>
-              <IconBadge icon={change.icon} size={52} />
+              <IconBadge icon={one.icon} size={52} />
               <View style={styles.words}>
                 <Text accessibilityRole="header" style={{ fontSize: 20, lineHeight: 26, fontWeight: "700", color: colors.ink }}>
-                  {change.title}
+                  {one.title}
                 </Text>
-                <Tag kind={change.kind} />
+                <Tag kind={one.kind} />
               </View>
             </View>
-            {change.text.map((part) => (
+            {one.text.map((part) => (
               <Text key={part} style={{ fontSize: 17, lineHeight: 25, color: colors.ink }}>
                 {part}
               </Text>

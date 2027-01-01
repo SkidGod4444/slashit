@@ -1,29 +1,24 @@
 import type { GroupIcon } from "@slashit/core";
 
-export type Change = { kind: "new" | "fixed"; icon: GroupIcon; /** All that most people read. */ title: string; /** One string for each paragraph. */ text: string[] };
-export type Release = { /** One more than the one before. */ id: number; /** The day it was sent. */ date: string; changes: Change[] };
+/** What is in a file of src/whats-new. Each pull request that people notice brings one. */
+export type Note = { kind: "new" | "fixed"; icon: GroupIcon; /** All that most people read. */ title: string; /** One for each paragraph. */ text: string[] };
+export type News = Note & { /** The name of its file: the day and a few words. */ id: string; date: string };
 
-/** What people notice of each update, newest first. Write it before you send one, in words that need no knowledge of the app's code. */
-export const RELEASES: Release[] = [
-  {
-    id: 1,
-    date: "2027-01-01",
-    changes: [
-      {
-        kind: "new",
-        icon: "coin",
-        title: "All your totals on one page",
-        text: ["See what you spent, what you owe, what friends owe you and what is adjusted. Look at everything, or at one day, week, month or year.", "Each friend is there with their part. Tap one to see every payment between you.", "To open it, tap “See more” on Home."],
-      },
-      {
-        kind: "fixed",
-        icon: "party",
-        title: "2026 is back on Home",
-        text: ["After New Year, Home showed only January. Payments from 2026 looked gone, also the unpaid ones. Nothing was lost.", "Now Home starts with all payments. Tap a bar to see only that month."],
-      },
-    ],
-  },
-];
+/** An app that has never told anything says only this many. */
+const FIRST = 3;
 
-/** What someone has not been told yet. An app that has never told anything says only what came last. */
-export const untold = (told: string | null, releases = RELEASES): Release[] => (told === null ? releases.slice(0, 1) : releases.filter(({ id }) => id > Number(told)));
+/** The newest day first, and on each day what is new before what is fixed. */
+export const inOrder = (files: Record<string, Note>): News[] =>
+  Object.entries(files)
+    .map(([path, note]) => {
+      const id = path.replace(/^.*\/|\.json$/g, "");
+      return { ...note, id, date: id.slice(0, 10) };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.kind.localeCompare(a.kind) || a.id.localeCompare(b.id));
+
+/** What someone has not been told yet. `told` is what was kept on the phone. */
+export function untold(news: News[], told: string | null): News[] {
+  if (told === null) return news.slice(0, FIRST);
+  const known: string[] = JSON.parse(told);
+  return news.filter(({ id }) => !known.includes(id));
+}
