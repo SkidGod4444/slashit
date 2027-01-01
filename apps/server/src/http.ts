@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me, settlementSchema } from "@slashit/core";
+import { answerSchema, byUsernameSchema, laterSchema, loanSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me, settlementSchema } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -10,6 +10,7 @@ import { writeLinks, type Files } from "./files";
 import { changeCode, createGroup, deleteGroup, getGroup, getGroupSpending, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
 import { getHistory } from "./history";
 import { endVotes, voteOut } from "./leaving";
+import { answerAny, answerLoan, askLater, askLoan, dropLoan, endLoans, getLoan, sentLoan } from "./loans";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
@@ -19,7 +20,7 @@ import { keepReceipt, repay, repaymentOptions } from "./repayments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { findSame } from "./same";
 import { endTransfers, settleGroup } from "./settlement";
-import { answerNotice, setAgreed, setSettled } from "./shares";
+import { setAgreed, setSettled } from "./shares";
 import { endSilence } from "./silence";
 import { saveTelemetry } from "./telemetry";
 import { freeIdeas, isFree, search, setUsername, usernameHeldBy } from "./usernames";
@@ -124,6 +125,20 @@ const routes: Route[] = [
   { method: "DELETE", path: path("/balances/([pu]_[0-9a-fA-F-]{36})"), run: (c, me) => unfriend(c.db, me, c.params[0]!, c.now) },
   { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/settle"), run: async (c, me) => settleAll(c.db, me, c.params[0]!, c.now, c.confirms, (await c.body(settleSchema))?.shareIds) },
   { method: "POST", path: path("/balances/([pu]_[0-9a-fA-F-]{36})/answer"), run: async (c, me) => answerClaims(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
+  { method: "POST", path: path("/loans"), run: async (c, me) => askLoan(c.db, me, await c.body(loanSchema), c.now) },
+  { method: "GET", path: path("/loans/:id"), run: (c, me) => getLoan(c.db, me, c.params[0]!) },
+  { method: "DELETE", path: path("/loans/:id"), run: (c, me) => dropLoan(c.db, me, c.params[0]!, c.now) },
+  {
+    method: "POST", path: path("/loans/:id/answer"),
+    run: async (c, me) => {
+      const { yes } = await c.body(answerSchema);
+      const next = await answerLoan(c.db, me, c.params[0]!, yes, c.now);
+      return "paymentId" in next ? getPayment(c.db, me, next.paymentId, c.now) : yes ? getLoan(c.db, me, next.loanId) : undefined;
+    },
+  },
+  { method: "POST", path: path("/loans/:id/sent"), run: (c, me) => sentLoan(c.db, me, c.params[0]!, c.now) },
+  // This loan is there already, so it goes by the ID of its payment.
+  { method: "POST", path: path("/loans/:id/later"), run: async (c, me) => askLater(c.db, me, c.params[0]!, (await c.body(laterSchema)).dueOn, c.now) },
   { method: "POST", path: path("/payments/same"), run: async (c, me) => ({ same: await findSame(c.db, me, await c.body(sameSchema, 256 * 1024).then((paid) => ({ ...paid, amountPaise: paid.amountPaise ?? 0 }))) }) },
   { method: "GET", path: path("/payments/by-ref/(\\d{12})"), run: (c, me) => findByRef(c.db, me, c.params[0]!) },
   {
@@ -146,7 +161,7 @@ const routes: Route[] = [
   { method: "POST", path: path("/shares/:id/agreed"), run: async (c, me) => getPayment(c.db, me, await setAgreed(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now), c.now) },
   { method: "GET", path: path("/notices"), run: (c, me) => listNotices(c.db, me, c.now, c.confirms) },
   { method: "POST", path: path("/notices/seen"), run: async (c, me) => markSeen(c.db, me, c.now, (await c.body(seenSchema))?.ids) },
-  { method: "POST", path: path("/notices/:id/answer"), run: async (c, me) => answerNotice(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
+  { method: "POST", path: path("/notices/:id/answer"), run: async (c, me) => answerAny(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/notices/settings"), run: async (c, me) => saveNoticeSettings(c.db, me, await c.body(noticeSettingsSchema)) },
   { method: "PUT", path: path("/devices"), run: async (c, me, sessionId) => saveDevice(c.db, me, sessionId, (await c.body(deviceSchema)).token, c.confirms) },
   // Signing out happens at Clerk. Before that the app says that this phone should not be reached any more.
@@ -172,7 +187,8 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
     const answers = await endSilence(db, at);
     const transfers = await endTransfers(db, at);
     const votes = await endVotes(db, at);
-    return (await hasUnsent(db, at)) || answers || transfers || votes;
+    const loans = await endLoans(db, at);
+    return (await hasUnsent(db, at)) || answers || transfers || votes || loans;
   };
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)

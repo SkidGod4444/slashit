@@ -11,8 +11,8 @@ import { leaveNotice } from "./notices";
 import { checkPeople, joined, nameOf } from "./people";
 import { reserveReference } from "./repayments";
 import { findSame } from "./same";
-import { groupMembers, groups, notices, payments, people, readings, shares, users } from "./schema";
-import { claimOf, settledBy } from "./shares";
+import { groupMembers, groups, loanRequests, notices, payments, people, readings, shares, users } from "./schema";
+import { claimOf, loanOf, settledBy } from "./shares";
 
 export type PaymentFields = {
   amountPaise: number;
@@ -60,15 +60,26 @@ export async function createPayment(db: Db, me: Me, id: string, fields: PaymentF
   return getPayment(db, me, id, now);
 }
 
+/** What a loan is called when nobody said what it is for. */
+export const UNNAMED_LOAN = "Loan";
+/** An older app shows a loan as any other payment, and offers more than can be done with it. */
+const isLoan = (why: string) => new HttpError(409, "loan", why);
+
 export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
     if (fields.upiRef) await reserveReference(tx, me, fields.upiRef);
     // Not a full lock: a friend who marks a share as paid right now holds that share and leaves a notice about this payment, and the two would wait for each other.
-    const [current] = await tx.select({ groupId: payments.groupId, given: payments.given, groupCredit: payments.groupCredit }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
+    const [current] = await tx.select({ groupId: payments.groupId, given: payments.given, groupCredit: payments.groupCredit, dueOn: payments.dueOn }).from(payments).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).for("no key update");
     if (!current) throw notFound();
     await checkEdit(tx, id, current.groupCredit);
     // An older app does not know what it is, and must not change that by accident.
     const input: Known = { ...fields, given: fields.given ?? (current.given && canBeGiven(fields)) };
+    const before = await sharesOf(tx, id);
+    if (current.dueOn) {
+      const same = canBeGiven(input) && !input.given && before.get(input.shares[0]!.personId)?.paise === input.amountPaise;
+      if (!same) throw isLoan("You both agreed on this loan, so only its note can change. You can also delete it");
+      input.note ??= UNNAMED_LOAN;
+    }
     await checkPeople(tx, me, input.shares, id);
     const groupId = await groupFor(tx, me, input.groupId, current.groupId);
     if (input.upiRef) {
@@ -76,7 +87,6 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
       if (other) throw await duplicate(tx, me, input.upiRef);
     }
     await tx.update(payments).set({ groupId, ...columns(input), updatedAt: sql`now()` }).where(eq(payments.id, id));
-    const before = await sharesOf(tx, id);
     await saveShares(tx, me, id, input, now);
     await tellFriends(tx, me, id, input, before, now);
   });
@@ -85,7 +95,7 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
 
 /** The payer says later what it was for. Nothing else changes with it, so nobody is asked again whether their share is right. */
 export async function setNote(db: Db, me: Me, id: string, note: string | null, now: Date): Promise<Payment> {
-  const changed = await db.update(payments).set({ note, updatedAt: sql`now()` }).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ id: payments.id });
+  const changed = await db.update(payments).set({ note: note ?? sql`CASE WHEN ${payments.dueOn} IS NOT NULL THEN ${UNNAMED_LOAN} END`, updatedAt: sql`now()` }).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ id: payments.id });
   if (!changed.length) throw notFound();
   return getPayment(db, me, id, now);
 }
@@ -93,9 +103,10 @@ export async function setNote(db: Db, me: Me, id: string, note: string | null, n
 /** Either of the two says whether it was money given or a bill. No balance changes with it, so nobody has to confirm it. */
 export async function setGiven(db: Db, me: Me, id: string, given: boolean, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
-    const [found] = await tx.select({ payerId: payments.payerId, groupCredit: payments.groupCredit, amountPaise: payments.amountPaise, groupId: payments.groupId }).from(payments).where(eq(payments.id, id)).for("no key update");
+    const [found] = await tx.select({ payerId: payments.payerId, groupCredit: payments.groupCredit, amountPaise: payments.amountPaise, groupId: payments.groupId, dueOn: payments.dueOn }).from(payments).where(eq(payments.id, id)).for("no key update");
     const split = found ? [...(await sharesOf(tx, id)).values()] : [];
     if (!found || (found.payerId !== me.id && !split.some((share) => share.userId === me.id))) throw notFound();
+    if (found.dueOn) throw isLoan("This is a loan, so it is given back");
     await checkEdit(tx, id, found.groupCredit);
     if (given && !canBeGiven({ ...found, shares: split.map((share) => ({ amountPaise: share.paise })) })) throw new HttpError(400, "invalid", "This was split, so it is a bill");
     await tx.update(payments).set({ given, updatedAt: sql`now()` }).where(eq(payments.id, id));
@@ -126,7 +137,7 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
   const image = await db.transaction(async (tx) => {
     const mine = and(eq(payments.id, id), eq(payments.payerId, me.id));
     // As when it is changed: whoever is marking a share as paid right now goes first.
-    const [gone] = await tx.select({ groupCredit: payments.groupCredit, note: payments.note, payee: payments.payee, given: payments.given, image: payments.image }).from(payments).where(mine).for("no key update");
+    const [gone] = await tx.select({ groupCredit: payments.groupCredit, note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, image: payments.image }).from(payments).where(mine).for("no key update");
     if (!gone) throw notFound();
     await checkEdit(tx, id, gone.groupCredit);
     const split = await sharesOf(tx, id);
@@ -134,7 +145,7 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
     await tx.delete(notices).where(eq(notices.paymentId, id));
     await logged(tx, me.id, now, eq(shares.paymentId, id), () => tx.delete(payments).where(mine), { deleted: true });
     for (const { id: shareId, userId, paise } of split.values())
-      await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} deleted a payment`, text: `${titleOf(gone)}. ${gone.given ? "It was" : "Your share was"} ${formatRupees(paise)}` }), { shareIds: [shareId] });
+      await leaveNotice(tx, me, userId, "splits", null, now, (name) => ({ title: `${name} deleted a payment`, text: `${titleOf(gone)}. ${gone.given || gone.dueOn ? "It was" : "Your share was"} ${formatRupees(paise)}` }), { shareIds: [shareId] });
     return gone.image;
   });
   await removePicture(files, "image", image);
@@ -219,10 +230,13 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
   const owes = rows.some((row) => row.userId === me.id);
   const cuts = mine || owes ? await cutsWith(db, me) : new Map<string, number>();
   const ended = imageEnded(rows.map(({ share }) => share), now);
+  const { loan } = loanOf(payment);
+  const [later] = loan ? await db.select({ id: loanRequests.id, dueOn: loanRequests.dueOn, fromId: loanRequests.fromId }).from(loanRequests).where(and(eq(loanRequests.paymentId, id), eq(loanRequests.state, "asked"))) : [];
   return {
     id: payment.id,
     title: titleOf(payment),
     given: payment.given,
+    ...(loan ? { loan: { ...loan, ...(later ? { later: { id: later.id, dueOn: later.dueOn, mine: later.fromId === me.id } } : {}) } } : {}),
     ...(payment.groupCredit || rows.some(({ share }) => share.heldPaise || share.groupPaidPaise) ? { groupLocked: true } : {}),
     amountPaise: payment.amountPaise,
     payee: payment.payee,

@@ -4,9 +4,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { cutsOf } from "./cut";
 import type { Db } from "./db";
 import { notFound } from "./errors";
+import { loansWith } from "./loans";
 import { joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
-import { claimOf, markPaid, markUnpaid, settledBy } from "./shares";
+import { claimOf, loanOf, markPaid, markUnpaid, settledBy } from "./shares";
 
 /** `userId` is the account on the other side, if any. It stays on the server. */
 type Entry = Omit<Friend, "netPaise" | "restPaise" | "openCount" | "lastPaidAt"> & { disputed: boolean; connected: boolean; userId: string | null; upiId: string | null; totalPaise: number; taken?: { splitAt: string; disputed: boolean }; /** Only for the activity. */ said?: Said; item: BalanceItem };
@@ -56,6 +57,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
     groupId: payment.groupId,
     group,
     given: payment.given,
+    ...loanOf(payment),
     settledAt: share.settledAt?.toISOString() ?? null,
     settledBy: settledBy(me, share, settlerName),
     claim: claimOf(me, share, settlerName),
@@ -99,7 +101,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
     })),
   ].sort((a, b) => b.item.paidAt.localeCompare(a.item.paidAt) || a.item.shareId.localeCompare(b.item.shareId));
   const open = all.filter(({ item }) => !item.settledAt);
-  const cuts = cutsOf(open.map(({ userId, item: { shareId, groupId, paidAt, amountPaise, direction, given = false, cutPaise = 0, claim } }) => ({ reserved: claim?.group, shareId, groupId: groupId ?? null, userId, paidAt, given, paise: (direction === "owed" ? 1 : -1) * (amountPaise - cutPaise) })));
+  const cuts = cutsOf(open.map(({ userId, item: { shareId, groupId, paidAt, amountPaise, direction, given = false, loan, cutPaise = 0, claim } }) => ({ reserved: claim?.group || loan?.adjusts === false, shareId, groupId: groupId ?? null, userId, paidAt, given, paise: (direction === "owed" ? 1 : -1) * (amountPaise - cutPaise) })));
   for (const { item } of open) item.cutPaise = (item.cutPaise ?? 0) + (cuts.get(item.shareId) ?? 0);
   return all;
 }
@@ -123,7 +125,7 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
     const items = group.map((entry) => entry.item);
     const openCount = items.filter((i) => !i.settledAt).length;
     // Someone who is no friend any more comes back only if a payment with them is marked as not paid after all.
-    return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), openCount, lastPaidAt: item.paidAt }] : [];
+    return openCount || group.some((entry) => entry.connected) ? [{ ...friend, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), ...apart(items), openCount, lastPaidAt: item.paidAt }] : [];
   });
   friends.sort((a, b) => Number(b.openCount > 0) - Number(a.openCount > 0) || Math.abs(b.netPaise) - Math.abs(a.netPaise));
   // Friends without a payment come after the others.
@@ -134,11 +136,18 @@ export async function getBalances(db: Db, me: Me): Promise<Balances> {
   return { owedPaise: total(1), owePaise: total(-1), friends };
 }
 
+/** The loans that bills do not change, and that nobody says are paid. They are paid on their own, whatever else there is. */
+function apart(items: BalanceItem[]): Pick<Friend, "apart"> {
+  const loans = items.filter((item) => item.loan?.adjusts === false && !item.settledAt && !item.claim);
+  const sum = (direction: BalanceItem["direction"]) => loans.reduce((total, item) => total + (item.direction === direction ? item.amountPaise : 0), 0);
+  return loans.length ? { apart: { owePaise: sum("owe"), owedPaise: sum("owed") } } : {};
+}
+
 /** Every payment I am part of, newest first, with my own part of it and who is on the other side. */
 export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
   const all = await entries(db, me, true);
   const list = [...Map.groupBy(all, (entry) => entry.item.paymentId).values()];
-  const kinds = kindsOf(list.map(([first]) => (first!.item.given ? { note: null, payee: null } : first!.said!)), [me.name, ...new Set(all.map((entry) => entry.name))]);
+  const kinds = kindsOf(list.map(([first]) => (first!.item.given || first!.item.loan ? { note: null, payee: null } : first!.said!)), [me.name, ...new Set(all.map((entry) => entry.name))]);
   return list.map((group, i) => {
     const { item, totalPaise } = group[0]!;
     const spentOn = kinds[i]!;
@@ -152,14 +161,19 @@ export async function getActivity(db: Db, me: Me): Promise<Activity[]> {
       paidAt: item.paidAt,
       kind: given ? "given" : "taken",
       totalPaise,
-      minePaise: given ? totalPaise - shared : item.given ? 0 : shared,
+      minePaise: given ? totalPaise - shared : item.given || item.loan ? 0 : shared,
       given: item.given,
+      ...(item.loan ? { loan: item.loan } : {}),
       friends: group.map((entry) => ({ key: entry.key, name: entry.name, amountPaise: entry.item.amountPaise, settled: entry.item.settledAt !== null, claimed: entry.item.claim !== null, cutPaise: entry.item.cutPaise ?? 0 })),
     };
   });
 }
 
-export const getFriend = async (db: Db, me: Me, key: FriendKey): Promise<FriendDetail> => (await findFriend(db, me, key)).friend;
+export async function getFriend(db: Db, me: Me, key: FriendKey): Promise<FriendDetail> {
+  const { friend, userId } = await findFriend(db, me, key);
+  const loans = userId ? await loansWith(db, me, userId) : undefined;
+  return loans ? { ...friend, loans } : friend;
+}
 
 export async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ friend: FriendDetail; userId: string | null }> {
   const [kind, id] = [key.slice(0, 2), key.slice(2)];
@@ -175,7 +189,7 @@ export async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ frie
     const { item, disputed, upiId, totalPaise, userId, taken, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
     // Their UPI ID is only needed, and only shown, when there is something to pay them for.
-    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), items }, userId };
+    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), ...apart(items), items }, userId };
   }
   if (kind === "u_") throw notFound();
   const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, photo, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));

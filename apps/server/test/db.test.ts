@@ -70,6 +70,8 @@ test("everything can be copied into an empty database, and only into an empty on
   await t.db.insert(schema.notices).values({ userId: asha.me.id, kind: "paid", title: "Rahul says they paid you", text: "Did it arrive?", groupId: group.id, transferId: sent!.id, createdAt: t.clock.now });
   const [vote] = await t.db.insert(schema.groupVotes).values({ groupId: group.id, userId: rahul.me.id, yes: [asha.me.id], createdAt: t.clock.now }).returning();
   await t.db.insert(schema.notices).values({ userId: rahul.me.id, kind: "splits", title: "Flat may take you out", text: "Settle up to stay", groupId: group.id, voteId: vote!.id, createdAt: t.clock.now });
+  const [asked] = await t.db.insert(schema.loanRequests).values({ id: crypto.randomUUID(), fromId: rahul.me.id, toId: asha.me.id, amountPaise: 150000, dueOn: "2027-01-15", adjusts: true, changedAt: t.clock.now, createdAt: t.clock.now }).returning();
+  await t.db.insert(schema.notices).values({ userId: asha.me.id, kind: "splits", title: "Rahul asks to borrow ₹1,500", text: "Until 15 January", loanId: asked!.id, createdAt: t.clock.now });
   const copy = await openLocal();
   const all = (db: Db) => Promise.all(tables.map((table) => db.select().from(table)));
   const before = await all(t.db);
