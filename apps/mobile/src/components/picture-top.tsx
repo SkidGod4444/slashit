@@ -1,4 +1,3 @@
-import { formatRupees } from "@slashit/core";
 import type { ComponentProps } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { Text } from "./text";
@@ -7,7 +6,7 @@ import { useColors } from "./theme";
 export const COIN = require("../../assets/images/opening/coin.png");
 
 /** The top of every picture that SlashIt makes. What follows lies over its lower edge, in `onTop`. */
-export function PictureTop({ heading, paise, onReady }: { /** Like "You owe Asha". */ heading: string; paise: number; /** The coin is there, so a picture can be taken. */ onReady: () => void }) {
+export function PictureTop({ heading, figure, onReady }: { /** Like "You owe Asha". */ heading: string; figure: string; /** The coin is there, so a picture can be taken. */ onReady: () => void }) {
   const colors = useColors();
   return (
     <View style={[styles.top, { backgroundColor: colors.brand }]}>
@@ -16,7 +15,9 @@ export function PictureTop({ heading, paise, onReady }: { /** Like "You owe Asha
         <Words style={{ fontSize: 20, fontWeight: "700", color: "#FFFFFF" }}>SlashIt</Words>
       </View>
       <Words style={{ fontSize: 20, lineHeight: 26, fontWeight: "600", color: "#FFFFFF" }}>{heading}</Words>
-      <Words style={styles.figure}>{formatRupees(paise)}</Words>
+      <Words numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
+        {figure}
+      </Words>
     </View>
   );
 }

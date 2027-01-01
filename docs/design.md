@@ -256,6 +256,11 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - "Add payment" offers a photo, a screenshot or typing the amount, each with an icon. It shrinks to a plus sign while the list scrolls down.
 - Swiping an unpaid payment to the left says that everything still open between the user and their friends in it is paid. Pulling the list down reloads it.
 - **After an update,** a small window on Home says once what is new and what is fixed. Each pull request brings its own note in `apps/mobile/src/whats-new`, and GitHub refuses one without. It is a file and not the text of the pull request, because that can still be edited after the merge, and nobody would look at it again before it is on every phone. The phone remembers which notes it has shown. Tapping a line brings up a page from the bottom with the details, which can be pulled down again. It waits until nothing else is going on: no screenshot, question or payment being filled in. Whoever skipped an update hears of both, and someone who has just signed up of none. "What's new" in Settings has all of it.
+- **Last month, to share.** In the first 7 days of a month, a card at the top has the month before: what you spent, how many splits you had, and the biggest one by your own part (`recapOf` in `packages/core`, `components/last-month.tsx`). The sums are those of Home. Money given and loans are not in them.
+  - It opens from the bottom, looks as the picture will, and one tap hands that to the phone's own share menu. There is no other way to Instagram without native code.
+  - **Amounts are shown, and a switch takes all of them off** (the owner's choice). The number of splits is the headline then.
+  - **Nothing on it was typed by anyone,** because pictures get forwarded, and a title such as "Payment to Rahul" is a name. So the biggest one says only what kind it was, and nothing if that is not known.
+  - With fewer than 3 splits there is no card (also the owner's choice). It goes away once it is opened or closed, which the phone remembers for each account.
 - **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: pick a screenshot, type an amount, or add a friend or a group.
 
 ### Look

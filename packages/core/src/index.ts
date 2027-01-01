@@ -9,6 +9,7 @@ export * from "./api";
 export * from "./kind";
 export * from "./spending";
 export * from "./activity";
+export * from "./recap";
 export * from "./calendar";
 export * from "./invite";
 export * from "./pay";

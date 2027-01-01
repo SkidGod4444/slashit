@@ -27,7 +27,7 @@ export function OwedPicture({ owed, onDrawn }: { owed: Owed; onDrawn: OnDrawn })
   return (
     <Drawn ready={coin} onDrawn={onDrawn}>
       <View style={{ backgroundColor: colors.background }}>
-        <PictureTop heading={heading} paise={paise} onReady={() => setCoin(true)} />
+        <PictureTop heading={heading} figure={formatRupees(paise)} onReady={() => setCoin(true)} />
         <View style={[onTop, styles.sheet, { backgroundColor: colors.card }]}>
           {lines.map((row, i) => (
             <View key={i} style={[styles.row, i ? { borderTopWidth: 1, borderTopColor: colors.line } : null]}>
