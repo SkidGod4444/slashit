@@ -4,6 +4,7 @@ import { feel } from "../lib/haptics";
 import { Face, type Someone } from "./faces";
 import { Forward, Tick } from "./icons";
 import { SmallButton } from "./small-button";
+import { SnowCap } from "./snow-cap";
 import { Text, TextInput } from "./text";
 import { sheet, useColors } from "./theme";
 import { Toggle } from "./toggle";
@@ -20,13 +21,16 @@ export function Card({ title, marked, help, error, children }: { title?: string;
         </Text>
       ) : null}
       {rows.length ? (
-        <View style={[sheet, styles.card, marked ? { borderColor: colors.bar } : null]}>
-          {rows.map((row, i) => (
-            <Fragment key={i}>
-              {i ? <View style={[styles.line, { backgroundColor: colors.line }]} /> : null}
-              {row}
-            </Fragment>
-          ))}
+        <View>
+          <View style={[sheet, styles.card, marked ? { borderColor: colors.bar } : null]}>
+            {rows.map((row, i) => (
+              <Fragment key={i}>
+                {i ? <View style={[styles.line, { backgroundColor: colors.line }]} /> : null}
+                {row}
+              </Fragment>
+            ))}
+          </View>
+          <SnowCap radius={26} />
         </View>
       ) : null}
       {error || help ? (

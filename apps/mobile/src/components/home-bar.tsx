@@ -1,8 +1,8 @@
 import { useRouter } from "expo-router";
-import { Image, StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View, type ImageStyle, type StyleProp } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNotices } from "../lib/notices";
-import { WINTER } from "../lib/season";
+import { useWinter } from "../lib/season";
 import { useMe } from "../lib/session";
 import { Face } from "./faces";
 import { Glass } from "./glass";
@@ -13,7 +13,10 @@ import { useColors } from "./theme";
 import { barStyles } from "./title-bar";
 import { WordsButton } from "./words";
 
-export const MARK = WINTER ? require("../../assets/images/winter/mark.png") : require("../../assets/images/mark.png");
+const MARK = require("../../assets/images/mark.png");
+const SNOWY = require("../../assets/images/winter/mark.png");
+/** The logo, with snow on it in winter. */
+export const Mark = ({ style }: { style: StyleProp<ImageStyle> }) => <Image source={useWinter() ? SNOWY : MARK} fadeDuration={0} style={style} />;
 
 /** Home's bar: the logo on the left, and what the words mean, what is new and you on the right. */
 export function HomeBar() {
@@ -26,7 +29,7 @@ export function HomeBar() {
   return (
     <View pointerEvents="box-none" style={[barStyles.bar, { top }]}>
       <Glass style={styles.logo}>
-        <Image source={MARK} fadeDuration={0} style={styles.mark} />
+        <Mark style={styles.mark} />
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.name, { color: colors.ink }]}>
           SlashIt
         </Text>

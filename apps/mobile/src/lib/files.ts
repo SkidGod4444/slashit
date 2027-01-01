@@ -40,7 +40,7 @@ export async function readPicture(uri: string): Promise<ArrayBuffer | null> {
 }
 
 /** What still has to be done or answered, and outlives the app being closed: splits that are not saved yet, a repayment that nobody has confirmed, screenshots of repayments that are not sent yet, when reminders come, what was told after an update, and the last month that was looked at. */
-export type Kept = "waiting-splits" | "repayment" | "receipts" | "reminders" | "told" | "recap";
+export type Kept = "waiting-splits" | "repayment" | "receipts" | "reminders" | "told" | "recap" | "winter";
 const kept = (name: Kept) => new File(Paths.document, `${name}.json`);
 export function keep(name: Kept, text: string | null) {
   const file = kept(name);

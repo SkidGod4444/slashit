@@ -1,9 +1,11 @@
 import { useRef, type ComponentProps } from "react";
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { useWinter } from "../lib/season";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
 const HALVES = [require("../../assets/images/opening/half-top.png"), require("../../assets/images/opening/half-bottom.png")];
+const SNOW = [require("../../assets/images/opening/snow-top.png"), require("../../assets/images/opening/snow-bottom.png")];
 
 /** Calls `onAll` once it was called this many times itself: once for each thing in a picture that has to load. */
 export function useAll(count: number, onAll?: () => void): () => void {
@@ -14,15 +16,18 @@ export function useAll(count: number, onAll?: () => void): () => void {
   };
 }
 
-/** The coin from the logo, in two halves. */
+/** The coin from the logo, in two halves, with snow on them in winter. */
 export function CutCoin({ size, style, onReady }: { size: number; style?: StyleProp<ViewStyle>; onReady?: () => void }) {
-  const loaded = useAll(HALVES.length, onReady);
+  const pictures = useWinter() ? [HALVES, SNOW] : [HALVES];
+  const loaded = useAll(pictures.length * HALVES.length, onReady);
   return (
     <View style={[{ width: size, height: size }, style]}>
-      {HALVES.map((half, i) => {
-        const side = i ? 1 : -1;
-        return <Image key={i} source={half} fadeDuration={0} onLoadEnd={loaded} style={{ position: "absolute", left: side * size * -0.0405, top: side * size * 0.0912, width: size, height: size }} />;
-      })}
+      {pictures.flatMap((halves, over) =>
+        halves.map((half, i) => {
+          const side = i ? 1 : -1;
+          return <Image key={`${over}${i}`} source={half} fadeDuration={0} onLoadEnd={loaded} style={{ position: "absolute", left: side * size * -0.0405, top: side * size * 0.0912, width: size, height: size }} />;
+        }),
+      )}
     </View>
   );
 }

@@ -38,6 +38,15 @@ export const Phone = ({ color }: IconProps) => (
     <View style={[styles.chin, { backgroundColor: color }]} />
   </View>
 );
+/** Winter. */
+export const Snowflake = ({ color }: IconProps) => (
+  <View style={styles.flake}>
+    {[0, 60, 120].map((turn) => (
+      <View key={turn} style={[styles.ray, { backgroundColor: color, transform: [{ rotate: `${turn}deg` }] }]} />
+    ))}
+    <View style={[styles.core, { borderColor: color }]} />
+  </View>
+);
 /** What happened before. */
 export const Clock = ({ color }: IconProps) => (
   <View style={[styles.clock, { borderColor: color }]}>
@@ -85,6 +94,9 @@ export const Turn = ({ color }: IconProps) => (
 );
 
 const styles = StyleSheet.create({
+  flake: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  ray: { position: "absolute", width: 2.4, height: 22, borderRadius: 1.2 },
+  core: { width: 11, height: 11, borderWidth: 2, borderRadius: 2.5, transform: [{ rotate: "45deg" }] },
   back: { width: 11, height: 11, marginLeft: 4, borderLeftWidth: 2.5, borderBottomWidth: 2.5, borderRadius: 1, transform: [{ rotate: "45deg" }] },
   forward: { width: 8, height: 8, borderRightWidth: 2, borderTopWidth: 2, borderRadius: 1, transform: [{ rotate: "45deg" }] },
   down: { width: 7, height: 7, marginTop: -4, borderRightWidth: 1.8, borderBottomWidth: 1.8, transform: [{ rotate: "45deg" }] },

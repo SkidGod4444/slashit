@@ -11,6 +11,8 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /** True on a page that scrolls. A finger there may be about to scroll, so nothing gives way under it until it has rested for a moment. */
 export const Scrolls = createContext(false);
+/** True on the page that is open, and not on those below it. */
+export const InView = createContext(false);
 const REST = 100;
 
 /** Something to press that gives a little under the finger. */

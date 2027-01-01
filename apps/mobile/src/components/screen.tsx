@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useSharedValue, type SharedValue } from "react-native-reanimated";
@@ -7,7 +8,7 @@ import { Action } from "./action";
 import { ADD_PAYMENT_SPACE } from "./add-payment";
 import { Backdrop } from "./backdrop";
 import { GlassBackdrop } from "./glass";
-import { Scrolls } from "./motion";
+import { InView, Scrolls } from "./motion";
 import { Spinner } from "./spinner";
 import { Text } from "./text";
 import { useColors } from "./theme";
@@ -37,6 +38,9 @@ function useEarlyKeyboard(): number | null {
   return top;
 }
 
+/** Of its own, so that a page is not built again when another one opens or closes above it. */
+const Seen = ({ children }: { children: ReactNode }) => <InView value={useIsFocused()}>{children}</InView>;
+
 /** A page on paper with glass floating over it. Its footer stays in view, and moves up with the keyboard. */
 export function Frame({ title, close, over, float, scrolled, children, footer, busy }: FrameProps) {
   useEffect(() => {
@@ -52,7 +56,9 @@ export function Frame({ title, close, over, float, scrolled, children, footer, b
         <GlassBackdrop style={styles.fill}>
           <Backdrop footer={Boolean(footer)} />
           <Scrolls value={true}>
-            <View style={styles.fill}>{children}</View>
+            <Seen>
+              <View style={styles.fill}>{children}</View>
+            </Seen>
           </Scrolls>
           {footer ? (
             <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>

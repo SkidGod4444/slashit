@@ -15,6 +15,7 @@ import { Broken } from "../components/broken";
 import { COIN, Opening } from "../components/opening";
 import { OverlayHost } from "../components/overlay";
 import { Permissions } from "../components/permissions";
+import { Snowfall } from "../components/snowfall";
 import { useColors } from "../components/theme";
 import { TellWhatsNew } from "../components/whats-new";
 import { DraftProvider } from "../lib/draft";
@@ -84,6 +85,7 @@ function App() {
         </NoticesProvider>
       )}
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
+      <Snowfall started={opened} />
       <KeepNew picture={COIN} color={colors.brand} />
       <Opening ready={ready && !update.wait} updating={update.updating} onOver={open} />
     </>

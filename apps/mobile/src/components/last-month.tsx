@@ -17,6 +17,7 @@ import { Cross } from "./icons";
 import { Press } from "./motion";
 import { present } from "./overlay";
 import { onTop, PictureTop, useAll, Words } from "./picture-top";
+import { SnowCap } from "./snow-cap";
 import { kindIcon, kindName } from "./spending";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
@@ -39,17 +40,20 @@ export function LastMonth({ activity }: { activity: Activity[] }) {
     seen();
   };
   return (
-    <View style={[sheet, styles.card]}>
-      <Press onPress={open} style={styles.open}>
-        <IconBadge icon="party" size={52} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 19, lineHeight: 25, fontWeight: "700", color: colors.ink }}>{`Your ${monthName(recap.month, now)}`}</Text>
-          <Text style={{ fontSize: 15, lineHeight: 21, color: colors.soft }}>See it and share it</Text>
-        </View>
-      </Press>
-      <Press accessibilityLabel="Close" hitSlop={4} onPress={seen} style={styles.close}>
-        <Cross color={colors.mine} />
-      </Press>
+    <View>
+      <View style={[sheet, styles.card]}>
+        <Press onPress={open} style={styles.open}>
+          <IconBadge icon="party" size={52} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 19, lineHeight: 25, fontWeight: "700", color: colors.ink }}>{`Your ${monthName(recap.month, now)}`}</Text>
+            <Text style={{ fontSize: 15, lineHeight: 21, color: colors.soft }}>See it and share it</Text>
+          </View>
+        </Press>
+        <Press accessibilityLabel="Close" hitSlop={4} onPress={seen} style={styles.close}>
+          <Cross color={colors.mine} />
+        </Press>
+      </View>
+      <SnowCap radius={30} />
     </View>
   );
 }
