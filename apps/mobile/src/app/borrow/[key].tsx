@@ -1,13 +1,13 @@
-import { daysToGiveBack, type FriendDetail } from "@slashit/core";
+import { daysToGiveBack } from "@slashit/core";
 import { randomUUID } from "expo-crypto";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/action";
 import { AmountField, useAmount } from "../../components/amount-field";
 import { Card, TextRow, ToggleRow } from "../../components/card";
 import { openDays } from "../../components/date-row";
-import { Loading, Page } from "../../components/screen";
+import { Loading, Message, Page } from "../../components/screen";
 import { Segments } from "../../components/segments";
 import { Text } from "../../components/text";
 import { useColors } from "../../components/theme";
@@ -19,14 +19,19 @@ import { useLoad } from "../../lib/use-load";
 
 /** Asks a friend for money until a day. */
 export default function BorrowScreen() {
-  const { key } = useLocalSearchParams<{ key: string }>();
+  const { key, from } = useLocalSearchParams<{ key: string; /** Home says nothing about a request, so it goes on to the request itself. */ from?: "home" }>();
   const { data, error, reload } = useLoad(() => api.friend(key), key);
-  return data ? <Ask friend={data} /> : <Loading error={error} retry={reload} />;
+  if (!data) return <Loading error={error} retry={reload} />;
+  const { name, personId, loans } = data;
+  const asked = loans?.find((loan) => loan.mine);
+  if (asked) return <Redirect href={{ pathname: "/loan/[id]", params: { id: asked.id } }} />;
+  if (!loans || !personId) return <Message bar="Borrow money" title="Add each other first" text={`You can ask ${name} once you have both added each other on SlashIt.`} />;
+  return <Ask name={name} personId={personId} fromHome={from === "home"} />;
 }
 
 type When = "week" | "first" | "day";
 
-function Ask({ friend: { name, personId } }: { friend: FriendDetail }) {
+function Ask({ name, personId, fromHome }: { name: string; personId: string; fromHome: boolean }) {
   const router = useRouter();
   const colors = useColors();
   const { busy, error, run } = useAction();
@@ -48,9 +53,10 @@ function Ask({ friend: { name, personId } }: { friend: FriendDetail }) {
   const ask = () => {
     if (!amountPaise) return amount.ask();
     void run(async () => {
-      await api.askLoan({ id, personId: personId!, amountPaise, dueOn, note: note.trim(), adjusts });
+      await api.askLoan({ id, personId, amountPaise, dueOn, note: note.trim(), adjusts });
       feel.done();
-      router.back();
+      if (fromHome) router.replace({ pathname: "/loan/[id]", params: { id } });
+      else router.back();
     });
   };
   return (

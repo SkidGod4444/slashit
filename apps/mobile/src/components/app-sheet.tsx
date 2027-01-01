@@ -1,31 +1,44 @@
+import type { Friend } from "@slashit/core";
+import type { ReactNode } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import type { PhoneApp } from "../../modules/handoff";
 import { feel } from "../lib/haptics";
 import { Action } from "./action";
+import { Face } from "./faces";
 import { Glass } from "./glass";
 import { Forward } from "./icons";
 import { present } from "./overlay";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
+type Choice<T> = { key: string; name: string; /** Tells two with the same name apart. */ text?: string | null; picture: ReactNode; value: T };
+type Other = { label: string; onPress: () => void };
+
 /** Lets someone pick one of the apps on their phone. Null when they close it. `other` is a way without any of them. */
-export function pickApp(title: string, apps: PhoneApp[], other?: { label: string; onPress: () => void }): Promise<PhoneApp | null> {
+export const pickApp = (title: string, apps: PhoneApp[], other?: Other) =>
+  pick(title, apps.map((app) => ({ key: app.id, name: app.name, picture: app.icon ? <Image source={{ uri: app.icon }} style={styles.icon} /> : null, value: app })), other);
+
+/** Lets someone pick one of their friends. Null when they close it. */
+export const pickFriend = (title: string, friends: Friend[]) =>
+  pick(title, friends.map((friend) => ({ key: friend.key, name: friend.name, text: friend.username && `@${friend.username}`, picture: <Face name={friend.name} photo={friend.photo} size={44} />, value: friend })));
+
+function pick<T>(title: string, choices: Choice<T>[], other?: Other): Promise<T | null> {
   return new Promise((resolve) => {
     present(
       (close) => {
-        const answer = (app: PhoneApp | null) => {
+        const answer = (value: T | null) => {
           close();
-          resolve(app);
+          resolve(value);
         };
-        return <Apps title={title} apps={apps} onPick={answer} other={other} />;
+        return <Choices title={title} choices={choices} onPick={answer} other={other} />;
       },
       { onDismiss: () => resolve(null) },
     );
   });
 }
 
-function Apps({ title, apps, onPick, other }: { title: string; apps: PhoneApp[]; onPick: (app: PhoneApp | null) => void; other?: { label: string; onPress: () => void } }) {
+function Choices<T>({ title, choices, onPick, other }: { title: string; choices: Choice<T>[]; onPick: (value: T | null) => void; other?: Other }) {
   const colors = useColors();
   const { height } = useWindowDimensions();
   return (
@@ -36,20 +49,27 @@ function Apps({ title, apps, onPick, other }: { title: string; apps: PhoneApp[];
             {title}
           </Text>
           <ScrollView bounces={false} style={{ maxHeight: height * 0.5 }}>
-            {apps.map((app) => (
+            {choices.map(({ key, name, text, picture, value }) => (
               <Pressable
-                key={app.id}
+                key={key}
                 accessibilityRole="button"
                 onPress={() => {
                   feel.tap();
-                  onPick(app);
+                  onPick(value);
                 }}
                 style={({ pressed }) => [styles.app, pressed && { backgroundColor: "rgba(232, 85, 0, 0.1)" }]}
               >
-                {app.icon ? <Image source={{ uri: app.icon }} style={styles.icon} /> : null}
-                <Text numberOfLines={1} style={{ flex: 1, fontSize: 18, fontWeight: "600", color: colors.ink }}>
-                  {app.name}
-                </Text>
+                {picture}
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={{ fontSize: 18, fontWeight: "600", color: colors.ink }}>
+                    {name}
+                  </Text>
+                  {text ? (
+                    <Text numberOfLines={1} style={{ fontSize: 14, color: colors.soft }}>
+                      {text}
+                    </Text>
+                  ) : null}
+                </View>
                 <Forward color={colors.mine} />
               </Pressable>
             ))}
