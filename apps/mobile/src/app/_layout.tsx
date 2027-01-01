@@ -16,6 +16,7 @@ import { COIN, Opening } from "../components/opening";
 import { OverlayHost } from "../components/overlay";
 import { Permissions } from "../components/permissions";
 import { useColors } from "../components/theme";
+import { TellWhatsNew } from "../components/whats-new";
 import { DraftProvider } from "../lib/draft";
 import { NoticesProvider } from "../lib/notices";
 import { permissionsToAsk, type Permission } from "../lib/permissions";
@@ -74,7 +75,7 @@ function App() {
       {!ready || toAsk.length ? null : (
         <NoticesProvider>
           <QuickSplitProvider>
-            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}<Banner /></>}>
+            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}{me ? <TellWhatsNew me={me} /> : null}<Banner /></>}>
               <Navigator me={me} />
             </OverlayHost>
           </QuickSplitProvider>

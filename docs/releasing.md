@@ -46,8 +46,9 @@ By itself, Neon's free plan can go back only 6 hours. So every `bun run deploy` 
 
 ## An update over the internet
 
-1. `bun run update "What changed"`
-2. Phones look for it when the app starts, and when someone comes back after an hour. They use it from the next start.
+1. If people will notice something, write it at the top of `RELEASES` in `apps/mobile/src/lib/whats-new.ts`, with the next `id` and today's date, and merge that. The app shows it once to each person after the update. Without a new `id` it says nothing, which is right for what nobody sees.
+2. `bun run update "What changed"`
+3. Phones look for it when the app starts, and when someone comes back after an hour. They use it from the next start.
 
 The command stops if the change needs a new app. It compares with `apps/mobile/release/slashit.apk`, so that has to be the file that people have.
 

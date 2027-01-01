@@ -230,6 +230,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - Home rounds to whole rupees. The friend and payment screens show the exact amount.
 - "Add payment" offers a photo, a screenshot or typing the amount, each with an icon. It shrinks to a plus sign while the list scrolls down.
 - Swiping an unpaid payment to the left says that everything still open between the user and their friends in it is paid. Pulling the list down reloads it.
+- **After an update,** a small window on Home says once what is new and what is fixed (`apps/mobile/src/lib/whats-new.ts`). Tapping a line brings up a page from the bottom with the details, which can be pulled down again. It waits until nothing else is going on: no screenshot, question or payment being filled in. Whoever skipped an update hears of both, and someone who has just signed up of none. "What's new" in Settings has all of it.
 - **For someone new,** without a payment yet, Home has no empty figures or filters. It says what to do first: pick a screenshot, type an amount, or add a friend or a group.
 
 ### Look

@@ -5,6 +5,7 @@ import { Card, ListRow, ToggleRow } from "../components/card";
 import { ProfileForm } from "../components/profile-form";
 import { FOUND_BY } from "../components/username-form";
 import { useColors } from "../components/theme";
+import { showWhatsNew } from "../components/whats-new";
 import { errorText } from "../lib/api";
 import { ask, tell } from "../lib/dialogs";
 import { useDraft } from "../lib/draft";
@@ -58,6 +59,9 @@ export default function Settings() {
         <ToggleRow title="Friend requests" value={settings?.friends ?? true} disabled={!settings} onChange={(friends) => change({ friends })} />
         <ToggleRow title="New and changed splits" value={settings?.splits ?? true} disabled={!settings} onChange={(splits) => change({ splits })} />
         <ToggleRow title="Paid and not paid" value={settings?.paid ?? true} disabled={!settings} onChange={(paid) => change({ paid })} />
+      </Card>
+      <Card title="SlashIt">
+        <ListRow title="What's new" opens onPress={() => showWhatsNew()} />
       </Card>
       <Card title="Payment pictures" help="SlashIt learns from your payment pictures, and the text in them, to read better. Friends never see them. They leave the app 30 days after everything is paid, but SlashIt keeps them. Delete the picture of a split yourself, and it is gone for good. Those of repayments stay." />
       <Card title="This phone" help="To fix problems, SlashIt saves phone details each time it opens, like model, system, language, battery and free space. Expo, which SlashIt is built with, gets how fast it opened and any crash. Never your payments, contacts or exact location." />
