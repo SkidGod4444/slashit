@@ -206,7 +206,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
  ----------------------------------
  Food ₹724   Fun ₹601   Shopping ₹240
  ----------------------------------
- Given to friends / Taken from friends
+ Given in all     / Taken in all
  ₹5,518           / ₹785
  ₹1,692 unpaid    / ₹217 not used
  ----------------------------------
@@ -214,15 +214,16 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
  ----------------------------------
  Payments
  (  All  |  Given  |  Taken  )
- [December v] [All friends v] [Paid and unpaid v]
+ [Any time v] [All friends v] [Paid and unpaid v]
  29 Dec  Dinner     You paid for Rahul      ₹460
                            ( Add payment )
 ```
 
 - "You spent" is the user's own part of each split bill, whoever paid it. "Given" is what friends' parts came to when the user paid. "Taken" is the user's part when a friend paid.
-- **Spending by day, week, month or year.** Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
+- **Spending by day, week, month or year.** The chart starts with the time that it is now. Given, taken and the list start with everything, because what is unpaid does not end with a month: on 1 January, all of the old year was gone from Home. Tapping a bar, or sliding a finger along the bars, picks that time for the figures and the list. Tapping it again shows everything. Below are the three things that most went to, from the names of the payments (`packages/core/src/spending.ts`).
 - **"See more"** opens the Spending page: the bars, the average, where it went, who paid, and each payment. **"How it adds up"** there leads from the bills you paid to what you spent, and the payments below add up to the same figure, to the paisa. Nothing is estimated.
 - **Behind the bars** are short zigzags and our own icons in pale orange. They fade out behind text, and no line there is long enough to look like a chart of its own.
+- **The year is there where it is not clear:** below the first bar on the screen and the first one of a new year, above the payments of another year, and below their dates in a group.
 - The list can be narrowed by time, given or taken, friend, and paid or unpaid, all at once.
 - "Friends" is the balance now, whatever month is picked. Debts in both directions are combined into one figure for each person. Tapping a person lists every payment between you.
 - **Money given is no debt.** What is left of it says "not used" under Given and Taken, and "you have ₹217" or "has your ₹217" at the friend. It is not in "You owe".

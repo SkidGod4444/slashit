@@ -36,9 +36,9 @@ const monthLong = new Intl.DateTimeFormat("en-IN", { month: "long" });
 const monthShort = new Intl.DateTimeFormat("en-IN", { month: "short" });
 
 /** "December", or "December 2025" when it is not this year. */
-export function monthName(month: string): string {
+export function monthName(month: string, now: Date): string {
   const start = monthStart(month);
-  return start.getFullYear() === new Date().getFullYear() ? monthLong.format(start) : `${monthLong.format(start)} ${start.getFullYear()}`;
+  return start.getFullYear() === now.getFullYear() ? monthLong.format(start) : `${monthLong.format(start)} ${start.getFullYear()}`;
 }
 export const shortMonth = (date: Date) => monthShort.format(date).slice(0, 3);
 
@@ -56,7 +56,7 @@ export function periodName(period: string, now: Date): string {
   const start = periodStart(period);
   if (unit === "day") return period === current ? "Today" : period === periodBefore(current) ? "Yesterday" : dayMonth(start, now);
   if (unit === "week") return period === current ? "This week" : period === periodBefore(current) ? "Last week" : weekName(start, now);
-  return unit === "month" ? monthName(period) : period;
+  return unit === "month" ? monthName(period, now) : period;
 }
 
 /** The same in the middle of a sentence: "today", "on 29 Dec", "this week", "from 20 to 26 Dec", "in December". */
@@ -66,12 +66,20 @@ export function inPeriod(period: string, now: Date): string {
   return `${{ day: "on", week: "from", month: "in", year: "in" }[unitOf(period)]} ${name}`;
 }
 
-/** What stands below a bar. A day has a second line for its date. */
-export function underBar(period: string): [string, string?] {
-  const unit = unitOf(period);
-  const start = periodStart(period);
-  if (unit === "day") return [weekday.format(start).slice(0, 3), String(start.getDate())];
-  return [unit === "week" ? `${start.getDate()} ${shortMonth(start)}` : unit === "month" ? shortMonth(start) : period];
+/**
+ * What stands below each bar. A second line says the date of a day, and the year of a week or a month. The larger part is there
+ * only where it is new: on the first bar that is on the screen, and where a month or a year begins.
+ */
+export function underBars(periods: string[], first = 0): [string, string?][] {
+  return periods.map((period, i) => {
+    const unit = unitOf(period);
+    const start = periodStart(period);
+    const before = i === 0 || i === first ? null : periodStart(periods[i - 1]!);
+    if (unit === "year") return [period];
+    if (unit === "day") return [weekday.format(start).slice(0, 3), before?.getMonth() === start.getMonth() ? String(start.getDate()) : `${start.getDate()} ${shortMonth(start)}`];
+    const name = unit === "week" ? `${start.getDate()} ${shortMonth(start)}` : shortMonth(start);
+    return before?.getFullYear() === start.getFullYear() ? [name] : [name, String(start.getFullYear())];
+  });
 }
 
 /** Whether what was split in a payment is paid: all of it, what is still open, what nobody says is paid yet, and what is left once the rest is adjusted. */

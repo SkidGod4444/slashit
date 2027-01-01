@@ -45,7 +45,7 @@ export function DatePicker({ start, onCancel, onPick }: { start: Date; onCancel:
             <Back color={colors.accent} />
           </Press>
           <Text accessibilityLiveRegion="polite" style={{ fontSize: 21, fontWeight: "700", color: colors.ink }}>
-            {monthName(month)}
+            {monthName(month, now)}
           </Text>
           <Press accessibilityLabel="Later month" hitSlop={8} disabled={month >= latest} onPress={() => turn(1)} style={[styles.turn, month >= latest && { opacity: 0.25 }]}>
             <Forward color={colors.accent} />
