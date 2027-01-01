@@ -176,11 +176,15 @@ export type GroupMember = Person & {
   restPaise: number;
   /** What is left of `netPaise` once what you two owe each other elsewhere is adjusted. An older server does not say. */
   leftPaise?: number;
+  /** Something is still open between them and someone else in this group, so they cannot leave it yet. Only the one who made the group hears it of others. */
+  unsettled?: true;
 };
 /** People who split together. Everyone in it sees who the others are, and every payment made for it. */
 export type Group = { id: string; name: string; /** Whether you made it, and so can change it. */ mine: boolean; netPaise: number; /** What is left of it, see GroupMember. */ leftPaise?: number; members: GroupMember[] };
 export type GroupPayment = { id: string; title: string; paidAt: string; amountPaise: number; payer: { name: string; isMe: boolean }; /** What is still open for you in it. */ netPaise: number; /** What is left of that, see GroupMember. */ leftPaise?: number; /** The part of it that nobody says is paid yet. */ restPaise: number; /** What was split between you and the others in it, paid or not. Zero when you have no part in it. */ sharePaise: number };
-export type GroupDetail = Group & { plan?: GroupPlan; /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
+/** Whether everyone else wants to take someone out who has not settled up. `yes` of the `of` others agreed so far. Whoever has not answered at the end does not stop it. */
+export type GroupVote = { userId: string; yes: number; of: number; /** Whether I said yes. */ voted: boolean; ends: string };
+export type GroupDetail = Group & { plan?: GroupPlan; /** Only while there are any. */ votes?: GroupVote[]; /** Whoever has it can join. */ code: string; spentPaise: number; payments: GroupPayment[]; earlier: EarlierSplit };
 /** What a group spent, for anyone in it. Repayments are left out, because they are nobody's spending. */
 export type GroupSpending = {
   name: string;

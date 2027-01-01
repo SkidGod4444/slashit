@@ -1,0 +1,11 @@
+{
+  "kind": "new",
+  "icon": "people",
+  "title": "Settle up before a group ends",
+  "text": [
+    "You can leave a group once nothing is open between you and the others in it. The one who made it can delete it once everyone is settled up.",
+    "Someone never pays? The one who made the group can ask the others to take them out: open the group, tap “Edit group” and then their name.",
+    "One no is enough to keep them in. If nobody says no for 7 days, they are out.",
+    "No debt goes away. What is open stays between the two people."
+  ]
+}

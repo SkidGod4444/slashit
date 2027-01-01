@@ -16,7 +16,7 @@ const KEEP = 50;
 const FRESH = 3600 * 1000;
 
 /** Leaves a notice for this account, if a friend has one. `say` gets the name they know me by. */
-export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string } = {}): Promise<void> {
+export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string } = {}): Promise<void> {
   if (!userId || userId === me.id) return;
   const [known] = await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, userId), eq(people.accountId, me.id)));
   if (about.shareIds?.length) {

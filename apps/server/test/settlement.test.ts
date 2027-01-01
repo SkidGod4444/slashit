@@ -211,24 +211,25 @@ test("two payments with a credit can wait at once, in any order and with any ans
   for (const who of [a, b, c, d]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
 });
 
-test("joining, voting and leaving go on, and the answer still counts", async () => {
+test("joining and voting go on while an answer is missing, and whoever has nothing open can leave", async () => {
   await owe(a, b, 30000);
   await owe(b, c, 30000);
   await agree(a, b, c);
   const claim = await pay(a, c, 30000);
   expect((await d.callNew("POST", `/invites/${code}/join`)).status).toBe(200);
   expect((await vote(b, false)).status).toBe(200);
-  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).status).toBe(204);
+  // Rahul is in between. If Priya says no, he owes her again, so he is not settled up yet.
+  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).body.error).toBe("not_settled");
   expect((await c.callNew("DELETE", `/groups/${id}/members/${c.me.id}`)).status).toBe(409);
   expect((await a.callNew("DELETE", `/groups/${id}/members/${c.me.id}`)).status).toBe(409);
   // Dev is new and has not agreed, so it is none of their business.
   expect(await plan(d)).toMatchObject({ active: false, pending: [], debts: [], transfers: [] });
   expect(await plan(c)).toMatchObject({ active: false, pending: [{ id: claim, from: a.me.id, to: c.me.id, paise: 30000 }] });
   expect((await d.callNew("DELETE", `/groups/${id}/members/${d.me.id}`)).status).toBe(204);
-  // Only the two are left, and Priya still has to be asked.
   expect((await plan(c)).pending).toHaveLength(1);
   expect((await answer(c, claim)).status).toBe(200);
   for (const who of [a, b, c]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
+  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).status).toBe(204);
   expect((await group(c)).plan).toBeUndefined();
 });
 

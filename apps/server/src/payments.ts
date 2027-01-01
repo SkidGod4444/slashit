@@ -33,6 +33,8 @@ const columns = ({ amountPaise, payee, note, paidAt, upiRef, sourceApp, given }:
 export async function createPayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date, reading?: Reading, sure?: boolean): Promise<Payment> {
   const input: Known = { ...fields, given: fields.given ?? false };
   await db.transaction(async (tx) => {
+    // Nobody can leave the group or delete it until the bill is there. See `closeGroup`.
+    if (input.groupId) await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, input.groupId)).for("key share");
     // Two of them at the same moment would not see each other, so one waits.
     if (sure === false) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${me.id}, 0))`);
     if (input.upiRef) await reserveReference(tx, me, input.upiRef);

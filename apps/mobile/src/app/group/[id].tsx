@@ -11,6 +11,7 @@ import { EarlierCard } from "../../components/earlier";
 import { Faces } from "../../components/faces";
 import { GroupBadge, GroupCover } from "../../components/group-look";
 import { GroupSettlement } from "../../components/group-settlement";
+import { GroupVoteCard } from "../../components/group-vote";
 import { Forward } from "../../components/icons";
 import { Press } from "../../components/motion";
 import { Loading, Page } from "../../components/screen";
@@ -19,7 +20,7 @@ import { Text } from "../../components/text";
 import { sheet, useColors } from "../../components/theme";
 import { memberText } from "../../lib/adjusted";
 import { api } from "../../lib/api";
-import { ask } from "../../lib/dialogs";
+import { ask, tell } from "../../lib/dialogs";
 import { paidText } from "../../lib/format";
 import { friendKey, invitation } from "../../lib/groups";
 import { feel } from "../../lib/haptics";
@@ -50,8 +51,11 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
   // As everywhere, what waits for an answer still counts as open.
   const left = plan ? (groupTotals([...plan.transfers, ...plan.pending]).find((one) => one.id === me.id)?.paise ?? 0) : (group.leftPaise ?? group.netPaise);
 
+  const unsettled = members.some((member) => member.isMe && member.unsettled);
+
   async function leave() {
-    if (!(await ask(`Leave ${name}?`, "You keep only the payments you're part of. Unpaid stays unpaid.", "Leave", { danger: true }))) return;
+    if (unsettled) return tell("Settle up first", "You can leave once nothing is open between you and the others here.");
+    if (!(await ask(`Leave ${name}?`, "You keep only the payments you're part of.", "Leave", { danger: true }))) return;
     await run(async () => {
       await api.removeFromGroup(id, me.id);
       router.dismissTo("/");
@@ -83,7 +87,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <View accessible>
-              <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : simplified && (group.netPaise || plan.debts.length) ? "Even in this plan" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
+              <Text style={styles.onCover}>{alone ? "Just you so far" : left > 0 ? "You get back" : left < 0 ? "You owe" : simplified && (group.netPaise || plan.debts.length) ? "Even in this plan" : unsettled ? "Even overall" : spentPaise ? "All settled" : "Nothing spent yet"}</Text>
               <Text numberOfLines={1} adjustsFontSizeToFit style={styles.figure}>
                 {left ? formatRupees(Math.abs(left)) : name}
               </Text>
@@ -108,6 +112,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       </GroupCover>
       {inviting && !alone ? <InviteCard group={group} /> : null}
       {alone ? <InviteCard group={group} /> : <EarlierCard group={group} onChange={onChange} reload={reload} />}
+      {group.votes?.map((vote) => <GroupVoteCard key={vote.userId} group={group} vote={vote} onChange={onChange} reload={reload} />)}
       {group.plan ? <GroupSettlement key={group.plan.version} group={group} plan={group.plan} onChange={onChange} reload={reload} /> : null}
       {alone ? null : (
         <Card title={`People (${members.length})`}>
@@ -125,7 +130,7 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
         </Card>
       )}
       {payments.length ? <Card title="Payments">{payments.map(payment)}</Card> : null}
-      <Card error={error}>{group.mine ? <ListRow title="Edit group" opens onPress={() => router.push({ pathname: "/edit-group", params: { id } })} /> : <ListRow title="Leave group" color={colors.alert} onPress={leave} />}</Card>
+      <Card error={error}>{group.mine ? <ListRow title="Edit group" opens onPress={() => router.push({ pathname: "/edit-group", params: { id } })} /> : <ListRow title="Leave group" text={unsettled ? "Settle up first" : undefined} color={colors.alert} onPress={leave} />}</Card>
     </Page>
   );
 }

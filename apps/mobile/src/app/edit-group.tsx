@@ -7,7 +7,7 @@ import { GroupName } from "../components/group-name";
 import { Loading, Page } from "../components/screen";
 import { useColors } from "../components/theme";
 import { api } from "../lib/api";
-import { ask } from "../lib/dialogs";
+import { ask, tell } from "../lib/dialogs";
 import { feel } from "../lib/haptics";
 import { useAction } from "../lib/use-action";
 import { useLoad } from "../lib/use-load";
@@ -27,6 +27,8 @@ function Form({ group, onChange }: { group: GroupDetail; onChange: (group: Group
   const [changed, setChanged] = useState(false);
   const same = !name.trim() || name.trim() === group.name;
   const others = group.members.filter((member) => !member.isMe);
+  const voteOn = (member: GroupMember) => group.votes?.find((vote) => vote.userId === member.userId);
+  const unsettled = group.members.some((member) => member.unsettled);
 
   const save = () =>
     run(async () => {
@@ -41,7 +43,17 @@ function Form({ group, onChange }: { group: GroupDetail; onChange: (group: Group
       setChanged(true);
     });
   }
+  /** Someone who has not settled up goes only if everyone else agrees. */
+  async function vote(member: GroupMember) {
+    const stop = Boolean(voteOn(member));
+    const alone = others.length === 1;
+    const yes = stop
+      ? await ask("Stop the vote?", `${member.name} stays in the group.`, "Stop it")
+      : await ask(`Take ${member.name} out?`, `They aren't settled up yet.${alone ? "" : " Everyone else is asked, and one no is enough to keep them in."} What's open between you stays.`, alone ? "Take out" : "Ask everyone", { danger: true });
+    if (yes) await run(async () => onChange(await api.voteOut(group.id, member.userId, !stop)));
+  }
   async function remove(member: GroupMember) {
+    if (member.unsettled) return vote(member);
     if (!(await ask(`Take ${member.name} out?`, "Their payments stay. The code changes, so the old one won't let them back in.", "Take out", { danger: true }))) return;
     await run(async () => {
       await api.removeFromGroup(group.id, member.userId);
@@ -49,6 +61,7 @@ function Form({ group, onChange }: { group: GroupDetail; onChange: (group: Group
     });
   }
   async function erase() {
+    if (unsettled) return tell("Settle up first", "You can delete the group once everyone here is settled up. Whoever gets money back can mark it as paid. If someone doesn't pay, tap their name to take them out.");
     if (!(await ask(`Delete ${group.name}?`, "It disappears for everyone. The payments stay.", "Delete", { danger: true }))) return;
     await run(async () => {
       await api.deleteGroup(group.id);
@@ -61,14 +74,15 @@ function Form({ group, onChange }: { group: GroupDetail; onChange: (group: Group
       <GroupName value={name} onChange={setName} onDone={() => (same ? undefined : save())} />
       {others.length ? (
         <Card title="People" help="Tap someone to take them out.">
-          {others.map((member) => (
-            <ListRow key={member.userId} title={member.name} face={member} onPress={() => remove(member)} />
-          ))}
+          {others.map((member) => {
+            const about = voteOn(member);
+            return <ListRow key={member.userId} title={member.name} text={about ? `${about.yes} of ${about.of} agreed to take them out` : member.unsettled ? "Not settled up yet" : undefined} face={member} onPress={() => remove(member)} />;
+          })}
         </Card>
       ) : null}
       <Card error={error}>
         <ListRow title="Change the code" text={changed ? "Done. Now send the new link" : "If the wrong people got it"} onPress={changeCode} />
-        <ListRow title="Delete group" color={colors.alert} onPress={erase} />
+        <ListRow title="Delete group" text={unsettled ? "Once everyone is settled up" : undefined} color={colors.alert} onPress={erase} />
       </Card>
     </Page>
   );

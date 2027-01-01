@@ -134,6 +134,13 @@
       "when": 1798723343048,
       "tag": "0018_group_settlement",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798810353534,
+      "tag": "0019_group_votes",
+      "breakpoints": true
     }
   ]
 }
