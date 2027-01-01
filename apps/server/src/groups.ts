@@ -6,6 +6,7 @@ import type { Db } from "./db";
 import { earlierSplit, payersBefore } from "./earlier";
 import { HttpError, notFound } from "./errors";
 import { closeGroup, dropMember, newCode, notSettled, votesIn } from "./leaving";
+import { stopGroupRepeats } from "./monthly";
 import { leaveNotice } from "./notices";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
@@ -192,18 +193,19 @@ export async function changeCode(db: Db, me: Me, id: string): Promise<GroupDetai
 }
 
 /** Once everyone in it has settled up. Its payments stay with those who are in them, without a group. */
-export async function deleteGroup(db: Db, me: Me, id: string): Promise<void> {
+export async function deleteGroup(db: Db, me: Me, id: string, now: Date): Promise<void> {
   await checkOwner(db, me, id);
   await db.transaction(async (tx) => {
     await closeGroup(tx, id);
     await refuseWaiting(tx, id);
     if ((await unsettledIn(tx, id)).size) throw notSettled("Not everyone in this group is settled up");
+    await stopGroupRepeats(tx, id, null, now);
     await tx.delete(groups).where(eq(groups.id, id));
   });
 }
 
 /** Leaves a group, or takes someone out of one that I made, once they have settled up in it. Payments do not change. Everyone together can take out someone who does not, see `voteOut`. */
-export async function removeMember(db: Db, me: Me, id: string, userId: string): Promise<void> {
+export async function removeMember(db: Db, me: Me, id: string, userId: string, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     if (userId !== me.id) await checkOwner(tx, me, id);
     else if (!(await isIn(tx, me.id, id))) throw notFound();
@@ -212,7 +214,7 @@ export async function removeMember(db: Db, me: Me, id: string, userId: string): 
     // The one who has to answer has to see the question.
     await refuseWaiting(tx, id, userId);
     const open = (await unsettledIn(tx, id)).has(userId);
-    if (!(await dropMember(tx, id, userId, userId !== me.id))) throw notFound();
+    if (!(await dropMember(tx, id, userId, userId !== me.id, now))) throw notFound();
     if (open) throw notSettled(userId === me.id ? "You still have open payments in this group" : `${await knownAs(tx, me, userId)} still has open payments in this group`);
   });
 }

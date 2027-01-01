@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { canBeGiven, formatRupees, forTitle, IMAGE_DAYS, imageEnded, titleOf, UNNAMED_LOAN, type Me, type Payment, type Reading } from "@slashit/core";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -7,11 +8,12 @@ import { HttpError, notFound } from "./errors";
 import { removePicture, replacePicture, type Files } from "./files";
 import { groupFor } from "./groups";
 import { logged } from "./history";
+import { expires, missingFrom, monthlyFor, ownBill, paidAgain } from "./monthly";
 import { leaveNotice } from "./notices";
-import { checkPeople, joined, nameOf } from "./people";
+import { checkPeople, holdLists, joined, nameOf } from "./people";
 import { reserveReference } from "./repayments";
 import { findSame } from "./same";
-import { groupMembers, groups, loanRequests, notices, payments, people, readings, shares, users } from "./schema";
+import { groupMembers, groups, loanRequests, monthlySplits, notices, payments, people, readings, shares, splitMonths, users } from "./schema";
 import { claimOf, loanOf, settledBy } from "./shares";
 
 export type PaymentFields = {
@@ -63,6 +65,43 @@ export async function createPayment(db: Db, me: Me, id: string, fields: PaymentF
 /** An older app shows a loan as any other payment, and offers more than can be done with it. */
 const isLoan = (why: string) => new HttpError(409, "loan", why);
 
+/** Save the answer and the ordinary payment together. A retry returns the same payment, even after it became the next template. */
+export async function answerMonthly(db: Db, me: Me, id: string, questionId: string, answer: { yes: false } | { yes: true; bill: PaymentFields }, now: Date) {
+  const saved = await db.transaction(async (tx) => {
+    const bill = await ownBill(tx, me, id);
+    const [source] = await tx.select().from(splitMonths).where(eq(splitMonths.paymentId, id));
+    if (!source) throw notFound();
+    const [rule] = await tx.select().from(monthlySplits).where(eq(monthlySplits.id, source.repeatId)).for("update");
+    const [question] = await tx.select().from(splitMonths).where(and(eq(splitMonths.id, questionId), eq(splitMonths.repeatId, source.repeatId))).for("update");
+    if (!rule || !question) throw notFound();
+    if (question.paymentId) return question.paymentId;
+    if (expires(question.askedAt) <= now) throw new HttpError(409, "expired", "This question has ended. Add the bill by hand.");
+    if (!answer.yes) {
+      await tx.delete(splitMonths).where(eq(splitMonths.id, questionId));
+      return rule.templateId;
+    }
+    const { amountPaise, shares: split, groupId, given } = answer.bill;
+    if (id !== rule.templateId || given || groupId !== bill.groupId)
+      throw new HttpError(409, "changed", "The split changed. Open the latest bill and check it again.");
+    // Unfriending locks the same list. Nobody can leave during this check and save.
+    await holdLists(tx, me.id);
+    if ((await missingFrom(tx, bill, split.map((one) => one.personId))).length)
+      throw new HttpError(409, "changed", "Someone left this split. Check who is in it before saving.");
+    const paymentId = randomUUID();
+    await createPayment(tx, me, paymentId, { amountPaise, shares: split, groupId, note: bill.note, payee: bill.payee, paidAt: question.dueAt.toISOString(), upiRef: null, sourceApp: null }, now);
+    await tx.update(splitMonths).set({ paymentId, remindAt: null }).where(eq(splitMonths.id, questionId));
+    await tx.delete(notices).where(eq(notices.monthId, questionId));
+    // Answering March after April must not undo April's changes.
+    if (question.month > source.month) {
+      await tx.update(monthlySplits).set({ templateId: paymentId }).where(eq(monthlySplits.id, rule.id));
+      const pending = tx.select({ id: splitMonths.id }).from(splitMonths).where(and(eq(splitMonths.repeatId, rule.id), isNull(splitMonths.paymentId)));
+      await tx.update(notices).set({ paymentId, title: paidAgain({ ...bill, amountPaise }) }).where(inArray(notices.monthId, pending));
+    }
+    return paymentId;
+  });
+  return getPayment(db, me, saved, now);
+}
+
 export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentFields, now: Date): Promise<Payment> {
   await db.transaction(async (tx) => {
     if (fields.upiRef) await reserveReference(tx, me, fields.upiRef);
@@ -84,6 +123,7 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
       const [other] = await tx.select({ id: payments.id }).from(payments).where(and(eq(payments.payerId, me.id), eq(payments.upiRef, input.upiRef), ne(payments.id, id)));
       if (other) throw await duplicate(tx, me, input.upiRef);
     }
+    if (input.given || current.groupId !== groupId) await tx.delete(monthlySplits).where(eq(monthlySplits.templateId, id));
     await tx.update(payments).set({ groupId, ...columns(input), updatedAt: sql`now()` }).where(eq(payments.id, id));
     await saveShares(tx, me, id, input, now);
     await tellFriends(tx, me, id, input, before, now);
@@ -107,6 +147,7 @@ export async function setGiven(db: Db, me: Me, id: string, given: boolean, now: 
     if (found.dueOn) throw isLoan("This is a loan, so it is given back");
     await checkEdit(tx, id, found.groupCredit);
     if (given && !canBeGiven({ ...found, shares: split.map((share) => ({ amountPaise: share.paise })) })) throw new HttpError(400, "invalid", "This was split, so it is a bill");
+    if (given) await tx.delete(monthlySplits).where(eq(monthlySplits.templateId, id));
     await tx.update(payments).set({ given, updatedAt: sql`now()` }).where(eq(payments.id, id));
   });
   return getPayment(db, me, id, now);
@@ -233,6 +274,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
   return {
     id: payment.id,
     title: titleOf(payment),
+    ...(mine && !payment.dueOn && !payment.given && !payment.groupCredit && (!payment.groupId || group) ? { monthly: await monthlyFor(db, payment, now) } : {}),
     given: payment.given,
     ...(loan ? { loan: { ...loan, ...(later ? { later: { id: later.id, dueOn: later.dueOn, mine: later.fromId === me.id } } : {}) } } : {}),
     ...(payment.groupCredit || rows.some(({ share }) => share.heldPaise || share.groupPaidPaise) ? { groupLocked: true } : {}),

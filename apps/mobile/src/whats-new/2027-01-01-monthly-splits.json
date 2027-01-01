@@ -1,0 +1,10 @@
+{
+  "kind": "new",
+  "icon": "home",
+  "title": "Repeat a split every month",
+  "text": [
+    "Open a bill you paid and turn on “Repeat every month”. Each month, only you are asked if you paid it again.",
+    "You can change the amount before saving. If someone left, check the new shares first. Your friends hear about the bill only after you save it.",
+    "Choose No to skip one month. Switch off the repeat to stop future questions. Earlier bills stay."
+  ]
+}

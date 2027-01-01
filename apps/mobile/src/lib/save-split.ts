@@ -27,6 +27,13 @@ export function useSaveSplit() {
     const create = (sure: boolean) => api.createPayment({ id: draft.id, reading: toReading(draft, true), sure, ...fields });
     let saved: Payment | null;
     try {
+      if (draft.monthly) {
+        const { templateId, questionId } = draft.monthly;
+        saved = await api.answerMonthly(templateId, questionId, { yes: true, bill: fields });
+        feel.done();
+        open(saved.id);
+        return;
+      }
       saved = draft.editing
         ? await api.updatePayment(draft.id, fields)
         : await create(draft.sure).catch(async (problem) => {

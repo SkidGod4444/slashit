@@ -1,6 +1,6 @@
 import { formatRupees, niceName, splitCustom, splitEqually, type Group, type Person } from "@slashit/core";
 import { Redirect, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Action } from "../components/action";
 import { Card, ListRow } from "../components/card";
@@ -24,7 +24,9 @@ import { useAction } from "../lib/use-action";
 import { useLoad } from "../lib/use-load";
 
 export default function Split() {
-  const { draft } = useDraft();
+  const { draft, finish } = useDraft();
+  // Monthly questions open Split directly, without Review to clear the draft on leaving.
+  useEffect(() => draft?.monthly ? finish : undefined, []);
   const choices = useLoad(loadChoices);
   if (!draft?.amountPaise || !draft.paidAt) return <Redirect href="/" />;
   if (!choices.data) return <Loading error={choices.error} retry={choices.reload} />;
@@ -43,7 +45,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
   // Someone who left a group while this was open cannot save to it.
   const group = groups.find((one) => one.id === draft.group?.id) ?? null;
   /** Money given is all for one friend, so there is nothing to split. */
-  const canGive = friends.length === 1 && !group;
+  const canGive = !draft.monthly && friends.length === 1 && !group;
   const given = canGive && draft.given;
   const payerIncluded = !given && draft.split.payerIncluded;
   const custom = !given && draft.split.custom;
@@ -86,7 +88,8 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
     await saveSplit({ ...said, amountPaise: total, paidAt }, shares);
   }
 
-  const others = people.filter((person) => !friends.some((friend) => friend.person.id === person.id || (person.userId && friend.person.userId === person.userId)));
+  const available = draft.monthly && group ? people.filter((person) => group.members.some((member) => member.userId === person.userId)) : people;
+  const others = available.filter((person) => !friends.some((friend) => friend.person.id === person.id || (person.userId && friend.person.userId === person.userId)));
   const pieces = [
     ...(payerPaise > 0 ? [{ key: "payer", paise: payerPaise, friend: null }] : []),
     ...friends.flatMap(({ person }, i) => (amounts[i] ? [{ key: person.id, paise: amounts[i], friend: i }] : [])),
@@ -105,7 +108,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
               {problem}
             </Text>
           ) : null}
-          <Action label={busy ? "Saving" : given ? `Save ${formatRupees(total)}` : "Save split"} disabled={busy || !ready} onPress={() => run(save)} />
+          <Action label={busy ? "Saving" : draft.monthly ? "Yes, save split" : given ? `Save ${formatRupees(total)}` : "Save split"} disabled={busy || !ready} onPress={() => run(save)} />
         </>
       }
     >
@@ -144,7 +147,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
         </Card>
       </View>
 
-      {groups.length ? (
+      {!draft.monthly && groups.length ? (
         <Card title="For a group">
           {groups.map((one) => {
             const names = one.members.filter((member) => !member.isMe).map((member) => member.name);
@@ -154,7 +157,7 @@ function SplitForm({ draft, total, paidAt, people, groups }: { draft: Draft; tot
       ) : null}
 
       <Card title="Add friends">
-        <ListRow title="New friend" color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { split: "yes" } })} />
+        {draft.monthly && group ? null : <ListRow title="New friend" color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { split: "yes" } })} />}
         {others.map((person) => (
           <ListRow key={person.id} title={person.name} text={aboutPerson(person)} ticked={false} onPress={() => run(() => add(person))} />
         ))}

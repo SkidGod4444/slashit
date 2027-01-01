@@ -503,3 +503,9 @@ describe("more time", () => {
     expect(await told(ravi, "Meera did not answer")).toBeUndefined();
   });
 });
+
+test("a loan cannot become a monthly bill", async () => {
+  const bill = await lend();
+  expect(bill.monthly).toBeUndefined();
+  expect((await meera.callNew("POST", `/payments/${bill.id}/monthly`, { yes: true })).status).toBe(409);
+});

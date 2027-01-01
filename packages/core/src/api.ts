@@ -72,6 +72,12 @@ export const paymentSchema = z
   .refine((p) => !p.given || canBeGiven(p), "Money can be given to one friend at a time")
   .refine((p) => new Set(p.shares.map((s) => s.personId)).size === p.shares.length, "Someone is in the split twice")
   .refine((p) => p.shares.reduce((sum, s) => sum + s.amountPaise, 0) <= p.amountPaise, "The shares add up to more than the total");
+/** A changed amount or a missing friend goes through the split screen before saving. */
+export const monthlyAnswerSchema = z.discriminatedUnion("yes", [
+  z.object({ yes: z.literal(false) }),
+  z.object({ yes: z.literal(true), bill: paymentSchema }),
+]);
+export type MonthlyAnswer = z.input<typeof monthlyAnswerSchema>;
 export const newPaymentSchema = z
   .object({
     id: z.uuid(),
@@ -408,7 +414,11 @@ export function imageEnded(shares: { settledAt: Date | string | null }[], now: D
   return shares.length > 0 && now.getTime() - last >= IMAGE_DAYS * 86_400_000;
 }
 
+export type SplitMonth = { id: string; dueAt: string; expiresAt: string };
+export type MonthlySplit = { templateId: string; nextAt: string; questions: SplitMonth[]; missing: string[] };
 export type Payment = {
+  /** Only on the payer's bills. Null when switched off. */
+  monthly?: MonthlySplit | null;
   groupLocked?: boolean;
   id: string;
   title: string;
