@@ -1,4 +1,4 @@
-import { periodBefore, periodOf, unitOf, whatFor, type Counted, type GroupIcon, type SpendingKind, type Spent, type Unit } from "@slashit/core";
+import { groupIcon, kindOf, periodBefore, periodOf, unitOf, whatFor, type Counted, type GroupIcon, type SpendingKind, type Spent, type Unit } from "@slashit/core";
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -203,10 +203,16 @@ const KINDS: Record<SpendingKind, { icon: GroupIcon; name: string }> = {
   trips: { icon: "plane", name: "Trips" },
   home: { icon: "home", name: "Home and bills" },
   fun: { icon: "party", name: "Fun" },
-  health: { icon: "health", name: "Health" },
+  health: { icon: "health", name: "Health and care" },
+  study: { icon: "college", name: "Studies" },
   other: { icon: "coin", name: "Other" },
 };
 export const kindName = (kind: SpendingKind) => KINDS[kind].name;
+/** The picture beside what someone types, so that they see at once what it counts as. */
+export function noteIcon(note: string): GroupIcon {
+  const icon = groupIcon(note);
+  return icon === "coin" ? KINDS[kindOf(note)].icon : icon;
+}
 
 /** Whether enough payments say what they were for. One bar for "Other" would tell nobody anything. */
 export const saysWhatFor = (list: Counted[]) => whatFor(list).some((part) => part.kind !== "other");

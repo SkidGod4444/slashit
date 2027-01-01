@@ -6,6 +6,7 @@ export * from "./split";
 export * from "./message";
 export * from "./parser";
 export * from "./api";
+export * from "./kind";
 export * from "./spending";
 export * from "./activity";
 export * from "./calendar";

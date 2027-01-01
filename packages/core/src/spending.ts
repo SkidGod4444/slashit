@@ -1,11 +1,12 @@
 import type { Activity, FriendKey, GroupBill } from "./api";
+import { kindFor, type SpendingKind } from "./kind";
 
 /** What the bars can stand for. */
 export type Unit = "day" | "week" | "month" | "year";
 export const UNITS: Unit[] = ["day", "week", "month", "year"];
 export type Spent = { period: string; paise: number };
 /** What the bars and the kinds are made of. `minePaise` is the part that counts. */
-export type Counted = Pick<Activity, "title" | "paidAt" | "minePaise">;
+export type Counted = Pick<Activity, "title" | "spentOn" | "paidAt" | "minePaise">;
 
 const two = (part: number) => String(part).padStart(2, "0");
 const dayOf = (date: Date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
@@ -64,26 +65,9 @@ export function within(period: string, list: Counted[]): Spent[] {
   return parts;
 }
 
-/** The first one whose words are in what a payment was for, or in the name of the shop that got it, is its kind. */
-const WORDS = {
-  food: "food|lunch|dinner|breakfast|brunch|snacks?|pizza|burgers?|biryani|momos?|dosa|thali|maggi|mess|canteen|restaurant|dhaba|swiggy|zomato|dominos?|mcdonalds?|kfc|chai|coffee|cafe|tea|juice|ice ?cream|cake|bakery|sweets",
-  shopping: "grocer\\w*|shopping|shoes|clothes|kitchen|market|supermarket|kirana|milk|vegetables|fruits?|blinkit|zepto|instamart|bigbasket|dmart|amazon|flipkart|myntra|meesho|gifts?",
-  rides: "cabs?|cars?|rides?|petrol|diesel|fuel|uber|ola|rapido|autos?|taxi|metro|bus|parking|toll",
-  trips: "trips?|travel|tour|hotels?|stay|vacation|holidays?|flights?|trains?|irctc|goa|trek\\w*|tickets?",
-  home: "rent|flat|room|home|house|hostel|pg|maid|electricity|wifi|internet|broadband|recharge|gas|water|bills?|jio|airtel",
-  fun: "movies?|films?|netflix|hotstar|spotify|concerts?|part(?:y|ies)|gam(?:e|es|ing)|cricket|football|turf|badminton|bowling|club|pub|bar|drinks?|beer|birthday|bday|gym",
-  health: "medicines?|meds|doctor|pharmacy|chemist|hospital|clinic|dentist|tests?",
-};
-export type SpendingKind = keyof typeof WORDS | "other";
-const FINDERS = (Object.keys(WORDS) as (keyof typeof WORDS)[]).map((kind) => [kind, new RegExp(`(?:^|[^a-z])(?:${WORDS[kind]})(?![a-z])`)] as const);
-export function kindOf(title: string): SpendingKind {
-  const plain = title.toLowerCase();
-  return FINDERS.find(([, finder]) => finder.test(plain))?.[0] ?? "other";
-}
-
 /** Your own part of each kind, the largest first. What has no name that says enough comes last. */
 export function whatFor(list: Counted[]): { kind: SpendingKind; paise: number; count: number }[] {
-  const kinds = [...Map.groupBy(list.filter((entry) => entry.minePaise > 0), (entry) => kindOf(entry.title))];
+  const kinds = [...Map.groupBy(list.filter((entry) => entry.minePaise > 0), kindFor)];
   return kinds
     .map(([kind, entries]) => ({ kind, paise: entries.reduce((sum, entry) => sum + entry.minePaise, 0), count: entries.length }))
     .sort((a, b) => Number(a.kind === "other") - Number(b.kind === "other") || b.paise - a.paise);

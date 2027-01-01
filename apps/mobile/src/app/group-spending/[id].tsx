@@ -1,4 +1,4 @@
-import { daysIn, formatRupees, groupSpent, kindOf, spendingBy, unitOf, within, type GroupSpending, type SpendingKind, type Unit } from "@slashit/core";
+import { daysIn, formatRupees, groupSpent, kindFor, spendingBy, unitOf, within, type GroupSpending, type SpendingKind, type Unit } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -41,7 +41,7 @@ function Details({ group: { name, people, bills: all } }: { group: GroupSpending
   const counted = all.map((bill) => ({ ...bill, minePaise: bill.amountPaise }));
   const { bills, spentPaise, each } = groupSpent(people, counted, period);
   const smaller = period ? within(period, counted) : [];
-  const shown = kind ? bills.filter((bill) => kindOf(bill.title) === kind) : bills;
+  const shown = kind ? bills.filter((bill) => kindFor(bill) === kind) : bills;
   const sum = shown.reduce((total, bill) => total + bill.amountPaise, 0);
   const others = people.flatMap((person, who) => (person.isMe ? [] : [who]));
   /** Which shade is theirs. It stays the same whatever time is picked. */

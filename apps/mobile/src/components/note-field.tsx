@@ -2,9 +2,10 @@ import { useRef } from "react";
 import { Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 import { nearDay } from "../lib/format";
 import { openCalendar } from "./date-row";
-import { GroupBadge } from "./group-look";
+import { IconBadge } from "./group-look";
 import { Ideas } from "./ideas";
 import { Press } from "./motion";
+import { noteIcon } from "./spending";
 import { Text, TextInput } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -22,7 +23,7 @@ export function NoteField({ value, onChange, onDone, day }: Props) {
   return (
     <View style={{ gap: 10 }}>
       <Pressable accessible={false} onPress={() => box.current?.focus()} style={[sheet, styles.field]}>
-        <GroupBadge name={value} size={42} />
+        <IconBadge icon={noteIcon(value)} size={42} />
         <TextInput
           ref={box}
           accessibilityLabel="What was it for? You can skip it"
