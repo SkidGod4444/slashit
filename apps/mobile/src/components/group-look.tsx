@@ -60,6 +60,13 @@ export const StartBadge = ({ icon, size, onOrange }: { icon: Start; size: number
   </View>
 );
 
+/** One of the line icons on the same tile, where there is no drawing. */
+export const LineBadge = ({ size, children }: { size: number; /** In white. */ children: ReactNode }) => (
+  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, styles.orange, { width: size, height: size, borderRadius: size * 0.32 }]}>
+    {children}
+  </View>
+);
+
 /** The orange panel at the top of a group, cut by the slash. */
 export function GroupCover({ children }: { children: ReactNode }) {
   const colors = useColors();
