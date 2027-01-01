@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import type { GroupDetail, GroupPlan, SettlementInput } from "@slashit/core";
+import { eq } from "drizzle-orm";
+import { payments } from "../src/schema";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -211,25 +213,40 @@ test("two payments with a credit can wait at once, in any order and with any ans
   for (const who of [a, b, c, d]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
 });
 
-test("joining, voting and leaving go on, and the answer still counts", async () => {
+test("joining and voting go on while an answer is missing, and whoever has nothing open can leave", async () => {
   await owe(a, b, 30000);
   await owe(b, c, 30000);
   await agree(a, b, c);
   const claim = await pay(a, c, 30000);
   expect((await d.callNew("POST", `/invites/${code}/join`)).status).toBe(200);
   expect((await vote(b, false)).status).toBe(200);
-  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).status).toBe(204);
+  // Rahul is in between. If Priya says no, he owes her again, so he is not settled up yet.
+  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).body.error).toBe("not_settled");
   expect((await c.callNew("DELETE", `/groups/${id}/members/${c.me.id}`)).status).toBe(409);
   expect((await a.callNew("DELETE", `/groups/${id}/members/${c.me.id}`)).status).toBe(409);
   // Dev is new and has not agreed, so it is none of their business.
   expect(await plan(d)).toMatchObject({ active: false, pending: [], debts: [], transfers: [] });
   expect(await plan(c)).toMatchObject({ active: false, pending: [{ id: claim, from: a.me.id, to: c.me.id, paise: 30000 }] });
   expect((await d.callNew("DELETE", `/groups/${id}/members/${d.me.id}`)).status).toBe(204);
-  // Only the two are left, and Priya still has to be asked.
   expect((await plan(c)).pending).toHaveLength(1);
   expect((await answer(c, claim)).status).toBe(200);
   for (const who of [a, b, c]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
+  expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).status).toBe(204);
   expect((await group(c)).plan).toBeUndefined();
+});
+
+test("what a repayment left over holds the two only until one of them clears it", async () => {
+  // As `credit` in settlement.ts saves it.
+  const person = await addFriend(a, c.me.name, c.me.phone!);
+  const { body: credit } = await a.callNew("POST", "/payments", payment([[person, 20000]], { amountPaise: 20000, given: true, note: "Group repayment" }));
+  await t.db.update(payments).set({ groupId: id, groupCredit: true }).where(eq(payments.id, credit.id));
+  const leave = (who: Client) => who.callNew("DELETE", `/groups/${id}/members/${who.me.id}`);
+  expect((await leave(c)).body.error).toBe("not_settled");
+  expect((await leave(b)).status).toBe(204);
+  expect((await ownShare(c, credit.shares[0].id)).status).toBe(200);
+  expect((await ownShare(a, credit.shares[0].id)).status).toBe(200);
+  expect((await leave(c)).status).toBe(204);
+  expect((await a.callNew("DELETE", `/groups/${id}`)).status).toBe(204);
 });
 
 test("money that was sent counts although someone added a bill meanwhile", async () => {

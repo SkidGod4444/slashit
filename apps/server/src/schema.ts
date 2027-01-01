@@ -220,6 +220,21 @@ export const groupTransfers = pgTable(
   (t) => [check("group_transfers_paise_check", sql`${t.paise} > 0 AND ${t.restPaise} BETWEEN 0 AND ${t.paise}`), index("group_transfers_group").on(t.groupId)],
 ).enableRLS();
 
+/** Everyone else in a group decides whether to take someone out who has not settled up. The row goes away with the decision. */
+export const groupVotes = pgTable(
+  "group_votes",
+  {
+    id: id(),
+    groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+    /** Who it is about. */
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The accounts that said yes. A no ends the vote. */
+    yes: uuid("yes").array().notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("group_votes_about").on(t.groupId, t.userId)],
+).enableRLS();
+
 /** What happened to someone's splits because of what a friend did, and who wants to be their friend. */
 export const notices = pgTable(
   "notices",
@@ -238,6 +253,8 @@ export const notices = pgTable(
     shareIds: uuid("share_ids").array(),
     /** It asks whether this group repayment arrived, and goes away with it. */
     transferId: uuid("transfer_id").references(() => groupTransfers.id, { onDelete: "cascade" }),
+    /** It is about this vote in a group, and goes away with it. */
+    voteId: uuid("vote_id").references(() => groupVotes.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
@@ -251,6 +268,7 @@ export const notices = pgTable(
     index("notices_request").on(t.requestId),
     index("notices_group").on(t.groupId),
     index("notices_transfer").on(t.transferId),
+    index("notices_vote").on(t.voteId),
   ],
 ).enableRLS();
 
@@ -321,4 +339,4 @@ export const repayments = pgTable(
 ).enableRLS();
 
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, history, payLinks, notices, devices, telemetry, readings, repayments];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, groupVotes, history, payLinks, notices, devices, telemetry, readings, repayments];

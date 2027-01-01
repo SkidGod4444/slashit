@@ -1,7 +1,7 @@
 import { cutShares, type Me } from "@slashit/core";
 import { eq, inArray, isNull, or, sql, and } from "drizzle-orm";
 import type { Db } from "./db";
-import { payments, people, shares } from "./schema";
+import { groupMembers, payments, people, shares } from "./schema";
 
 /** A share between me and someone else. `userId` is their account, if they have one. Below zero is what I owe. */
 export type Debt = { /** A group repayment that waits covers some of it, so it cannot be cut with anything else. */ reserved?: boolean; shareId: string; /** What the payment says, also when one of the two has left the group, so that both get the same answer. */ groupId: string | null; userId: string | null; paise: number; paidAt: string; given: boolean };
@@ -31,6 +31,24 @@ export async function sharesWith(db: Db, me: Pick<Me, "id">, groupIds: string[] 
     .innerJoin(people, eq(people.id, shares.personId))
     .where(and(groupIds ? inArray(payments.groupId, groupIds) : undefined, which === "open" ? isNull(shares.settledAt) : undefined, or(eq(payments.payerId, me.id), eq(people.accountId, me.id))));
   return rows.map(({ payerId, paise, friend, paidAt, ...row }) => ({ ...row, paidAt: paidAt.toISOString(), ...(payerId === me.id ? { userId: friend, paise } : { userId: payerId, paise: -paise, originalPaise: -row.originalPaise }) }));
+}
+
+/**
+ * Who in a group still has something open with someone else in it. What is adjusted in full is not open any more, as on every page, and
+ * what waits for an answer is. What someone owes a person outside of the group, or gets from them, is between those two.
+ */
+export async function unsettledIn(db: Db, groupId: string): Promise<Set<string>> {
+  const members = db.select({ id: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
+  const rows = await db
+    .select({ shareId: shares.id, groupId: payments.groupId, payerId: payments.payerId, friendId: sql<string>`${people.accountId}`, paidAt: payments.paidAt, given: payments.given, reserved: sql<boolean>`${shares.heldPaise} > 0`, paise: sql<number>`${shares.amountPaise} - ${shares.groupPaidPaise}` })
+    .from(shares)
+    .innerJoin(payments, eq(payments.id, shares.paymentId))
+    .innerJoin(people, eq(people.id, shares.personId))
+    .where(and(isNull(shares.settledAt), inArray(payments.payerId, members), inArray(people.accountId, members)));
+  // Both sides of two people count together, with the sign of the one whose ID comes first.
+  const debts = rows.map(({ paise, paidAt, ...row }) => ({ ...row, paidAt: paidAt.toISOString(), userId: [row.payerId, row.friendId].sort().join(" "), paise: row.payerId < row.friendId ? paise : -paise }));
+  const cuts = cutsOf(debts);
+  return new Set(debts.filter((debt) => debt.groupId === groupId && leftOf(cuts, debt)).flatMap((debt) => [debt.payerId, debt.friendId]));
 }
 
 /** How much of each open share of mine is adjusted, whoever it is with. */

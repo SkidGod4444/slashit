@@ -124,6 +124,17 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 - **How a group looks:** an icon of our own, chosen from its name (a trip, a flat, food and so on, and the coin when nothing fits), and an orange cover on its page with the invite button. System emojis are never used. The words are in `packages/core/src/group.ts`, the drawings in `apps/mobile/assets/logo/groups`.
 - **What members see:** each other's name and number, and every payment made for the group, with names and amounts. The UPI ID of the payer shows only to those with a share, and marking as paid stays with the two people of a share. The join screen says this before joining.
 - **The maker** can rename the group, change the code, take people out and delete it. Taking someone out changes the code too. Others can leave. Payments stay as they are in every case.
+- **Settle up first** (the owner's rule): nobody leaves a group, or is taken out of it, while something is open between them and someone else in it. The group can be deleted once everyone in it is settled up. The server checks it, so it holds for older apps too (`unsettledIn` in `cut.ts`).
+  - What is adjusted in full counts as settled, as everywhere on screen. What someone says is paid counts only once it is confirmed.
+  - What is open with a friend without an account, or with someone who is out of the group, holds nobody. It stays between the two.
+  - Whoever gets the money can always end it by marking it as paid, also without an answer (7 days). Whoever owes it cannot, so a friend who never confirms keeps them in the group. Nothing else of theirs waits for that.
+  - The one who made the group sees who is not settled up, without an amount or with whom. Everyone sees it of themselves.
+- **Taking someone out together** is the way on when someone never settles up (`leaving.ts`). The one who made the group asks, and everyone else answers on the group's page.
+  - They are out as soon as all the others said yes. One no ends it, and nobody is told whose it was.
+  - **Without an answer**, people are asked again after 3 days and after 6. After 7 days, whoever has not answered does not stop the others any more. That is safe because no money changes: every debt stays as it was, and can still be paid and confirmed.
+  - The person hears about it at the start, so they have these 7 days to settle up. Once they do, the vote is over and they stay.
+  - It cannot be about the one who made the group. While they wait for a group repayment, or someone waits for their answer to one, it ends after that.
+  - An older app shows the question as a notification, but has no buttons for it. Then the 7 days decide.
 - A group has at most 50 people. Its maker hears when someone joins.
 - **Next to each member** is what is left between you in this group, after what you two owe each other elsewhere is adjusted (see below). It says so: "₹783 adjusted with what you owe them". Tapping it opens "How it adds up". The orange cover, the group on Home and each payment show what is left too. "Repay" shows only when you owe them something here.
 - **"Spent together"** on the cover opens a page with what the whole group spent, in all or in one day, week, month or year: what each person paid and what their part is, where it went, and each payment. It counts whole bills, while Totals counts only your own part of them. Repayments are left out, and paying someone back changes nothing there. What is still open stays on the group's page.
@@ -143,7 +154,7 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 - The server works in whole paise. After pairing equal and opposite balances, it finds the most zero-sum sets of people for up to 16 remaining balances. This gives the fewest transfers. For larger sets it matches the largest balances first and labels the result “Suggested payments”.
 - The sender marks a transfer as paid. Only its recipient can confirm it. The sender can take it back, and the recipient can say that it did not arrive.
 - **What a waiting transfer holds:** only the shares on the way from the sender to the recipient, and only as much of each as it covers (`coverOf`, the shortest way first). That is worked out when it is sent and kept with it, in `group_transfers` and as `held_paise` on the shares. So confirming it does not depend on anything that happened since: new bills, votes, or people who joined or left.
-- **Nobody waits for someone else's answer.** Everyone else can pay, edit, join, leave and vote, and several transfers can wait at once. The plan counts those that wait as if they had arrived, so nobody is asked for the same money twice. Only the two people of a waiting transfer cannot leave, and the group cannot be deleted. (The first version locked the whole group until one person answered.)
+- **Nobody waits for someone else's answer.** Everyone else can pay, edit, join and vote, and several transfers can wait at once. The plan counts those that wait as if they had arrived, so nobody is asked for the same money twice. Only those whose shares it is about cannot leave, and the group cannot be deleted. Without an answer that ends after 7 days. (The first version locked the whole group until one person answered.)
 - **Without an answer**, the recipient is asked again after 3 days and after 6. After 7 days the transfer is let go, and the sender hears about it. Nothing counts as paid then, because only the one who got the money can know. The question in the notifications goes away with the transfer.
 - Money that was really sent has to count. So when someone adds a bill while it is on its way, it is still accepted, as long as the sender still owes that much and the recipient still gets it (`fits`).
 - Confirmation records the amount covered on each share in its history. What found nothing to settle on the way is kept as money given, and a later transfer uses it up. It adds nothing to spending. Debts that go round in a circle are settled at the same time. If everyone's balance is zero from the start, a member can clear the shares without sending money.
@@ -265,6 +276,8 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 | takes you out, or deletes the payment | what your share was |
 | says that a share between you is paid | who and how much, with **"Is this right?"**, once for everything they marked together |
 | confirms that, says it is not paid yet, or takes it back | who, and how much |
+| asks to take someone out of your group, who has not settled up | whom, and the group's page has the answers |
+| asks the others to take you out | which group, and that you can settle up to stay |
 | joins a group you made, or one where you paid for something before | who, and which group |
 | splits earlier payments again, because someone joined later | one notice for all of it: your share now, and what it was |
 
@@ -493,11 +506,12 @@ The text reader is a local module because the existing community packages have n
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |
+| group_votes | id, group_id, user_id (who it is about), yes (the accounts that agreed), created_at. One for each person in a group, only while it is not decided |
 | payments | id, payer_id, amount_paise, payee, note, paid_at, upi_ref (unique for each payer), source_app, group_id (optional), image (optional), given (money given to one friend, and not a bill) |
 | shares | id, payment_id, person_id, amount_paise, settled_at, settled_by, claimed_at, claimed_by and claim_ends (someone says it is paid, it is not confirmed, and when no answer counts as yes), agreed (whether the friend says it is right, empty until they do) |
 | history | id, payment_id (stays after the payment is deleted), payer_id, person_id, actor_id (nobody when no answer counted as yes), kind, title, amount_paise, was_paise, change_paise, created_at. One for each step of each share |
 | pay_links | code, owner_id, share_ids, created_at. What one link to repay shows |
-| notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), created_at, seen_at, pushed_at |
+| notices | id, user_id, kind, title, text, payment_id (optional), group_id (optional), request_id (optional), share_ids (what it asks about), vote_id (optional), created_at, seen_at, pushed_at |
 | devices | token (the phone's address), user_id, session_id (at Clerk), asks (whether its app can ask questions) |
 
 - The tables are written once, in `apps/server/src/schema.ts`. After changing them, `bun run migration --name <name>` in `apps/server` writes the next step into `drizzle/`. `bun run deploy` applies new steps before it changes the server on Neon, and a server on this computer applies them when it starts. A step that has been applied anywhere is never edited.

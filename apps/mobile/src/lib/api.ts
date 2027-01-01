@@ -112,6 +112,7 @@ export const api = {
   createGroup: (name: string) => call<GroupDetail>("POST", "/groups", { name }),
   renameGroup: (id: string, name: string) => call<GroupDetail>("PATCH", `/groups/${id}`, { name }),
   changeGroupCode: (id: string) => call<GroupDetail>("POST", `/groups/${id}/code`),
+  voteOut: (id: string, userId: string, yes: boolean) => call<GroupDetail>("POST", `/groups/${id}/members/${userId}/vote`, { yes }),
   deleteGroup: (id: string) => call<void>("DELETE", `/groups/${id}`),
   removeFromGroup: (id: string, userId: string) => call<void>("DELETE", `/groups/${id}/members/${userId}`),
   /** Splits payments of mine equally again, with people who joined the group later. */

@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { friendTotals, sumFriends, type Activity, type Balances, type FriendDetail, type GroupDetail, type Payment, type PayRequest, type Person } from "@slashit/core";
+import { eq } from "drizzle-orm";
+import { groupMembers } from "../src/schema";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -87,6 +89,16 @@ describe("money given for something, and a share of what it was spent on", () =>
     }
   });
 
+  test("what is adjusted in full holds nobody in the group, whoever owes more elsewhere", async () => {
+    const { id } = await party();
+    for (const who of [asha, rahul]) expect((await groupOf(who, id)).members.some((one) => one.unsettled)).toBe(false);
+    expect((await rahul.callNew("DELETE", `/groups/${id}/members/${rahul.me.id}`)).status).toBe(204);
+    expect((await friend(asha, rahulOfAsha)).netPaise).toBe(-21700);
+    expect((await asha.callNew("DELETE", `/groups/${id}`)).status).toBe(204);
+    expect((await friend(asha, rahulOfAsha)).netPaise).toBe(-21700);
+    expect((await friend(rahul, ashaOfRahul)).netPaise).toBe(21700);
+  });
+
   test("it stays the same for both when one of them leaves the group", async () => {
     const { id } = await party();
     // Without the group, the older one would go first.
@@ -95,7 +107,9 @@ describe("money given for something, and a share of what it was spent on", () =>
     const before = await cuts(asha, rahulOfAsha);
     expect(before).toEqual({ Cake: 50000, Cab: 50000, "For the party": 100000 });
     expect(await cuts(rahul, ashaOfRahul)).toEqual(before);
-    await rahul.callNew("DELETE", `/groups/${id}/members/${rahul.me.id}`);
+    // Some have left with something open, before everyone had to settle up first.
+    expect((await rahul.callNew("DELETE", `/groups/${id}/members/${rahul.me.id}`)).body.error).toBe("not_settled");
+    await t.db.delete(groupMembers).where(eq(groupMembers.userId, rahul.me.id));
     expect(await cuts(asha, rahulOfAsha)).toEqual(before);
     expect(await cuts(rahul, ashaOfRahul)).toEqual(before);
   });

@@ -35,6 +35,7 @@ It also takes care of this:
 - **Nothing is saved twice.** SlashIt notices when a payment is there already, and asks when it isn't sure.
 - **All totals on one page:** what you spent, what you owe, what friends owe you and what is adjusted, by day, week, month or year.
 - **What a group spent together:** who paid, what each person's part is and where it went.
+- **A group ends clean:** people leave, and a group is deleted, once they are settled up. Someone who never pays can be taken out if the others agree.
 - **Money given up front** is used up by that friend's bills, and is nobody's spending.
 - **A history** like a bank passbook shows how each balance came about.
 
