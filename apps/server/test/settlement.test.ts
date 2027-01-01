@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import type { GroupDetail, GroupPlan, SettlementInput } from "@slashit/core";
+import { eq } from "drizzle-orm";
+import { payments } from "../src/schema";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -231,6 +233,20 @@ test("joining and voting go on while an answer is missing, and whoever has nothi
   for (const who of [a, b, c]) expect(await debts(who)).toMatchObject({ owePaise: 0, owedPaise: 0 });
   expect((await b.callNew("DELETE", `/groups/${id}/members/${b.me.id}`)).status).toBe(204);
   expect((await group(c)).plan).toBeUndefined();
+});
+
+test("what a repayment left over holds the two only until one of them clears it", async () => {
+  // As `credit` in settlement.ts saves it.
+  const person = await addFriend(a, c.me.name, c.me.phone!);
+  const { body: credit } = await a.callNew("POST", "/payments", payment([[person, 20000]], { amountPaise: 20000, given: true, note: "Group repayment" }));
+  await t.db.update(payments).set({ groupId: id, groupCredit: true }).where(eq(payments.id, credit.id));
+  const leave = (who: Client) => who.callNew("DELETE", `/groups/${id}/members/${who.me.id}`);
+  expect((await leave(c)).body.error).toBe("not_settled");
+  expect((await leave(b)).status).toBe(204);
+  expect((await ownShare(c, credit.shares[0].id)).status).toBe(200);
+  expect((await ownShare(a, credit.shares[0].id)).status).toBe(200);
+  expect((await leave(c)).status).toBe(204);
+  expect((await a.callNew("DELETE", `/groups/${id}`)).status).toBe(204);
 });
 
 test("money that was sent counts although someone added a bill meanwhile", async () => {
