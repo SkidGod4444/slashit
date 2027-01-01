@@ -94,11 +94,11 @@ export function Friends({ friends }: { friends: Friend[] }) {
       {friends.length ? null : <Text style={[styles.none, { color: colors.soft }]}>Find them by name or username.</Text>}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friends}>
         {friends.map((friend) => {
-          const { key, name, photo, netPaise, restPaise, onlyGiven, lastPaidAt } = friend;
+          const { key, name, photo, netPaise, onlyGiven, lastPaidAt } = friend;
           // With a loan that stays apart, both can owe each other. What you owe comes first.
           const { owePaise, owedPaise } = owesOf(friend);
           const { text: balance, color, face, letter } = look(-owePaise || owedPaise, lastPaidAt !== null, onlyGiven);
-          const text = !restPaise && netPaise ? "waiting" : balance;
+          const text = !owePaise && !owedPaise && netPaise ? "waiting" : balance;
           return (
             <Press key={key} accessibilityLabel={`${name}, ${text}`} onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} style={styles.friend}>
               <View style={styles.face}>

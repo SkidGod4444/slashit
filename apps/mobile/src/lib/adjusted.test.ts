@@ -83,6 +83,9 @@ describe("a loan that bills do not change", () => {
     expect(partsOf([loan, dinner])).toEqual({ main: [dinner], apart: [loan] });
     expect(sidesOf(partsOf([loan, dinner]).main)).toMatchObject({ adjustedPaise: 0, leftPaise: 40000 });
     expect(restOf([dinner])).toBe(40000);
+    expect(restOf([loan])).toBe(-150000);
+    // Once someone says that it is paid, it is in neither of the two sums.
+    expect(restOf([{ ...loan, claim: { by: "you", until: null, forMe: false } }])).toBe(0);
     // One that bills do change is like any other debt.
     const other = { ...loan, loan: { dueOn: "2027-01-15", adjusts: true } };
     expect(partsOf([other, dinner])).toEqual({ main: [other, dinner], apart: [] });

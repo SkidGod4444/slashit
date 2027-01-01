@@ -18,11 +18,11 @@ export default function AdjustedScreen() {
   return data ? <Sum friend={data} fromFriend={from === "friend"} /> : <Loading error={error} retry={reload} />;
 }
 
-function Sum({ friend: { key, name, items: all }, fromFriend }: { friend: FriendDetail; fromFriend: boolean }) {
+function Sum({ friend: { key, name, items: all, onlyGiven: given }, fromFriend }: { friend: FriendDetail; fromFriend: boolean }) {
   const router = useRouter();
   const colors = useColors();
   const { main: items, apart } = partsOf(all);
-  const onlyGiven = onlyGivenIn(items);
+  const onlyGiven = apart.length ? onlyGivenIn(items) : given;
   const { owed, owe, adjustedPaise, leftPaise } = sidesOf(items);
   const places = placesOf(items);
   const tint = (paise: number) => (paise > 0 ? colors.accent : paise < 0 ? colors.owe : colors.soft);

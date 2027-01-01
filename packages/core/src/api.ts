@@ -327,6 +327,8 @@ export type HistoryItem = {
   given?: boolean;
   /** It is a loan. */
   loan?: boolean;
+  /** Bills do not change that loan. It is counted in `balancePaise` all the same, for apps that do not know of it. */
+  apart?: boolean;
   /** What was left after it. Above zero they owe you. */
   balancePaise: number;
 };

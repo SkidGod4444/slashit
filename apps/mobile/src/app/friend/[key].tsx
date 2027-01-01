@@ -44,8 +44,8 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const closed = friend.items.filter((item) => item.settledAt);
   // A loan that bills do not change is paid on its own, so it is in none of the sums here.
   const { main: items, apart } = partsOf(friend.items);
-  const onlyGiven = onlyGivenIn(items);
-  const restPaise = restOf(items);
+  const onlyGiven = apart.length ? onlyGivenIn(items) : friend.onlyGiven;
+  const restPaise = friend.restPaise - restOf(apart);
   const open = items.filter((item) => !item.settledAt);
   /** Nobody says yet that these are paid. */
   const unpaid = open.filter((item) => !item.claim);

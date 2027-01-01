@@ -171,7 +171,8 @@ export async function askLater(db: Db, me: Me, paymentId: string, dueOn: string,
     await tx.insert(loanRequests).values({ id, fromId: me.id, toId: loan.lender.id, paymentId, amountPaise, dueOn, note, adjusts, changedAt: now, createdAt: now });
     // Nobody asks for more time to give back what they did not get.
     await agree(tx, me, [loan.shareId], true, now);
-    await leaveNotice(tx, me, loan.lender.id, "splits", paymentId, now, (name) => ({ title: `${name} asks for more time`, text: `Until ${sayDay(dueOn, today(now))}. ${note}, ${formatRupees(amountPaise)}. Without an answer, ${sayDay(loan.dueOn!, today(now))} stays` }), { loanId: id });
+    // The day comes first: a folded notification cuts off the end, and a yes here is all that it takes.
+    await leaveNotice(tx, me, loan.lender.id, "splits", paymentId, now, (name) => ({ title: `Until ${sayDay(dueOn, today(now))}? ${name} asks for more time`, text: `${note}, ${formatRupees(amountPaise)}. Without an answer, ${sayDay(loan.dueOn!, today(now))} stays` }), { loanId: id });
   });
   return getPayment(db, me, paymentId, now);
 }

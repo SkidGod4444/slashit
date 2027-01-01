@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { matchRepayment, sumActivity, type Activity, type FriendDetail, type LoanRequest, type Notice, type Payment, type Person } from "@slashit/core";
+import { matchRepayment, sumActivity, type Activity, type FriendDetail, type HistoryItem, type LoanRequest, type Notice, type Payment, type Person } from "@slashit/core";
 import { addFriend, payment, setup, type Client } from "./helpers";
 
 const t = await setup();
@@ -184,6 +184,7 @@ describe("the loan", () => {
     expect(his).toMatchObject({ netPaise: -150000, restPaise: -150000, upiId: "meera@bank" });
     expect((await notices(ravi))[0]).toMatchObject({ title: "Meera says they sent you ₹1,500", text: "Phone. Give it back by 15 January. Is this right?", asks: true, paymentId: made.id });
     expect((await ravi.callNew("GET", `/balances/p_${meeraOfRavi.id}/history`)).body.list).toMatchObject([{ title: "Phone", kind: "added", loan: true, balancePaise: -150000 }]);
+    expect((await ravi.callNew("GET", `/balances/p_${meeraOfRavi.id}/history`)).body.list[0]).not.toHaveProperty("apart");
   });
 
   test("without a note it is called a loan", async () => {
@@ -284,6 +285,9 @@ describe("adjusting with bills", () => {
     const [{ friends: ofRavi }, { friends: ofMeera }] = await Promise.all([ravi, meera].map(async (who) => (await who.callNew("GET", "/balances")).body));
     expect(ofRavi[0].apart).toEqual({ owePaise: 150000, owedPaise: 0 });
     expect(ofMeera[0].apart).toEqual({ owePaise: 0, owedPaise: 150000 });
+    // The history says which steps are about it, so that the app can leave them out too.
+    const { list } = (await ravi.callNew("GET", `/balances/p_${meeraOfRavi.id}/history`)).body;
+    expect(list.map((one: HistoryItem) => [one.title, one.apart ?? false, one.balancePaise])).toEqual([["Taxi", false, -120000], ["Dinner", false, -110000], ["Loan", true, -150000]]);
   });
 
   test("off: it stays out of what holds someone in a group, and of what is cut there", async () => {
@@ -438,7 +442,7 @@ describe("more time", () => {
     // Whoever asks for it has the money, so that is not asked any more.
     expect(body.shares[0].agreed).toBe(true);
     const [notice] = await notices(meera);
-    expect(notice).toMatchObject({ title: "Ravi asks for more time", text: "Until 22 January. Loan, ₹1,500. Without an answer, 15 January stays", asks: true, paymentId: id, loan: { asks: "answer" } });
+    expect(notice).toMatchObject({ title: "Until 22 January? Ravi asks for more time", text: "Loan, ₹1,500. Without an answer, 15 January stays", asks: true, paymentId: id, loan: { asks: "answer" } });
     expect((await meera.callNew("POST", `/notices/${notice!.id}/answer`, { yes: true })).body).toEqual({ paymentId: id });
     for (const who of [meera, ravi]) expect((await who.callNew("GET", `/payments/${id}`)).body.loan).toEqual({ dueOn: "2027-01-22", adjusts: true });
     expect(await told(ravi, "Meera gave you more time")).toBe("Loan, ₹1,500. Give it back by 22 January");
