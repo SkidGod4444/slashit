@@ -9,10 +9,10 @@ import { Card, ListRow } from "../../components/card";
 import { DateTile } from "../../components/date-tile";
 import { EarlierCard } from "../../components/earlier";
 import { Faces } from "../../components/faces";
-import { GroupBadge, GroupCover } from "../../components/group-look";
+import { GroupBadge, GroupCover, LineBadge, ROW_BADGE } from "../../components/group-look";
 import { GroupSettlement } from "../../components/group-settlement";
 import { GroupVoteCard } from "../../components/group-vote";
-import { Forward } from "../../components/icons";
+import { Cross, Forward, Pen } from "../../components/icons";
 import { Press } from "../../components/motion";
 import { Loading, Page } from "../../components/screen";
 import { SmallButton } from "../../components/small-button";
@@ -81,9 +81,24 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
     if (left !== member.netPaise && !repays(member)) router.push({ pathname: "/adjusted/[key]", params });
     else router.push({ pathname: "/friend/[key]", params });
   };
+  const people = alone ? null : (
+    <Card title={`People (${members.length})`}>
+      {members.map((member) => (
+        <ListRow
+          key={member.userId}
+          title={member.isMe ? "You" : member.name}
+          face={member}
+          text={simplified ? undefined : memberText(member)}
+          {...(simplified ? {} : side(member.leftPaise ?? member.netPaise))}
+          button={!simplified && repays(member) ? "Repay" : undefined}
+          onPress={member.netPaise ? () => open(member) : undefined}
+        />
+      ))}
+    </Card>
+  );
   return (
     <Page title={name} float={alone || inviting ? null : <AddPayment group={group} />}>
-      <GroupCover>
+      <GroupCover owe={left < 0}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <View accessible>
@@ -114,23 +129,11 @@ function Details({ group, onChange, reload }: { group: GroupDetail; onChange: (g
       {alone ? <InviteCard group={group} /> : <EarlierCard group={group} onChange={onChange} reload={reload} />}
       {group.votes?.map((vote) => <GroupVoteCard key={vote.userId} group={group} vote={vote} onChange={onChange} reload={reload} />)}
       {group.plan ? <GroupSettlement key={group.plan.version} group={group} plan={group.plan} onChange={onChange} reload={reload} /> : null}
-      {alone ? null : (
-        <Card title={`People (${members.length})`}>
-          {members.map((member) => (
-            <ListRow
-              key={member.userId}
-              title={member.isMe ? "You" : member.name}
-              face={member}
-              text={simplified ? undefined : memberText(member)}
-              {...(simplified ? {} : side(member.leftPaise ?? member.netPaise))}
-              button={!simplified && repays(member) ? "Repay" : undefined}
-              onPress={member.netPaise ? () => open(member) : undefined}
-            />
-          ))}
-        </Card>
-      )}
+      {/* With a plan, the amounts are in it, and this is only who is in the group. */}
+      {simplified ? null : people}
       {payments.length ? <Card title="Payments">{payments.map(payment)}</Card> : null}
-      <Card error={error}>{group.mine ? <ListRow title="Edit group" opens onPress={() => router.push({ pathname: "/edit-group", params: { id } })} /> : <ListRow title="Leave group" text={unsettled ? "Settle up first" : undefined} color={colors.alert} onPress={leave} />}</Card>
+      {simplified ? people : null}
+      <Card error={error}>{group.mine ? <ListRow start={<LineBadge size={ROW_BADGE}><Pen color={colors.onAccent} /></LineBadge>} title="Edit group" opens onPress={() => router.push({ pathname: "/edit-group", params: { id } })} /> : <ListRow start={<LineBadge alert size={ROW_BADGE}><Cross color={colors.onAccent} /></LineBadge>} title="Leave group" text={unsettled ? "Settle up first" : undefined} color={colors.alert} onPress={leave} />}</Card>
     </Page>
   );
 }

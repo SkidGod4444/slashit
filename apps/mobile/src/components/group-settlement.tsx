@@ -8,6 +8,8 @@ import { useMe } from "../lib/session";
 import { useAction } from "../lib/use-action";
 import { Action } from "./action";
 import { Card, ListRow, ToggleRow } from "./card";
+import { Faces } from "./faces";
+import { ROW_BADGE, StartBadge } from "./group-look";
 import { Question } from "./question";
 import { Repay } from "./repay";
 
@@ -37,6 +39,8 @@ export function GroupSettlement({ group, plan, onChange, reload }: Props) {
     if (yes && !(await ask("Use fewer payments?", "Once everyone agrees, members can see who owes whom in this group. You may pay someone else directly. The person paying sees the recipient’s UPI ID. Only the recipient confirms.", "Agree"))) return;
     await save({ action: "vote", yes });
   };
+  /** What I have to pay comes first. */
+  const sorted = [...transfers].sort((a, b) => Number(b.from === me.id) - Number(a.from === me.id));
   const chosen = transfers.find((one) => one.from === me.id && one.to === selected);
   const detail = () => router.push({ pathname: "/settlement/[id]", params: { id } });
   const mark = async () => {
@@ -52,18 +56,19 @@ export function GroupSettlement({ group, plan, onChange, reload }: Props) {
           to === me.id ? (
             <Question key={id} title={`Received ${formatRupees(paise)} from ${name(from)}?`} text="Check your account first." yes="Received" no="Not received" busy={busy} onAnswer={(yes) => void save({ action: "answer", id, yes })} />
           ) : (
-            <ListRow key={id} title={`Waiting for ${name(to)} to confirm`} text={`${name(from)} sent ${formatRupees(paise)}`} button={from === me.id ? "Undo" : undefined} onPress={!busy && from === me.id ? () => void save({ action: "answer", id, yes: false }) : undefined} />
+            <ListRow key={id} start={<Faces people={[person(from), person(to)]} size={ROW_BADGE} />} title={`Waiting for ${name(to)} to confirm`} text={`${name(from)} sent ${formatRupees(paise)}`} button={from === me.id ? "Undo" : undefined} onPress={!busy && from === me.id ? () => void save({ action: "answer", id, yes: false }) : undefined} />
           ),
         )}
-        {transfers.map(({ from, to, paise }) => {
-          const mine = from === me.id;
-          return <ListRow key={from + to} title={`${name(from)} → ${to === me.id ? "you" : name(to)}`} value={formatRupees(paise)} button={mine ? (selected === to ? "Close" : "Repay") : undefined} onPress={mine ? () => select(selected === to ? undefined : to) : undefined} />;
+        {sorted.map(({ from, to, paise }) => {
+          // As on Home, a row with a button has its amount below the name, because there is no room for both on the right.
+          if (from === me.id) return <ListRow key={from + to} face={person(to)} title={`You pay ${name(to)}`} text={formatRupees(paise)} button={selected === to ? "Close" : "Repay"} onPress={() => select(selected === to ? undefined : to)} />;
+          return <ListRow key={from + to} start={<Faces people={[person(from), person(to)]} size={ROW_BADGE} />} title={`${name(from)} pays ${to === me.id ? "you" : name(to)}`} value={formatRupees(paise)} />;
         })}
         {debts.length && !transfers.length && !pending.length ? (
           <Question title="These balances cancel out" text="Clear the covered shares without sending money." yes="Clear balances" busy={busy} onAnswer={() => void save({ action: "clear", version })} />
         ) : null}
-        {debts.length || transfers.length ? <ListRow title="How it adds up" opens onPress={detail} /> : null}
-        {members.length > 2 ? <ToggleRow title="Simplify group debts" text={`${votes} of ${members.length} agreed`} value={optedIn} disabled={busy} onChange={vote} /> : null}
+        {debts.length || transfers.length ? <ListRow start={<StartBadge icon="swap" size={ROW_BADGE} />} title="How it adds up" opens onPress={detail} /> : null}
+        {members.length > 2 ? <ToggleRow start={<StartBadge icon="people" size={ROW_BADGE} />} title="Simplify group debts" text={`${votes} of ${members.length} agreed`} value={optedIn} disabled={busy} onChange={vote} /> : null}
       </Card>
       {chosen ? (
         <>

@@ -13,7 +13,8 @@ export function GroupVoteCard({ group: { id, members }, vote: { userId, yes, of,
   const me = useMe();
   const { busy, error, run } = useAction();
   const until = formatDay(new Date(ends));
-  const name = members.find((member) => member.userId === userId)?.name ?? "them";
+  const who = members.find((member) => member.userId === userId);
+  const name = who?.name ?? "them";
   const answer = (agree: boolean) =>
     run(async () => {
       try {
@@ -26,7 +27,7 @@ export function GroupVoteCard({ group: { id, members }, vote: { userId, yes, of,
   if (userId === me.id) return <Card><ListRow title="The group may take you out" text={`Settle up by ${until} to stay`} /></Card>;
   return (
     <Card error={error} help={`If nobody says no by ${until}, they're out. What's open between you stays.`}>
-      {voted ? <ListRow title={`Taking ${name} out`} text={`${yes} of ${of} agreed`} /> : <Question title={`Take ${name} out?`} text="They aren't settled up yet." yes="Yes" no="No" busy={busy} onAnswer={(agree) => void answer(agree)} />}
+      {voted ? <ListRow face={who} title={`Taking ${name} out`} text={`${yes} of ${of} agreed`} /> : <Question title={`Take ${name} out?`} text="They aren't settled up yet." yes="Yes" no="No" busy={busy} onAnswer={(agree) => void answer(agree)} />}
     </Card>
   );
 }
