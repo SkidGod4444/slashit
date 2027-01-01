@@ -14,9 +14,10 @@ type Sent = typeof groupTransfers.$inferSelect;
 
 /** One change to a group at a time. It comes before people's lists and shares, everywhere. */
 export const holdGroup = (tx: Db, id: string) => tx.select({ name: groups.name }).from(groups).where(eq(groups.id, id)).for("no key update");
-/** Refuses while a payment waits that this member sent or got, or any at all. */
+/** Whether a payment waits that this member sent or got, or any at all. */
+export const isWaiting = (tx: Db, id: string, userId?: string) => tx.$count(groupTransfers, and(eq(groupTransfers.groupId, id), userId ? or(eq(groupTransfers.fromId, userId), eq(groupTransfers.toId, userId)) : undefined));
 export async function refuseWaiting(tx: Db, id: string, userId?: string) {
-  if (await tx.$count(groupTransfers, and(eq(groupTransfers.groupId, id), userId ? or(eq(groupTransfers.fromId, userId), eq(groupTransfers.toId, userId)) : undefined)))
+  if (await isWaiting(tx, id, userId))
     throw new HttpError(409, "group_pending", "Finish the group repayment first");
 }
 
@@ -167,8 +168,8 @@ export async function settleGroup(db: Db, me: Me, id: string, input: SettlementI
 
 const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_000);
 /**
- * Asks again about payments in a group that nobody has confirmed, after 3 days and after 6. Then it lets go of them, and nothing
- * counts as paid: only the one who got the money can know. Returns whether there is something new to tell anyone.
+ * Asks again about payments in a group that nobody has confirmed, after 3 days and after 6, and about votes. Then it lets go of the payments,
+ * and nothing counts as paid: only the one who got the money can know. Returns whether there is something new to tell anyone.
  */
 export async function endTransfers(db: Db, now: Date): Promise<boolean> {
   const late = await db.select({ id: groupTransfers.id, groupId: groupTransfers.groupId }).from(groupTransfers).where(lte(groupTransfers.createdAt, daysAgo(now, ANSWER_DAYS)));
@@ -181,6 +182,6 @@ export async function endTransfers(db: Db, now: Date): Promise<boolean> {
       const [silent] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, sent.toId));
       await leaveNotice(tx, silent!, sent.fromId, "paid", null, now, (who) => ({ title: `${who} did not confirm ${formatRupees(sent.paise)}`, text: `So it does not count as paid in ${group.name}. Ask them, then mark it again` }), { groupId });
     });
-  const reminded = await db.update(notices).set({ createdAt: now, seenAt: null, pushedAt: null }).where(and(isNotNull(notices.transferId), lt(notices.createdAt, daysAgo(now, 3)))).returning({ id: notices.id });
+  const reminded = await db.update(notices).set({ createdAt: now, seenAt: null, pushedAt: null }).where(and(or(isNotNull(notices.transferId), isNotNull(notices.voteId)), lt(notices.createdAt, daysAgo(now, 3)))).returning({ id: notices.id });
   return late.length + reminded.length > 0;
 }

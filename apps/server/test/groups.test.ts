@@ -201,16 +201,18 @@ describe("payments", () => {
   });
 
   test("leaving a group changes no payment, and an edit after it does not take the payment out", async () => {
-    const { id } = await dinner();
+    const { id, dinner: food } = await dinner();
     const didi = await addFriend(rahul, "Asha", "+919876543210");
     const { id: taxi, ...fields } = payment([[didi, 10000]], { groupId: id, note: "Taxi" });
-    await rahul.call("POST", "/payments", { id: taxi, ...fields });
+    const { body: ride } = await rahul.call("POST", "/payments", { id: taxi, ...fields });
+    for (const share of [food.shares[0], ride.shares[0]]) await rahul.call("POST", `/shares/${share.id}/settled`, { settled: true });
     expect((await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`)).status).toBe(204);
     expect((await rahul.call("GET", `/groups/${id}`)).status).toBe(404);
-    const edited = await rahul.call("PUT", `/payments/${taxi}`, { ...fields, note: "Taxi home", groupId: null });
+    // With another amount, Asha owes something again.
+    const edited = await rahul.call("PUT", `/payments/${taxi}`, { ...fields, shares: [{ personId: didi.id, amountPaise: 12000 }], note: "Taxi home", groupId: null });
     expect(edited.body).toMatchObject({ title: "Taxi home", group: null });
     expect((await asha.call("GET", `/groups/${id}`)).body.payments.map((one: any) => one.title).sort()).toEqual(["Dinner", "Taxi home"]);
-    expect((await rahul.call("GET", "/balances")).body).toMatchObject({ owedPaise: 0, owePaise: 22000 });
+    expect((await rahul.call("GET", "/balances")).body).toMatchObject({ owedPaise: 12000, owePaise: 0 });
   });
 });
 
@@ -230,6 +232,10 @@ describe("what a group spent", () => {
     const { body: taxi } = await rahul.call("POST", "/payments", payment([[his[0]!, 12000], [his[1]!, 8000]], { groupId: id, note: "Taxi", amountPaise: 20000, paidAt: "2026-12-29T10:00:00Z" }));
     await asha.call("POST", "/payments", payment([[mine[0]!, 7000]], { note: "Not in the group" }));
     return { id, code, dinner, taxi };
+  }
+  async function rahulLeaves({ id, dinner, taxi }: Awaited<ReturnType<typeof trip>>) {
+    for (const [who, share] of [[asha, dinner.shares[0]], [rahul, taxi.shares[0]], [rahul, taxi.shares[1]]] as const) await who.call("POST", `/shares/${share.id}/settled`, { settled: true });
+    expect((await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`)).status).toBe(204);
   }
 
   test("everyone sees the same bills and parts, which add up to what the group page says", async () => {
@@ -260,8 +266,9 @@ describe("what a group spent", () => {
   });
 
   test("who has left keeps their part under one name, and whoever joins later sees it all", async () => {
-    const { id, code } = await trip();
-    await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`);
+    const made = await trip();
+    const { id, code } = made;
+    await rahulLeaves(made);
     expect((await rahul.call("GET", `/groups/${id}/spending`)).status).toBe(404);
     const kabir = await t.signUp("+919876543213", "Kabir");
     await join(kabir, code);
@@ -270,11 +277,12 @@ describe("what a group spent", () => {
   });
 
   test("a stranger sees nothing, and nobody sees numbers, accounts or the picture of someone outside", async () => {
-    const { id } = await trip();
+    const made = await trip();
+    const { id } = made;
     await t.db.update(users).set({ photo: "rahul.webp" }).where(eq(users.id, rahul.me.id));
     const face = async () => (await spending(priya, id)).people.find((one) => one.name === "Rahul K")!.photo;
     expect(await face()).toMatch(/^https:/);
-    await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`);
+    await rahulLeaves(made);
     expect(await face()).toBeNull();
     const text = JSON.stringify(await spending(priya, id));
     for (const secret of ["98765", "@", asha.me.id, rahul.me.id]) expect(text).not.toContain(secret);
@@ -316,9 +324,234 @@ describe("changing a group", () => {
 
   test("deleting a group keeps its payments", async () => {
     const { id } = await make();
-    const { body } = await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul"), 32000]], { groupId: id }));
-    await asha.call("DELETE", `/groups/${id}`);
+    const { body: saved } = await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul"), 32000]], { groupId: id }));
+    const { body } = await asha.call("POST", `/shares/${saved.shares[0].id}/settled`, { settled: true });
+    expect((await asha.call("DELETE", `/groups/${id}`)).status).toBe(204);
     expect((await asha.call("GET", `/payments/${body.id}`)).body).toEqual({ ...body, group: null });
+  });
+});
+
+describe("settling up before leaving, taking out or deleting", () => {
+  const leave = (who: Client, id: string, out = who) => who.callNew("DELETE", `/groups/${id}/members/${out.me.id}`);
+  const erase = (id: string) => asha.callNew("DELETE", `/groups/${id}`);
+  const paid = (who: Client, shareId: string, settled = true) => who.callNew("POST", `/shares/${shareId}/settled`, { settled });
+  /** Whom the group shows as not settled up. */
+  const open = async (who: Client, id: string) => ((await who.callNew("GET", `/groups/${id}`)).body as GroupDetail).members.filter((one) => one.unsettled).map((one) => one.userId).sort();
+  const ids = (...all: Client[]) => all.map((one) => one.me.id).sort();
+
+  /** Asha paid 640 and Rahul owes her half. Priya is in the group, but not in the payment. */
+  async function dinner() {
+    const { id, code } = await make();
+    await join(rahul, code);
+    await join(priya, code);
+    const { body } = await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul bhai", "+919876543211"), 32000]], { groupId: id }));
+    return { id, code, share: body.shares[0].id as string };
+  }
+
+  test("while something is open, the two of it stay and the group too, and everyone else can go", async () => {
+    const { id, code } = await dinner();
+    expect(await leave(rahul, id)).toMatchObject({ status: 409, body: { error: "not_settled", message: "Settle up first. You still have open payments in this group" } });
+    expect(await leave(asha, id, rahul)).toMatchObject({ status: 409, body: { error: "not_settled", message: "Settle up first. Rahul bhai still has open payments in this group" } });
+    expect(await erase(id)).toMatchObject({ status: 409, body: { error: "not_settled", message: "Settle up first. Not everyone in this group is settled up" } });
+    // An older app hears the same.
+    expect((await rahul.call("DELETE", `/groups/${id}/members/${rahul.me.id}`)).body.error).toBe("not_settled");
+    // Nothing has changed, the code neither.
+    expect((await asha.call("GET", `/groups/${id}`)).body).toMatchObject({ code, members: [{}, {}, {}] });
+    expect((await leave(priya, id)).status).toBe(204);
+  });
+
+  test("what someone says is paid is open until the other one confirms it", async () => {
+    const { id, share } = await dinner();
+    await paid(rahul, share);
+    expect((await leave(rahul, id)).status).toBe(409);
+    expect((await erase(id)).status).toBe(409);
+    // Silence never makes it paid, because it is the one who owes it who says so.
+    t.clock.now = new Date(t.clock.now.getTime() + 30 * 86_400_000);
+    await asha.callNew("GET", "/balances");
+    expect((await leave(rahul, id)).status).toBe(409);
+    await paid(asha, share);
+    expect((await leave(rahul, id)).status).toBe(204);
+    expect((await erase(id)).status).toBe(204);
+  });
+
+  test("whoever gets the money can always end it, also when the other one never answers", async () => {
+    const { id, share } = await dinner();
+    await paid(asha, share);
+    expect((await erase(id)).status).toBe(409);
+    t.clock.now = new Date(t.clock.now.getTime() + 8 * 86_400_000);
+    await asha.callNew("GET", "/balances");
+    expect((await erase(id)).status).toBe(204);
+  });
+
+  test("what a friend outside of the group owes holds nobody, and stays open", async () => {
+    const { id, code } = await make();
+    await join(rahul, code);
+    const { body } = await rahul.callNew("POST", "/payments", payment([[await addFriend(rahul, "Meera"), 5000]], { groupId: id }));
+    expect((await leave(rahul, id)).status).toBe(204);
+    expect((await erase(id)).status).toBe(204);
+    expect((await rahul.callNew("GET", `/payments/${body.id}`)).body).toMatchObject({ group: null, shares: [{ settledAt: null }] });
+  });
+
+  test("only the maker sees who is not settled up, and everyone sees it of themselves", async () => {
+    const { id, share } = await dinner();
+    expect(await open(asha, id)).toEqual(ids(asha, rahul));
+    expect(await open(rahul, id)).toEqual(ids(rahul));
+    expect(await open(priya, id)).toEqual([]);
+    await paid(asha, share);
+    await paid(rahul, share);
+    expect(await open(asha, id)).toEqual([]);
+  });
+
+  test("debts outside of the group hold nobody", async () => {
+    const { id, share } = await dinner();
+    await asha.call("POST", `/shares/${share}/settled`, { settled: true });
+    await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul bhai", "+919876543211"), 7000]], { note: "Cinema" }));
+    expect((await leave(rahul, id)).status).toBe(204);
+    expect((await erase(id)).status).toBe(204);
+  });
+
+  test("someone who left with a debt before this rule does not hold the others", async () => {
+    const { id } = await dinner();
+    await t.db.delete(groupMembers).where(eq(groupMembers.userId, rahul.me.id));
+    expect(await open(asha, id)).toEqual([]);
+    expect((await erase(id)).status).toBe(204);
+    expect((await asha.callNew("GET", "/balances")).body.owedPaise).toBe(32000);
+  });
+
+  test("a stranger and a member who did not make it learn nothing from trying", async () => {
+    const { id } = await dinner();
+    const kabir = await t.signUp("+919876543213", "Kabir");
+    expect((await leave(kabir, id, rahul)).status).toBe(404);
+    expect((await kabir.callNew("DELETE", `/groups/${id}`)).status).toBe(404);
+    expect((await leave(priya, id, rahul)).status).toBe(403);
+    expect((await priya.callNew("DELETE", `/groups/${id}`)).status).toBe(403);
+    expect((await leave(asha, id, kabir)).status).toBe(404);
+  });
+});
+
+describe("taking someone out together", () => {
+  const DAY = 86_400_000;
+  const vote = (who: Client, id: string, about: Client, yes = true) => who.callNew("POST", `/groups/${id}/members/${about.me.id}/vote`, { yes });
+  const see = async (who: Client, id: string) => (await who.callNew("GET", `/groups/${id}`)).body as GroupDetail;
+  const told = async (who: Client) => (await who.callNew("GET", "/notices")).body.list.map((one: { title: string }) => one.title).filter((title: string) => /out of|take you out|stays in/.test(title)) as string[];
+  const later = async (days: number, who = asha) => {
+    t.clock.now = new Date(t.clock.now.getTime() + days * DAY);
+    await who.callNew("GET", "/balances");
+  };
+  let kabir: Client;
+
+  /** Rahul owes Asha 320 in a group of four. */
+  async function trip() {
+    const { id, code } = await make();
+    kabir = await t.signUp("+919876543213", "Kabir");
+    for (const who of [rahul, priya, kabir]) await join(who, code);
+    const { body } = await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul bhai", "+919876543211"), 32000]], { groupId: id }));
+    return { id, code, bill: body.id as string, share: body.shares[0].id as string };
+  }
+
+  test("once everyone else says yes they are out, and the debt stays but holds nobody", async () => {
+    const { id, code, share } = await trip();
+    const started = (await vote(asha, id, rahul)).body as GroupDetail;
+    expect(started.votes).toEqual([{ userId: rahul.me.id, yes: 1, of: 3, voted: true, ends: "2027-01-06T12:00:00.000Z" }]);
+    expect((await see(priya, id)).votes).toMatchObject([{ yes: 1, of: 3, voted: false }]);
+    expect(await told(priya)).toEqual(["Take Rahul K out of Goa trip?"]);
+    expect(await told(rahul)).toEqual(["Goa trip may take you out"]);
+    await vote(priya, id, rahul);
+    // Saying it twice counts once.
+    expect((await vote(priya, id, rahul)).body.votes).toMatchObject([{ yes: 2, of: 3, voted: true }]);
+    expect(await told(priya)).toEqual([]);
+    expect(names(await see(rahul, id))).toHaveLength(4);
+    const last = (await vote(kabir, id, rahul)).body as GroupDetail;
+    expect(names(last)).toEqual(["Asha", "Priya", "Kabir"]);
+    expect(last.votes).toBeUndefined();
+    expect((await rahul.callNew("GET", `/groups/${id}`)).status).toBe(404);
+    expect((await join(rahul, code)).status).toBe(404);
+    expect(await told(rahul)).toEqual(["You are out of Goa trip"]);
+    expect(await told(asha)).toEqual(["Rahul bhai is out of Goa trip"]);
+    expect(await told(kabir)).toEqual([]);
+    for (const [who, side] of [[asha, "owedPaise"], [rahul, "owePaise"]] as const) expect((await who.callNew("GET", "/balances")).body[side]).toBe(32000);
+    expect((await asha.callNew("DELETE", `/groups/${id}`)).status).toBe(204);
+    await rahul.callNew("POST", `/shares/${share}/settled`, { settled: true });
+    await asha.callNew("POST", `/shares/${share}/settled`, { settled: true });
+    expect((await rahul.callNew("GET", "/balances")).body.owePaise).toBe(0);
+  });
+
+  test("one no ends it, without saying whose it was", async () => {
+    const { id } = await trip();
+    await vote(asha, id, rahul);
+    await vote(kabir, id, rahul);
+    expect((await vote(priya, id, rahul, false)).body.votes).toBeUndefined();
+    expect(await told(asha)).toEqual(["Rahul bhai stays in Goa trip"]);
+    for (const who of [rahul, priya, kabir]) expect(await told(who)).toEqual([]);
+    expect((await vote(kabir, id, rahul)).status).toBe(409);
+    await later(8);
+    expect(names(await see(rahul, id))).toHaveLength(4);
+    // The maker can also stop it.
+    await vote(asha, id, rahul);
+    await vote(asha, id, rahul, false);
+    expect((await see(asha, id)).votes).toBeUndefined();
+  });
+
+  test("whoever does not answer is asked again, and after 7 days does not stop it", async () => {
+    const { id } = await trip();
+    await vote(asha, id, rahul);
+    await priya.callNew("POST", "/notices/seen", { ids: (await priya.callNew("GET", "/notices")).body.list.map((one: { id: string }) => one.id) });
+    await later(3.1);
+    expect((await priya.callNew("GET", "/notices")).body.list.find((one: { title: string }) => one.title.startsWith("Take"))).toMatchObject({ seen: false });
+    await later(3.8);
+    expect(names(await see(rahul, id))).toHaveLength(4);
+    await later(0.2);
+    expect((await rahul.callNew("GET", `/groups/${id}`)).status).toBe(404);
+    expect(await told(asha)).toEqual(["Rahul bhai is out of Goa trip"]);
+    expect(await told(priya)).toEqual(["Rahul K is out of Goa trip"]);
+  });
+
+  test("whoever settles up in time stays", async () => {
+    const { id, share } = await trip();
+    await vote(asha, id, rahul);
+    await asha.call("POST", `/shares/${share}/settled`, { settled: true });
+    expect((await see(priya, id)).votes).toBeUndefined();
+    await vote(priya, id, rahul);
+    await vote(kabir, id, rahul);
+    await later(8);
+    expect(names(await see(rahul, id))).toHaveLength(4);
+    for (const who of [asha, rahul, priya, kabir]) expect(await told(who)).toEqual([]);
+  });
+
+  test("someone who leaves, or joins, in the meantime is counted right", async () => {
+    const { id, code } = await trip();
+    await vote(asha, id, rahul);
+    await vote(priya, id, rahul);
+    const meera = await t.signUp("+919876543214", "Meera");
+    await join(meera, code);
+    expect((await see(meera, id)).votes).toMatchObject([{ yes: 2, of: 4, voted: false }]);
+    await vote(meera, id, rahul);
+    // Only Kabir had not answered.
+    await kabir.callNew("DELETE", `/groups/${id}/members/${kabir.me.id}`);
+    await later(0.1);
+    expect((await rahul.callNew("GET", `/groups/${id}`)).status).toBe(404);
+  });
+
+  test("with two in the group, the other one decides alone", async () => {
+    const { id, code } = await make();
+    await join(rahul, code);
+    await asha.call("POST", "/payments", payment([[await addFriend(asha, "Rahul", "+919876543211"), 32000]], { groupId: id }));
+    expect(names((await vote(asha, id, rahul)).body)).toEqual(["Asha"]);
+    expect(await told(rahul)).toEqual(["You are out of Goa trip"]);
+  });
+
+  test("only the maker asks, only about someone with something open, and never about the maker", async () => {
+    const { id } = await trip();
+    expect((await vote(priya, id, rahul)).status).toBe(409);
+    expect((await vote(asha, id, priya)).status).toBe(409);
+    expect((await vote(rahul, id, asha)).status).toBe(400);
+    expect((await vote(asha, id, asha)).status).toBe(403);
+    await vote(asha, id, rahul);
+    expect((await vote(rahul, id, rahul, false)).status).toBe(403);
+    const meera = await t.signUp("+919876543214", "Meera");
+    expect((await vote(meera, id, rahul)).status).toBe(404);
+    expect((await vote(asha, id, meera)).status).toBe(404);
+    expect((await see(asha, id)).votes).toMatchObject([{ yes: 1 }]);
   });
 });
 

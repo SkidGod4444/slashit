@@ -1,18 +1,17 @@
-import { INVITE_LENGTH, INVITE_LETTERS, kindsOf, readInvite, titleOf, type Group, type GroupBill, type GroupDetail, type GroupMember, type GroupPayment, type GroupSpending, type Invite, type Me } from "@slashit/core";
-import { randomInt } from "node:crypto";
+import { kindsOf, readInvite, titleOf, type Group, type GroupBill, type GroupDetail, type GroupMember, type GroupPayment, type GroupSpending, type Invite, type Me } from "@slashit/core";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { cutsOf, leftOf, sharesWith, type Debt } from "./cut";
+import { cutsOf, leftOf, sharesWith, unsettledIn, type Debt } from "./cut";
 import type { Db } from "./db";
 import { earlierSplit, payersBefore } from "./earlier";
 import { HttpError, notFound } from "./errors";
+import { closeGroup, dropMember, newCode, notSettled, votesIn } from "./leaving";
 import { leaveNotice } from "./notices";
 import { nameOf } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
-import { groupPlan, holdGroup, refuseWaiting } from "./settlement";
+import { groupPlan, refuseWaiting } from "./settlement";
 
 const MOST = 50;
-const newCode = () => Array.from({ length: INVITE_LENGTH }, () => INVITE_LETTERS[randomInt(INVITE_LETTERS.length)]).join("");
 const isIn = (db: Db, userId: string, groupId: string) => db.$count(groupMembers, and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
 
 /** The groups I am in, the one I joined last first. */
@@ -76,7 +75,7 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
   } = await readGroups(db, me, id);
   if (!group) throw notFound();
   const payer = alias(users, "payer");
-  const [[row], made, split, earlier, plan] = await Promise.all([
+  const [[row], made, split, earlier, plan, unsettled] = await Promise.all([
     db.select({ code: groups.code }).from(groups).where(eq(groups.id, id)),
     db
       .select({ payment: payments, payer: { id: payer.id, name: payer.name, phone: payer.phone }, known: people.name })
@@ -88,10 +87,14 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
     sharesWith(db, me, [id], "all"),
     earlierSplit(db, me, id),
     groupPlan(db, me, id),
+    unsettledIn(db, id),
   ]);
   if (!row) throw notFound();
+  const votes = await votesIn(db, me, id, unsettled);
   return {
     ...group,
+    members: group.members.map((member) => ((group.mine || member.isMe) && unsettled.has(member.userId) ? { ...member, unsettled: true } : member)),
+    ...(votes.length ? { votes } : {}),
     code: row.code,
     // With two there is nothing to save, but one of them may still wait for an answer.
     ...(group.members.length >= 3 || plan.pending.length ? { plan } : {}),
@@ -188,30 +191,35 @@ export async function changeCode(db: Db, me: Me, id: string): Promise<GroupDetai
   return getGroup(db, me, id);
 }
 
-/** Its payments stay with those who are in them, without a group. */
+/** Once everyone in it has settled up. Its payments stay with those who are in them, without a group. */
 export async function deleteGroup(db: Db, me: Me, id: string): Promise<void> {
   await checkOwner(db, me, id);
   await db.transaction(async (tx) => {
-    await holdGroup(tx, id);
+    await closeGroup(tx, id);
     await refuseWaiting(tx, id);
+    if ((await unsettledIn(tx, id)).size) throw notSettled("Not everyone in this group is settled up");
     await tx.delete(groups).where(eq(groups.id, id));
   });
 }
 
-/** Leaves a group, or takes someone out of one that I made. Payments do not change. */
+/** Leaves a group, or takes someone out of one that I made, once they have settled up in it. Payments do not change. Everyone together can take out someone who does not, see `voteOut`. */
 export async function removeMember(db: Db, me: Me, id: string, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     if (userId !== me.id) await checkOwner(tx, me, id);
     else if (!(await isIn(tx, me.id, id))) throw notFound();
     else if (await tx.$count(groups, and(eq(groups.id, id), eq(groups.ownerId, me.id)))) throw new HttpError(400, "own_group", "You made this group. Delete it instead of leaving it");
-    await holdGroup(tx, id);
-    // Those in between may go, but the one who has to answer has to see the question.
+    await closeGroup(tx, id);
+    // The one who has to answer has to see the question.
     await refuseWaiting(tx, id, userId);
-    const gone = await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, userId))).returning({ userId: groupMembers.userId });
-    if (!gone.length) throw notFound();
-    // They know the code, and could come straight back with it.
-    if (userId !== me.id) await tx.update(groups).set({ code: newCode(), updatedAt: sql`now()` }).where(eq(groups.id, id));
+    const open = (await unsettledIn(tx, id)).has(userId);
+    if (!(await dropMember(tx, id, userId, userId !== me.id))) throw notFound();
+    if (open) throw notSettled(userId === me.id ? "You still have open payments in this group" : `${await knownAs(tx, me, userId)} still has open payments in this group`);
   });
+}
+
+async function knownAs(db: Db, me: Me, userId: string): Promise<string> {
+  const [user] = await db.select({ name: users.name, phone: users.phone, known: people.name }).from(users).leftJoin(people, and(eq(people.ownerId, me.id), eq(people.accountId, users.id), isNull(people.removedAt))).where(eq(users.id, userId));
+  return nameOf(user!.known, user!);
 }
 
 async function checkOwner(db: Db, me: Me, id: string) {

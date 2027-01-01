@@ -9,6 +9,7 @@ import { HttpError, notFound, reason } from "./errors";
 import { writeLinks, type Files } from "./files";
 import { changeCode, createGroup, deleteGroup, getGroup, getGroupSpending, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
 import { getHistory } from "./history";
+import { endVotes, voteOut } from "./leaving";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
@@ -88,6 +89,13 @@ const routes: Route[] = [
     },
   },
   { method: "POST", path: path("/groups/:id/earlier"), run: async (c, me) => splitEarlierPayments(c.db, me, c.params[0]!, await c.body(earlierSchema), c.now) },
+  {
+    method: "POST", path: path("/groups/:id/members/:id/vote"),
+    run: async (c, me) => {
+      await voteOut(c.db, me, c.params[0]!, c.params[1]!, (await c.body(answerSchema)).yes, c.now);
+      return getGroup(c.db, me, c.params[0]!);
+    },
+  },
   { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!) },
   { method: "GET", path: path("/invites/([0-9A-Za-z-]{1,20})"), run: (c, me) => getInvite(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/invites/([0-9A-Za-z-]{1,20})/join"), run: (c, me) => joinGroup(c.db, me, c.params[0]!, c.now) },
@@ -163,7 +171,8 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
   const whatIsDue = async (at: Date) => {
     const answers = await endSilence(db, at);
     const transfers = await endTransfers(db, at);
-    return (await hasUnsent(db, at)) || answers || transfers;
+    const votes = await endVotes(db, at);
+    return (await hasUnsent(db, at)) || answers || transfers || votes;
   };
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)
