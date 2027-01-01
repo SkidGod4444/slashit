@@ -6,7 +6,7 @@ import { createdAt } from "expo-updates";
 import { StyleSheet, View } from "react-native";
 import { Card, ListRow, ToggleRow } from "../components/card";
 import { Face } from "../components/faces";
-import { GroupCover, IconBadge, LineBadge, StartBadge } from "../components/group-look";
+import { GroupCover, IconBadge, LineBadge, ROW_BADGE, StartBadge } from "../components/group-look";
 import { Person, Phone, Picture } from "../components/icons";
 import { Press } from "../components/motion";
 import { Page } from "../components/screen";
@@ -33,8 +33,6 @@ const PUSH_HELP: Record<PushState, string> = {
 /** What SlashIt keeps. The rows say it in short, and a tap says all of it. */
 const PICTURES = "SlashIt learns from your payment pictures, and the text in them, to read better. Friends never see them. They leave the app 30 days after everything is paid, but SlashIt keeps them. Delete the picture of a split yourself, and it is gone for good. Those of repayments stay.";
 const PHONE = "To fix problems, SlashIt saves phone details each time it opens, like model, system, language, battery and free space. Expo, which SlashIt is built with, gets how fast it opened and any crash. Never your payments, contacts or exact location.";
-
-const BADGE = 40;
 
 export default function Settings() {
   const colors = useColors();
@@ -66,20 +64,20 @@ export default function Settings() {
         {push === "off" ? <ListRow title="Turn on notifications" color={colors.accent} onPress={() => void turnOn()} /> : null}
         {push === "blocked" ? <ListRow title="Allow them in the phone's settings" color={colors.accent} opens onPress={() => void openSettings()} /> : null}
         {push === "unavailable" && permission && !permission.granted ? <ListRow title="Allow notifications on this phone" color={colors.accent} opens onPress={() => void allowReminders()} /> : null}
-        {prefs ? <ToggleRow start={<StartBadge icon="coin" size={BADGE} />} title="When I owe money" text="After 3 days, then weekly" value={prefs.enabled} onChange={(enabled) => void repayments.save({ ...prefs, enabled }).catch((problem) => tell("Not saved", errorText(problem)))} /> : null}
-        <ToggleRow start={<StartBadge icon="friend" size={BADGE} />} title="Friend requests" value={settings?.friends ?? true} disabled={!settings} onChange={(friends) => change({ friends })} />
-        <ToggleRow start={<StartBadge icon="cart" size={BADGE} />} title="New and changed splits" value={settings?.splits ?? true} disabled={!settings} onChange={(splits) => change({ splits })} />
-        <ToggleRow start={<StartBadge icon="swap" size={BADGE} />} title="Paid and not paid" value={settings?.paid ?? true} disabled={!settings} onChange={(paid) => change({ paid })} />
+        {prefs ? <ToggleRow start={<StartBadge icon="coin" size={ROW_BADGE} />} title="When I owe money" text="After 3 days, then weekly" value={prefs.enabled} onChange={(enabled) => void repayments.save({ ...prefs, enabled }).catch((problem) => tell("Not saved", errorText(problem)))} /> : null}
+        <ToggleRow start={<StartBadge icon="friend" size={ROW_BADGE} />} title="Friend requests" value={settings?.friends ?? true} disabled={!settings} onChange={(friends) => change({ friends })} />
+        <ToggleRow start={<StartBadge icon="cart" size={ROW_BADGE} />} title="New and changed splits" value={settings?.splits ?? true} disabled={!settings} onChange={(splits) => change({ splits })} />
+        <ToggleRow start={<StartBadge icon="swap" size={ROW_BADGE} />} title="Paid and not paid" value={settings?.paid ?? true} disabled={!settings} onChange={(paid) => change({ paid })} />
       </Card>
       <Card title="What SlashIt keeps">
-        <ListRow start={<LineBadge size={BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="To learn from. Friends never see them." opens onPress={() => tell("Payment pictures", PICTURES)} />
-        <ListRow start={<LineBadge size={BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="This phone" text="To fix problems. Never your payments." opens onPress={() => tell("This phone", PHONE)} />
+        <ListRow start={<LineBadge size={ROW_BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="To learn from. Friends never see them." opens onPress={() => tell("Payment pictures", PICTURES)} />
+        <ListRow start={<LineBadge size={ROW_BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="This phone" text="To fix problems. Never your payments." opens onPress={() => tell("This phone", PHONE)} />
       </Card>
       <Card title="SlashIt">
-        <ListRow start={<IconBadge icon="party" size={BADGE} />} title="What's new" opens onPress={() => showWhatsNew()} />
+        <ListRow start={<IconBadge icon="party" size={ROW_BADGE} />} title="What's new" opens onPress={() => showWhatsNew()} />
       </Card>
       <Card title="Account">
-        <ListRow start={<LineBadge size={BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Email" text={me.email} />
+        <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Email" text={me.email} />
         <ListRow title="Sign out" color={colors.accent} onPress={leave} />
       </Card>
       {/* An update changes the day and not the number, so that someone can tell whether they have it. */}

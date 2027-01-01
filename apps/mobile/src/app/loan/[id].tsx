@@ -1,11 +1,11 @@
 import { formatRupees, periodOf, UNNAMED_LOAN, type LoanRequest } from "@slashit/core";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
 import { Action } from "../../components/action";
 import { Card, ListRow } from "../../components/card";
+import { StartBadge } from "../../components/group-look";
 import { Repay } from "../../components/repay";
 import { Loading, Message, Page } from "../../components/screen";
-import { Text } from "../../components/text";
+import { SumCover } from "../../components/sum-cover";
 import { useColors } from "../../components/theme";
 import { api, RequestError } from "../../lib/api";
 import { ask } from "../../lib/dialogs";
@@ -92,11 +92,7 @@ function Details({ loan, onChange }: { loan: LoanRequest; onChange: (loan: LoanR
         )
       }
     >
-      <View accessible style={styles.header}>
-        <Text style={{ fontSize: 17, color: colors.soft }}>{headline}</Text>
-        <Text style={[styles.figure, { color: mine ? colors.owe : colors.brand }]}>{amount}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.next}>{next}</Text>
-      </View>
+      <SumCover picture={<StartBadge onOrange icon="coin" size={76} />} label={headline} figure={amount} text={next} />
       <Card error={error}>
         <ListRow title="Back by" value={dueDay(dueOn)} />
         {note ? <ListRow title="For" value={note} /> : null}
@@ -106,9 +102,3 @@ function Details({ loan, onChange }: { loan: LoanRequest; onChange: (loan: LoanR
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  header: { alignItems: "center", gap: 2, paddingVertical: 8 },
-  figure: { fontSize: 50, lineHeight: 60, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1 },
-  next: { marginTop: 6, paddingHorizontal: 12, fontSize: 16, lineHeight: 23, textAlign: "center" },
-});

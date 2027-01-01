@@ -6,7 +6,7 @@ import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withDelay
 import { scheduleOnRN } from "react-native-worklets";
 import { inPeriod, periodName, roundRupees, underBars } from "../lib/format";
 import { feel } from "../lib/haptics";
-import { IconBadge } from "./group-look";
+import { IconBadge, ROW_BADGE } from "./group-look";
 import { Forward } from "./icons";
 import { BOUNCE, Press, RollingText } from "./motion";
 import { Segments } from "./segments";
@@ -213,6 +213,8 @@ export function noteIcon(note: string): GroupIcon {
   const icon = groupIcon(note);
   return icon === "coin" ? KINDS[kindOf(note)].icon : icon;
 }
+/** The same picture in front of a payment in a list. Money that was handed over is no bill, and has a coin. */
+export const BillBadge = ({ title, money }: { title: string; money?: boolean }) => <IconBadge still icon={money ? "coin" : noteIcon(title)} size={ROW_BADGE} />;
 
 /** Whether enough payments say what they were for. One bar for "Other" would tell nobody anything. */
 export const saysWhatFor = (list: Counted[]) => whatFor(list).some((part) => part.kind !== "other");
