@@ -56,9 +56,10 @@ There is no other way to run the server. Never point it, a script or a test at a
 1. **Get the newest `main` again:** `git fetch origin && git merge origin/main`. In a conflict, keep what **both** sides added, and read the file afterwards. Taking one side whole deletes someone's work.
 2. **If you have a step for the database and `main` has got a new one,** [make yours again](CONTRIBUTING.md#a-table-in-the-database) with the number after it. Two steps never have the same number.
 3. **Write tests** for what should happen, for what a stranger must not see, and for what happens when nobody answers.
-4. Run `bun run test`, `bun run typecheck` and `bun run check`.
-5. **Try it in SlashIt (Dev)** with made-up people, if it can be seen. SlashIt without "(Dev)" is the real app. Never test there.
-6. Change `docs/design.md` when a decision changes.
-7. **Fill in the template truthfully.** Say what you did not test. "Not tried on a phone" is fine. Saying that you did when you did not is not.
+4. **Write what is new, for the people who use the app.** One small file in `apps/mobile/src/whats-new`, as [CONTRIBUTING.md](CONTRIBUTING.md#say-what-is-new) says. The app shows it after the update, so write it in plain words, and only what is true. GitHub refuses a change to the app or the server without it. Only if nobody can notice the change, tick that in the pull request and say why.
+5. Run `bun run test`, `bun run typecheck` and `bun run check`.
+6. **Try it in SlashIt (Dev)** with made-up people, if it can be seen. SlashIt without "(Dev)" is the real app. Never test there.
+7. Change `docs/design.md` when a decision changes.
+8. **Fill in the template truthfully.** Say what you did not test. "Not tried on a phone" is fine. Saying that you did when you did not is not.
 
 If a check fails, fix the cause. Do not change the check.

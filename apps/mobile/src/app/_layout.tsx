@@ -16,6 +16,7 @@ import { COIN, Opening } from "../components/opening";
 import { OverlayHost } from "../components/overlay";
 import { Permissions } from "../components/permissions";
 import { useColors } from "../components/theme";
+import { TellWhatsNew } from "../components/whats-new";
 import { DraftProvider } from "../lib/draft";
 import { NoticesProvider } from "../lib/notices";
 import { permissionsToAsk, type Permission } from "../lib/permissions";
@@ -66,6 +67,8 @@ function App() {
   const [toAsk, setToAsk] = useState<Permission[]>();
   useEffect(() => void permissionsToAsk().then(setToAsk), []);
   const asked = useCallback(() => setToAsk([]), []);
+  const [opened, setOpened] = useState(false);
+  const open = useCallback(() => setOpened(true), []);
   const ready = me !== undefined && toAsk !== undefined;
   return (
     <>
@@ -74,7 +77,7 @@ function App() {
       {!ready || toAsk.length ? null : (
         <NoticesProvider>
           <QuickSplitProvider>
-            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}<Banner /></>}>
+            <OverlayHost over={<>{me && isSetUp(me) ? <AskRepaid /> : null}{me ? <TellWhatsNew me={me} opened={opened} /> : null}<Banner /></>}>
               <Navigator me={me} />
             </OverlayHost>
           </QuickSplitProvider>
@@ -82,7 +85,7 @@ function App() {
       )}
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
       <KeepNew picture={COIN} color={colors.brand} />
-      <Opening ready={ready && !update.wait} updating={update.updating} />
+      <Opening ready={ready && !update.wait} updating={update.updating} onOver={open} />
     </>
   );
 }

@@ -46,7 +46,7 @@ By itself, Neon's free plan can go back only 6 hours. So every `bun run deploy` 
 
 ## An update over the internet
 
-1. `bun run update "What changed"`
+1. `bun run update "What changed"`. The words are only for the list at Expo. What the app tells people comes from the notes that the pull requests brought (`apps/mobile/src/whats-new`).
 2. Phones look for it when the app starts, and when someone comes back after an hour. They use it from the next start.
 
 The command stops if the change needs a new app. It compares with `apps/mobile/release/slashit.apk`, so that has to be the file that people have.

@@ -26,6 +26,9 @@ export function present(render: Entry["render"], options: Options = {}) {
   set([...entries, { ...options, id: ++count, render }]);
 }
 
+/** Whether something is shown above the screens. */
+export const useCovered = () => useSyncExternalStore(subscribe, () => entries.length > 0, () => false);
+
 /** Holds the app, and what is shown above it. It is part of the same window, so glass in it can bend the page behind. */
 export function OverlayHost({ over, children }: { /** Glass above every screen that lets the rest be used. */ over?: ReactNode; children: ReactNode }) {
   const open = useSyncExternalStore(subscribe, () => entries);
