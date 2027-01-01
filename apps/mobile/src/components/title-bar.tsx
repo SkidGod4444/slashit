@@ -8,13 +8,14 @@ import { Back, Cross } from "./icons";
 import { ROUND, RoundButton } from "./round-button";
 import { Text } from "./text";
 import { useColors } from "./theme";
+import { WordsButton } from "./words";
 
 const BAR = 60;
 
 /** The room the bar takes at the top of a page that runs under it. */
 export const useBarHeight = () => useSafeAreaInsets().top + BAR;
 
-/** Glass that floats over the page: a way back on the left, and the title in the middle. */
+/** Glass that floats over the page: a way back on the left, the title in the middle, and on the right what the words mean. */
 export function TitleBar({ title, close }: { title?: string; /** The screen came up from below, so it is closed instead of gone back from. */ close?: boolean }) {
   const colors = useColors();
   const { top } = useSafeAreaInsets();
@@ -40,7 +41,9 @@ export function TitleBar({ title, close }: { title?: string; /** The screen came
           </Text>
         </Glass>
       ) : null}
-      <View style={styles.side} />
+      <View style={styles.side}>
+        <WordsButton />
+      </View>
     </View>
   );
 }
