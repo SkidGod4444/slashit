@@ -269,7 +269,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - Home's bar has the logo on the left, and the bell and the user's initial on the right. Every other screen has a round back button and its title in the middle. The page fades out under the clock.
 - **Scrolling stays smooth** because a list leaves out what is off screen: each pane of glass draws the whole page once more, so everything on it costs several times. A finger that starts to scroll keeps scrolling, however slanted: a payment moves aside only when the finger goes sideways first (`components/aside.tsx`), and nothing on a page gives way under a finger until it has rested for a tenth of a second.
 - **The coin** that spins while something loads, and when a page is pulled down, is large enough to see its cut: 104 points on a page, and about 70 in a card or above a page that is pulled down.
-- **Buttons** for joining a group, making one and adding a friend each have a drawn icon on orange, like the kinds of payments.
+- **Buttons** for joining a group, making one, adding a friend and borrowing each have a drawn icon on orange, like the kinds of payments.
 - What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.
 - Small vibrations (`expo-haptics`) answer a choice, something opening, a payment being saved or marked as paid, and a mistake. On Android they follow the phone's own touch feedback setting.
 - The app opens on the gold coin. It is sliced in two, and the orange behind it parts along the same line to show the app, in about a second and a half. Phones set to reduce motion skip this.
@@ -395,7 +395,7 @@ A friend gives you ₹1,000 before a party. That is no bill, so it must not look
 
 A friend asks for money until a day. SlashIt asks the other one, leads to paying, and reminds the one who borrowed, so that nobody has to ask for their money back. It holds no money, and there is no interest and no fee.
 
-1. **"Borrow money"** on a friend's page: how much, until when ("In a week", "On the 1st" or a day), and what for, which can be skipped. It is there only when both are on SlashIt and have each other as a friend.
+1. **"Borrow"** first among the friends on Home, which asks from whom if there is more than one, or **"Borrow money"** on a friend's page: how much, until when ("In a week", "On the 1st" or a day), and what for, which can be skipped. It is there only when both are on SlashIt and have each other as a friend.
 2. **The friend is asked** with Accept and Reject. Nothing counts yet.
 3. **A yes leads on to sending it**, with the amount and the UPI ID ready, as with Repay. The borrower's UPI ID is only shown after the yes.
 4. **Once it is sent,** there is a payment that is all for the borrower, with the day it comes back. The borrower is asked "Is this right?". It is in "You owe" and in the history, and in nobody's spending.

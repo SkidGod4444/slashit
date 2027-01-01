@@ -3,8 +3,11 @@ import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { owesOf } from "../lib/adjusted";
 import { roundRupees } from "../lib/format";
+import { canAsk } from "../lib/loans";
+import { pickFriend } from "./app-sheet";
 import { Card, ListRow } from "./card";
 import { Face } from "./faces";
+import { StartBadge } from "./group-look";
 import { Press } from "./motion";
 import { StartButton } from "./small-button";
 import { Text } from "./text";
@@ -73,7 +76,7 @@ export function YouOwe({ friends }: { friends: Friend[] }) {
   );
 }
 
-/** Everyone on your list and where you stand today, whatever month is picked, and the way to add one more. */
+/** Everyone on your list and where you stand today, whatever month is picked, and the ways to add one more and to ask one for money. */
 export function Friends({ friends }: { friends: Friend[] }) {
   const router = useRouter();
   const colors = useColors();
@@ -83,6 +86,11 @@ export function Friends({ friends }: { friends: Friend[] }) {
       : paise < 0
         ? { text: `you ${onlyGiven ? "have" : "owe"} ${roundRupees(-paise)}`, color: colors.owe, face: colors.ink, letter: colors.background }
         : { text: met ? "settled" : "no splits yet", color: colors.soft, face: colors.line, letter: colors.soft };
+  const lenders = canAsk(friends);
+  async function borrow() {
+    const friend = lenders.length === 1 ? lenders[0]! : await pickFriend("Borrow from", lenders);
+    if (friend) router.push({ pathname: "/borrow/[key]", params: { key: friend.key, from: "home" } });
+  }
   return (
     <View style={styles.block}>
       <View style={styles.head}>
@@ -93,6 +101,15 @@ export function Friends({ friends }: { friends: Friend[] }) {
       </View>
       {friends.length ? null : <Text style={[styles.none, { color: colors.soft }]}>Find them by name or username.</Text>}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friends}>
+        {lenders.length ? (
+          <Press accessibilityLabel="Borrow money from a friend" onPress={borrow} style={styles.friend}>
+            <View style={styles.face}>
+              <StartBadge icon="coin" size={54} />
+            </View>
+            <Text style={[styles.name, { color: colors.ink }]}>Borrow</Text>
+            <Text style={{ fontSize: 13, color: colors.soft }}>from a friend</Text>
+          </Press>
+        ) : null}
         {friends.map((friend) => {
           const { key, name, photo, netPaise, onlyGiven, lastPaidAt } = friend;
           // With a loan that stays apart, both can owe each other. What you owe comes first.
