@@ -1,3 +1,5 @@
+// For require.context. GitHub does not have the file that Expo makes for it here.
+/// <reference types="expo/types" />
 import { isSetUp, type Me } from "@slashit/core";
 import { usePathname } from "expo-router";
 import { useEffect, useRef, useState } from "react";
