@@ -62,7 +62,6 @@ export type Slid = { left: number; right: number; moves: boolean };
 
 /** Lets the snow slide a little: where it is too steep, down to its neighbour, and where there is too much, on to the nearer side and off the card. */
 export function slide(snow: number[], most: number[]): Slid {
-  "worklet";
   const last = snow.length - 1;
   let moves = false;
   for (let i = 0; i < last; i++) {
@@ -98,7 +97,6 @@ export function slide(snow: number[], most: number[]): Slid {
 
 /** A finger goes from one place to another and pushes the snow along. Returns what it pushed off the card. */
 export function push(snow: number[], xs: number[], from: number, to: number, way: number): number {
-  "worklet";
   const low = Math.min(from, to) - REACH;
   const high = Math.max(from, to) + REACH;
   const last = snow.length - 1;
@@ -124,7 +122,6 @@ export function push(snow: number[], xs: number[], from: number, to: number, way
 
 /** Takes the snow off around one place. Returns how much it was. */
 export function knock(snow: number[], xs: number[], x: number): number {
-  "worklet";
   let taken = 0;
   for (let i = 0; i < snow.length; i++) {
     const part = Math.max(0, 1 - Math.abs(xs[i]! - x) / (2 * REACH));
@@ -136,7 +133,6 @@ export function knock(snow: number[], xs: number[], x: number): number {
 
 /** New snow comes down somewhere, where there is not enough yet. Returns whether there was such a place. */
 export function land(snow: number[], deep: number[], amount: number, chance: number): boolean {
-  "worklet";
   const count = snow.length;
   const start = Math.floor(chance * count);
   for (let k = 0; k < count; k++) {
@@ -151,7 +147,6 @@ export function land(snow: number[], deep: number[], amount: number, chance: num
 
 /** A heap sinks back to what fits there. Returns whether there still is one. */
 export function sink(snow: number[], deep: number[], amount: number): boolean {
-  "worklet";
   let heap = false;
   for (let i = 0; i < snow.length; i++) {
     const over = snow[i]! - deep[i]!;

@@ -1,28 +1,25 @@
-import Constants from "expo-constants";
 import { useSyncExternalStore } from "react";
+import { isCold } from "./cold";
 import { keep, readKept } from "./files";
-
-/** Whether it is winter. Set in app.config.ts, together with the app icon. */
-export const WINTER_DAYS = Constants.expoConfig?.extra?.winter === true;
 
 const OFF = "off";
 const told = new Set<() => void>();
-let on: boolean | undefined;
+let off: boolean | undefined;
 
 /** Whether the app has its winter look: in winter, unless it was switched off on this phone. */
 export function isWinter(): boolean {
-  if (on === undefined) {
+  if (off === undefined) {
     try {
-      on = WINTER_DAYS && readKept("winter") !== OFF;
+      off = readKept("winter") === OFF;
     } catch {
-      on = WINTER_DAYS;
+      off = false;
     }
   }
-  return on;
+  return !off && isCold();
 }
 
 export function setWinter(next: boolean) {
-  on = WINTER_DAYS && next;
+  off = !next;
   told.forEach((tell) => tell());
   keep("winter", next ? null : OFF);
 }
