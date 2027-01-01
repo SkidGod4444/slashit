@@ -1,6 +1,6 @@
 import { StyleSheet } from "react-native";
 import { StartBadge, type Start } from "./group-look";
-import { Press } from "./motion";
+import { SnowyPress } from "./snowy-press";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -8,9 +8,9 @@ import { sheet, useColors } from "./theme";
 export function SmallButton({ label, name = label, filled, disabled, onPress }: { label: string; name?: string; /** The one to choose first. */ filled?: boolean; disabled?: boolean; onPress: () => void }) {
   const colors = useColors();
   return (
-    <Press accessibilityLabel={name} hitSlop={4} disabled={disabled} onPress={onPress} style={[sheet, styles.button, filled && { backgroundColor: disabled ? colors.accentSoft : colors.brand, borderColor: "transparent" }]}>
+    <SnowyPress radius={20} accessibilityLabel={name} hitSlop={4} disabled={disabled} onPress={onPress} style={[sheet, styles.button, filled && { backgroundColor: disabled ? colors.accentSoft : colors.brand, borderColor: "transparent" }]}>
       <Text style={{ fontSize: 15, fontWeight: filled ? "700" : "600", color: disabled ? colors.soft : filled ? colors.onAccent : colors.accent }}>{label}</Text>
-    </Press>
+    </SnowyPress>
   );
 }
 
@@ -18,12 +18,12 @@ export function SmallButton({ label, name = label, filled, disabled, onPress }: 
 export function StartButton({ icon, label, name = label, onPress }: { icon: Start; label: string; name?: string; onPress: () => void }) {
   const colors = useColors();
   return (
-    <Press accessibilityLabel={name} hitSlop={4} onPress={onPress} style={[sheet, styles.start]}>
+    <SnowyPress radius={23} accessibilityLabel={name} hitSlop={4} onPress={onPress} style={[sheet, styles.start]}>
       <StartBadge icon={icon} size={32} />
       <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "700", color: colors.ink }}>
         {label}
       </Text>
-    </Press>
+    </SnowyPress>
   );
 }
 

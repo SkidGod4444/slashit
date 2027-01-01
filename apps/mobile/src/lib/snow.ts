@@ -145,6 +145,18 @@ export function land(snow: number[], deep: number[], amount: number, chance: num
   return false;
 }
 
+/** What a button shakes off: lumps from all along its top, which jump up a little first. */
+export function crumbs(left: number, top: number, width: number, size: number, chance: () => number): Bit[] {
+  const count = Math.max(3, Math.min(10, Math.round(width / 36)));
+  return Array.from({ length: count }, (_, i) => ({
+    x: left + ((i + chance()) * width) / count,
+    y: top - 4 * size,
+    vx: (chance() - 0.5) * 120,
+    vy: -10 - 190 * chance(),
+    size: size * (7 + 11 * chance()),
+  }));
+}
+
 /** A heap sinks back to what fits there. Returns whether there still is one. */
 export function sink(snow: number[], deep: number[], amount: number): boolean {
   let heap = false;

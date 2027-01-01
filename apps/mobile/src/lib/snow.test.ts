@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { IN_CORNER, knock, land, pathOf, placesOn, push, sink, slide, topAt } from "./snow";
+import { crumbs, IN_CORNER, knock, land, pathOf, placesOn, push, ROUND, sink, slide, topAt } from "./snow";
 
 const places = placesOn(380, 30, 0);
 const xs = places.map((place) => place.x);
@@ -111,4 +111,20 @@ test("what is thrown up does not land on its own card before it comes down", () 
   // It comes down at 292, so it was above that before.
   expect(Math.min(...y)).toBeLessThan(290);
   expect(lands).toBe(true);
+});
+
+test("a button shakes its snow off all along its top, and a small one has less of it", () => {
+  let n = 0;
+  const chance = () => (n++ * 0.37) % 1;
+  const large = crumbs(16, 700, 360, 28 / ROUND, chance);
+  const small = crumbs(200, 300, 46, 23 / ROUND, chance);
+  expect(large.length).toBe(10);
+  expect(small.length).toBe(3);
+  for (const [i, { x, vy, size }] of large.entries()) {
+    expect(x).toBeGreaterThanOrEqual(16 + i * 36);
+    expect(x).toBeLessThanOrEqual(16 + (i + 1) * 36);
+    expect(vy).toBeLessThan(0);
+    expect(size).toBeLessThan(18);
+  }
+  for (const bit of large) expect(pathOf(bit, [], 900, 0, 0.04).y.at(-1)!).toBeGreaterThan(850);
 });

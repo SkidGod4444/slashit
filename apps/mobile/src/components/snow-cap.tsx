@@ -9,16 +9,16 @@ import { air, cards, lies, useSnow } from "../lib/snowing";
 import { InView, Scrolls } from "./motion";
 
 // Drawn in assets/logo/snow, from the same places that the snow moves on.
-const MIDDLE = require("../../assets/images/snow/cap.png");
-const LEFT = require("../../assets/images/snow/corner-left.png");
-const RIGHT = require("../../assets/images/snow/corner-right.png");
+export const MIDDLE = require("../../assets/images/snow/cap.png");
+export const LEFT = require("../../assets/images/snow/corner-left.png");
+export const RIGHT = require("../../assets/images/snow/corner-right.png");
 /** Where the edge of the card is in them, how high the middle is, and how large a corner is, and how much of it is beside the card. */
-const EDGE = 18;
-const HIGH = 34;
-const CORNER = 60;
-const BESIDE = 12;
+export const EDGE = 18;
+export const HIGH = 34;
+export const CORNER = 60;
+export const BESIDE = 12;
 /** The middle ends round, and a little under the corners. */
-const OVER = 7;
+export const OVER = 7;
 /** So much above and below the edge of the card takes touches for the snow. The rest stays for what is over the card and in it. */
 const ABOVE = 11;
 const BELOW = 8;

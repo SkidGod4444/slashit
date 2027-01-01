@@ -13,6 +13,9 @@ const listen = (tell: () => void) => {
 };
 export const useSnow = () => useSyncExternalStore(listen, () => snow, () => snow);
 
+/** The same once, for whoever does not change with it. */
+export const snowNow = () => snow;
+
 export function setFalls(falls: boolean) {
   snow = { ...snow, falls };
   told.forEach((tell) => tell());
@@ -27,9 +30,11 @@ export function deepen(depth: number, ms: number) {
 
 /** The cards with snow on the page that is in view. Each tells where its upper edge is. */
 export const cards = new Set<(tell: (ledge: Ledge) => void) => void>();
-export function ledgesNow(): Ledge[] {
+/** The same for buttons. Snow comes loose from them too, but nothing lands there: a flake would have to look for too many. */
+export const buttons: typeof cards = new Set();
+export function ledgesNow(of = cards): Ledge[] {
   const found: Ledge[] = [];
-  for (const where of cards) where((ledge) => found.push(ledge));
+  for (const where of of) where((ledge) => found.push(ledge));
   return found;
 }
 
