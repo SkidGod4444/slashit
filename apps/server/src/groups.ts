@@ -1,4 +1,4 @@
-import { INVITE_LENGTH, INVITE_LETTERS, readInvite, titleOf, type Group, type GroupDetail, type GroupMember, type GroupPayment, type Invite, type Me } from "@slashit/core";
+import { INVITE_LENGTH, INVITE_LETTERS, readInvite, titleOf, type Group, type GroupBill, type GroupDetail, type GroupMember, type GroupPayment, type GroupSpending, type Invite, type Me } from "@slashit/core";
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -111,6 +111,54 @@ export async function getGroup(db: Db, me: Me, id: string): Promise<GroupDetail>
         restPaise: net(open.filter((debt) => !debt.claimed)),
         sharePaise: mine.reduce((total, debt) => total + debt.originalPaise, 0),
       };
+    }),
+  };
+}
+
+/** What everyone in a group spent together, and who had which part of it. Whoever has left still has theirs, and so does a friend without an account. */
+export async function getGroupSpending(db: Db, me: Me, id: string): Promise<GroupSpending> {
+  const payer = alias(users, "payer");
+  const [payerToMe, friendToMe] = [alias(people, "payer_to_me"), alias(people, "friend_to_me")];
+  const [[group], members, rows] = await Promise.all([
+    db.select({ name: groups.name }).from(groupMembers).innerJoin(groups, eq(groups.id, groupMembers.groupId)).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, me.id))),
+    db
+      .select({ user: { id: users.id, name: users.name, phone: users.phone, photo: users.photo }, known: people.name })
+      .from(groupMembers)
+      .innerJoin(users, eq(users.id, groupMembers.userId))
+      .leftJoin(people, and(eq(people.ownerId, me.id), eq(people.accountId, users.id), isNull(people.removedAt)))
+      .where(eq(groupMembers.groupId, id))
+      .orderBy(asc(groupMembers.joinedAt), users.id),
+    // All of it in one look, so that the parts of a bill that is changed right now still add up to it.
+    db
+      .select({ payment: payments, payer: { id: payer.id, name: payer.name, phone: payer.phone }, payerToMe: payerToMe.name, paise: shares.amountPaise, friend: { id: people.id, accountId: people.accountId, name: people.name }, friendToMe: friendToMe.name })
+      .from(payments)
+      .innerJoin(payer, eq(payer.id, payments.payerId))
+      .leftJoin(payerToMe, and(eq(payerToMe.ownerId, me.id), eq(payerToMe.accountId, payer.id)))
+      .leftJoin(shares, eq(shares.paymentId, payments.id))
+      .leftJoin(people, eq(people.id, shares.personId))
+      .leftJoin(friendToMe, and(eq(friendToMe.ownerId, me.id), eq(friendToMe.accountId, people.accountId)))
+      .where(and(eq(payments.groupId, id), eq(payments.groupCredit, false)))
+      .orderBy(desc(payments.paidAt), payments.id, shares.position),
+  ]);
+  if (!group) throw notFound();
+  const list: GroupSpending["people"] = [];
+  const places = new Map<string, number>();
+  /** Where someone is in the list, by their account, or as the friend that they are to whoever paid. */
+  const place = (key: string, name: string, photo: string | null = null) => {
+    if (!places.has(key)) places.set(key, list.push({ name, photo, isMe: key === me.id }) - 1);
+    return places.get(key)!;
+  };
+  for (const { user, known } of members) place(user.id, nameOf(known, user), user.photo);
+  for (const row of rows) place(row.payer.id, nameOf(row.payerToMe, row.payer));
+  return {
+    name: group.name,
+    people: list,
+    bills: [...Map.groupBy(rows, (row) => row.payment.id).values()].map((split): GroupBill => {
+      const { payment, payer } = split[0]!;
+      const parts = split.flatMap(({ friend, friendToMe, paise }) => (friend && paise ? [{ who: place(friend.accountId ?? friend.id, friendToMe ?? friend.name), paise }] : []));
+      const own = payment.amountPaise - parts.reduce((sum, part) => sum + part.paise, 0);
+      const who = place(payer.id, payer.name);
+      return { paymentId: payment.id, title: titleOf(payment), paidAt: payment.paidAt.toISOString(), amountPaise: payment.amountPaise, payer: who, parts: own ? [{ who, paise: own }, ...parts] : parts };
     }),
   };
 }
