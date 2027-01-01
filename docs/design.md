@@ -279,6 +279,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 - **Who pays whom** is shown with both faces. Your own payments come first, with "Repay". Once a group has a plan, its list of people has no amounts any more, so it comes after the payments.
 - **Notifications** have the same pictures as their switches in Settings, and money that someone asks for has the coin.
 - **A page that is only a message** (nothing there yet, a link that no longer works, settle up first) has a picture of what it is about above the words. Only an error while loading has none. Signing in starts with the logo.
+- **Every picture that leaves the app looks the same** (`components/picture-top.tsx`): the cut coin in the corner of an orange top, the sum in large white figures, and a bright sheet over its lower edge with a drawing in front of each row. That goes for last month, for what a friend owes, for the QR code to pay, and for the three pictures that chats show for a link to the website (`apps/web/share-images.html`).
 - **The coin** that spins while something loads, and when a page is pulled down, is large enough to see its cut: 104 points on a page, and about 70 in a card or above a page that is pulled down.
 - **Buttons** for joining a group, making one, adding a friend and borrowing each have a drawn icon on orange, like the kinds of payments.
 - What opens above a screen is drawn inside the app's own window, not in a system dialog, so that its glass has the page behind it.
@@ -496,7 +497,7 @@ For a payment without a picture, everything is on one page, in the order people 
 ### Send
 
 - **One by one** sends a friend their own share. **To a group** sends everyone's share at once.
-- Each time it is **a picture and one link**. The picture has the payer's name, the total, and each payment with its date and amount. Pictures get forwarded, so there is no phone number, UPI ID or UPI reference in it. Below it is one sentence with the link.
+- Each time it is **a picture and one link**. The picture has the payer's name, the total, and each payment with its date, its amount and a drawing of what it was for. The one for a group has each friend with their first letter, never with their photo. Pictures get forwarded, so there is no phone number, UPI ID or UPI reference in it. Below it is one sentence with the link.
 - **Which WhatsApp:** with more than one on the phone, such as WhatsApp and WhatsApp Business, the app shows them and asks. A cloned app belongs to another user of the phone, which an app cannot see, so the phone itself asks for the original or the clone. Without any WhatsApp, the phone's own share menu opens. An iPhone shows its share sheet.
 - The app shows "Opened in WhatsApp", never "Sent", because it cannot know whether the user pressed Send.
 

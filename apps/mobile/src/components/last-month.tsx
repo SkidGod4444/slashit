@@ -1,6 +1,6 @@
 import { recapOf, type Activity, type Recap } from "@slashit/core";
 import { shareAsync } from "expo-sharing";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { keep, readKept } from "../lib/files";
 import { monthName } from "../lib/format";
@@ -16,7 +16,7 @@ import { IconBadge } from "./group-look";
 import { Cross } from "./icons";
 import { Press } from "./motion";
 import { present } from "./overlay";
-import { onTop, PictureTop, Words } from "./picture-top";
+import { onTop, PictureTop, useAll, Words } from "./picture-top";
 import { kindIcon, kindName } from "./spending";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
@@ -92,11 +92,7 @@ function RecapPicture({ onDrawn, children }: { onDrawn: (file: Promise<string>) 
 function Face({ recap, amounts, onReady }: { recap: Recap; amounts: boolean; /** Every picture on it has loaded. */ onReady?: () => void }) {
   const colors = useColors();
   const { heading, figure, splits, biggest } = recapWords(recap, amounts, new Date());
-  const waiting = useRef(1 + Number(splits !== null) + Number(biggest !== null));
-  const loaded = () => {
-    waiting.current -= 1;
-    if (!waiting.current) onReady?.();
-  };
+  const loaded = useAll(1 + Number(splits !== null) + Number(biggest !== null), onReady);
   return (
     <View style={{ backgroundColor: colors.background }}>
       <PictureTop heading={heading} figure={figure} onReady={loaded} />

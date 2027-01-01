@@ -46,7 +46,7 @@ function SendList({ payment }: { payment: Payment }) {
     });
   const sendAll = () =>
     run(async () => {
-      const rows = payment.shares.map((share) => ({ title: share.name, text: share.settledAt ? "Paid" : (share.cutPaise ?? 0) >= share.amountPaise ? "Adjusted" : "", paise: share.amountPaise }));
+      const rows = payment.shares.map((share) => ({ title: share.name, text: share.settledAt ? "Paid" : (share.cutPaise ?? 0) >= share.amountPaise ? "Adjusted" : "", paise: share.amountPaise, friend: true }));
       mark("group", await askToPay({ shareIds: payment.shares.map((share) => share.id), owed: { heading: `${title}, paid by ${name}`, paise: payment.amountPaise, rows }, text: (link) => askMessage({ name, title }, link) }));
     });
   const status = (share: PaymentShare) =>
