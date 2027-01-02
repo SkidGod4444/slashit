@@ -28,6 +28,9 @@ class AppIconModule : Module() {
       later.postDelayed({ runCatching { if (isLeft()) change(winter) } }, OUT_OF_SIGHT)
     }
 
+    // Whoever is back at once may be on another page the next time they leave.
+    OnActivityEntersForeground { later.removeCallbacksAndMessages(null) }
+
     OnDestroy { later.removeCallbacksAndMessages(null) }
   }
 

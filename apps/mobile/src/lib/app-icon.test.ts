@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { addIcons } from "../../modules/app-icon/plugin";
+import { mayClose } from "./calm";
 
 const named = (name: string) => ({ $: { "android:name": name } });
 const LAUNCHER = { action: [named("android.intent.action.MAIN")], category: [named("android.intent.category.LAUNCHER")] };
@@ -43,4 +44,13 @@ test("doing it twice changes nothing, and a manifest without a launcher entry st
 test("the names that the phone remembers are the ones that the Kotlin side switches", async () => {
   const kotlin = await Bun.file(new URL("../../modules/app-icon/android/src/main/java/com/slashit/appicon/AppIconModule.kt", import.meta.url)).text();
   for (const { $ } of parts(addIcons(made(), true)).icons) expect(kotlin).toContain(`"${$!["android:name"]!.slice(1)}"`);
+});
+
+test("the app is only closed for its icon where nothing can get lost", () => {
+  expect(mayClose("/", [null, null])).toBe(true);
+  expect(mayClose("/settings", [null, null])).toBe(true);
+  for (const page of ["/new-payment", "/handle-share", "/payment/1", "/friend/p_1", "/edit-profile", "/borrow/p_1"]) expect(mayClose(page, [null, null])).toBe(false);
+  // A split or a screenshot that is still on its way.
+  expect(mayClose("/", ["[{}]", null])).toBe(false);
+  expect(mayClose("/settings", [null, "[{}]"])).toBe(false);
 });
