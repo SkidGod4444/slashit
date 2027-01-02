@@ -170,7 +170,7 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - If a friend added them again in the meantime, the two entries become one.
 - **Coming back in any other way** makes a new, empty account: when nothing is owed, or with another email. Old bills never move to it. A friend adds it as a new friend.
 - **Clerk** is told after everything is saved. If it does not answer, it is asked again later. The number that Clerk gave them stays in the row until then, and for 10 minutes at least, so that a token from before cannot make a new account.
-- **Our own copies of the database** still have the account until they are deleted too ([docs/releasing.md](releasing.md)).
+- **Our own copies of the database** still have the account. Each one deletes itself at the latest 90 days after it was made (the owner's decision, 2027-01-02), also when nobody releases anything ([docs/releasing.md](releasing.md)).
 
 ### Fewer payments
 
