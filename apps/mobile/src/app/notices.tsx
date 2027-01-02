@@ -67,7 +67,7 @@ export default function NoticesScreen() {
         {ask}
       </Message>
     );
-  const leads = (notice: Notice) => Boolean(notice.paymentId ?? notice.groupId ?? notice.loan);
+  const leads = (notice: Notice) => Boolean(notice.paymentId ?? notice.groupId ?? notice.loan ?? notice.friend);
   const about = (notice: Notice) => `${notice.text}\n${formatAgo(new Date(notice.createdAt), now)}`;
   const start = ({ kind, loan, paymentId, groupId }: Notice) =>
     loan ? <StartBadge icon="coin" size={ROW_BADGE} /> : kind === "splits" && groupId && !paymentId ? <StartBadge icon="people" size={ROW_BADGE} /> : kind ? <StartBadge icon={KINDS[kind]} size={ROW_BADGE} /> : <LineBadge size={ROW_BADGE}><Bell color={colors.onAccent} /></LineBadge>;

@@ -45,6 +45,7 @@ Run these only when asked to, because they are for real users: `bun run deploy` 
 These rules cut across many files:
 
 - `users` are accounts. `people` are friends as one user knows them, and may have no account. A friend's key is `p_<people id>`, or `u_<user id>` for someone who is not on your list.
+- Someone who deletes their account keeps an emptied row in `users`, with `deletedAt` (`deletion.ts`). Never delete the row: friends' bills would go with it. `joined` says whether a friend's account is still there.
 - A **share** is what one person owes the payer of a payment. Marking it as paid only makes a claim, and the other side confirms it (`shares.ts`). An unanswered claim counts as yes only when the one who gets the money made it.
 - What two people owe each other is **cut** on both sides, across groups (`core/src/cut.ts`). Cuts are worked out on each read and never stored.
 - A payment with `given` is money handed to a friend, not a bill, and nobody's spending.

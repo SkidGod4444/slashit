@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import type { Accounts } from "./auth";
 
@@ -19,6 +20,8 @@ export function clerkAccounts(secretKey: string): Accounts {
       if (address?.verification?.status !== "verified") throw new Error("This account has no email address that was checked");
       return address.emailAddress.toLowerCase();
     },
+    remove: (clerkId) => clerk.users.deleteUser(clerkId).catch((error) => (error?.status === 404 ? undefined : Promise.reject(error))),
+    mark: (email) => createHmac("sha256", secretKey).update(`return ${email}`).digest("hex"),
   };
 }
 

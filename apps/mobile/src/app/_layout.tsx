@@ -146,6 +146,7 @@ function Navigator({ me }: { me: Me | null }) {
           <Stack.Screen name="settings" />
           <Stack.Screen name="edit-profile" />
           <Stack.Screen name="edit-username" />
+          <Stack.Screen name="delete-account" />
         </Stack.Protected>
       </Stack>
     </ThemeProvider>

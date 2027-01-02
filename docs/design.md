@@ -147,6 +147,31 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - All of the payments change, or none. If someone pays in the meantime, the app says so and shows what is left.
   - The server works this out each time from when people joined and when payments were saved, so nothing about it is stored (`apps/server/src/earlier.ts`).
 
+### Deleting your account
+
+"Delete account" in Settings opens a page that says what goes and what stays, before anything happens. The owner decided these rules on 2027-01-02. They are in `apps/server/src/deletion.ts`.
+
+- **With nothing open it goes at once.** What is adjusted in full is not open, as everywhere. What whoever gets the money says is paid counts as paid here. A friend without an account holds nobody.
+- **Otherwise everyone gets 7 days to settle up.** The friends with whom something is open hear about it at the start. It goes as soon as everything is settled, and after 7 days in any case. Until then "Keep my account" stops it.
+- **After 7 days, what friends owe them ends,** because only the one who gets money can let go of it, and nobody is left who could confirm it. **What they owe stays** on the friend's list, under the name that the friend has for them. The friend can let go of it alone by marking it as paid.
+  - What the friend owed them is already taken off. The friend cannot mark that as paid as long as something of the other side is left, because nobody is there to confirm it, and it would make the debt larger by the friend's word alone.
+  - When the two owe each other, only what is left after adjusting counts. If the friend would get money, every share stays as it was, so that exactly the same is left. If not, all of them end together.
+  - A loan that bills don't change is looked at by itself, as everywhere.
+  - A group repayment that waits for an answer counts for nothing, as after 7 days without one.
+- **A friend who still gets money keeps the number and email that they typed for them,** until it is paid (the owner's decision, 2027-01-02). Without them, there would be no way to ask for it. They go within minutes after that.
+  - The app fills in the number by itself when someone is added from a group or a payment. That is the number of the account, not one that the friend had, so it goes at once. `phone_typed` tells the two apart. For numbers from before this, nobody knows, so they go too. The same holds when a friend had no number on their list and then saves the one of the account, because the app can have filled it in. An email was always typed.
+  - Someone who still gets money and adds the same email or number again finds the entry they have. A new account is always a new friend, even with the same number.
+- **What goes:** name, photo, number, UPI ID, email, username, phones, telemetry, notifications, links to pay, requests, and their own list of friends. Bills that nobody else has a part in go too, unless there is a payment picture or a reading.
+- **What stays:** the bills that friends are in, with their history, because they are the friend's too. Others in a group who had them on no list read "Deleted account". **Payment pictures and what was read in them stay** to learn from (the owner's decision). The page says so before anyone deletes, and that a picture deleted in its split before is gone for good.
+- **Groups they made** go to whoever has been in them the longest, who hears about it. One without anyone else goes.
+- **The row in `users` stays, emptied,** with `deleted_at`. Bills, history and what is adjusted hang on it, so a cascade would take the friend's money away. `joined` is false for a friend whose account is gone, and nothing is asked of them or sent to them.
+- **Leaving is no way out of a debt.** Whoever still owes something and signs up again with the same email gets their account back, with every bill and what is adjusted as it was, because it is the same row. Their friends hear that they are back. What friends owed them has ended and stays ended, and they fill in their name, number and the rest again.
+  - To know the address again, the row keeps a mark of it (`return_mark`): an HMAC with the server's Clerk key, from which the address cannot be read. It is there only as long as something is owed, and goes within minutes once the friend lets go of the debt. With a new Clerk key, old marks fit nobody any more, and the person starts empty.
+  - If a friend added them again in the meantime, the two entries become one.
+- **Coming back in any other way** makes a new, empty account: when nothing is owed, or with another email. Old bills never move to it. A friend adds it as a new friend.
+- **Clerk** is told after everything is saved. If it does not answer, it is asked again later. The number that Clerk gave them stays in the row until then, and for 10 minutes at least, so that a token from before cannot make a new account.
+- **Our own copies of the database** still have the account until they are deleted too ([docs/releasing.md](releasing.md)).
+
 ### Fewer payments
 
 - Groups of three or more can opt in. Everyone must agree, including anyone who joins later. Members then see the same list of transfers and can open “How it adds up” to see the shares and each person's total. Only the person sending a transfer gets its recipient's UPI ID in the plan.
@@ -301,6 +326,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 | adds a payment to your group without you | who, what for and how much |
 | says that your share is not right | who, and which payment |
 | takes you out, or deletes the payment | what your share was |
+| deletes their account while something is open, keeps it after all, or is gone | until when to settle up, and then what ends and what stays. It opens what is between you two |
 | says that a share between you is paid | who and how much, with **"Is this right?"**, once for everything they marked together |
 | confirms that, says it is not paid yet, or takes it back | who, and how much |
 | asks to take someone out of your group, who has not settled up | whom, and the group's page has the answers |
@@ -568,8 +594,8 @@ The text reader is a local module because the existing community packages have n
 
 | Table | Fields |
 |---|---|
-| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends |
-| people | id, owner_id, name, phone, email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
+| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends, deletes_at (asked to delete it, and it goes then at the latest), deleted_at (gone, and everything else in the row is empty), return_mark (only while a deleted account owes something) |
+| people | id, owner_id, name, phone, phone_typed (by the owner of the list, and not taken over from the account), email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |
@@ -634,6 +660,7 @@ The text reader is a local module because the existing community packages have n
 - **Repayments too:** when someone marks a debt as paid from a screenshot, the picture goes into the same bucket. Its row in `repayments` has what the phone read and what the question said: the amount, the name, and whether the money was paid or received. That was confirmed by hand, so it counts as checked.
 - **Not kept:** pictures of splits that were never saved, and what the phone reads in a picture that is added to a payment later. That one can still be read again from the picture.
 - **Leaving the app is not deleting.** 30 days after everything is paid, the payer does not see the screenshot any more. The file and the row stay for training, and nothing removes them by itself. The app, the website and the README say so. The owner decided that on 2026-12-30.
+- **Deleting an account keeps them too.** The pictures and the rows stay when someone deletes their account, and the app says so on that page before it happens. The owner decided that on 2027-01-02. Get legal advice on this too, as the last point here says.
 - **Deleting wins.** Deleting the picture of a payment, also one that has left the app, or deleting the payment, deletes the picture and the row. The screenshot of a repayment is shown nowhere in the app, so it cannot be deleted there. Settings, the website and the README say so. Nobody gets the row through the app. It never goes to Expo.
 - The app says this where a picture is shared, checked and shown, and in Settings under "Payment pictures", in short on the row and all of it with a tap.
 - **Before a store release:** pictures hold names, UPI IDs and parts of account numbers, also of people who do not use SlashIt. Using them for training has to be in the privacy policy and the store forms, and India's data protection law may ask for a clear yes from each person. Get advice on that first.

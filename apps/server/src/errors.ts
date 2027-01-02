@@ -15,6 +15,9 @@ export class HttpError extends Error {
 /** Also used when something exists but belongs to someone else, so that nothing is given away. */
 export const notFound = () => new HttpError(404, "not_found", "Not found");
 
+/** The app then asks them to sign in. */
+export const signedOut = () => new HttpError(401, "signed_out", "Sign in again");
+
 /** Whether a change failed because someone else already has that value. */
 export function isTaken(error: unknown, constraint: string): boolean {
   const cause = error instanceof DrizzleQueryError ? error.cause : error;

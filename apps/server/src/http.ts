@@ -4,8 +4,9 @@ import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
 import { answerClaims, getActivity, getBalances, getFriend, settleAll, unfriend } from "./balances";
 import type { Db } from "./db";
+import { deleteAccount, endAccounts, getLeaving, keepAccount } from "./deletion";
 import { splitEarlierPayments } from "./earlier";
-import { HttpError, notFound, reason } from "./errors";
+import { HttpError, notFound, reason, signedOut } from "./errors";
 import { writeLinks, type Files } from "./files";
 import { changeCode, createGroup, deleteGroup, getGroup, getGroupSpending, getInvite, joinGroup, listGroups, removeMember, renameGroup } from "./groups";
 import { getHistory } from "./history";
@@ -45,7 +46,7 @@ export type Deps = {
   webOrigin?: string;
 };
 
-type Context = { db: Db; files?: Files; androidApps: AndroidApp[]; now: Date; /** The app knows that the other side has to confirm a payment. */ confirms: boolean; params: string[]; body: <S extends z.ZodType>(schema: S, /** The most bytes. */ most?: number) => Promise<z.output<S>>; picture: () => Promise<Uint8Array> };
+type Context = { db: Db; accounts: Accounts; files?: Files; androidApps: AndroidApp[]; now: Date; /** The app knows that the other side has to confirm a payment. */ confirms: boolean; params: string[]; body: <S extends z.ZodType>(schema: S, /** The most bytes. */ most?: number) => Promise<z.output<S>>; picture: () => Promise<Uint8Array> };
 type Route = { method: string; path: RegExp } & ({ open: (c: Context) => Promise<unknown> } | { run: (c: Context, me: Me, sessionId: string) => Promise<unknown> });
 
 const ID = "([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})";
@@ -61,6 +62,9 @@ const routes: Route[] = [
   { method: "GET", path: path("/health"), open: async ({ db }) => (await db.execute("SELECT 1"), { ok: true }) },
   { method: "GET", path: path("/me"), run: async (_, me) => me },
   { method: "PATCH", path: path("/me"), run: async (c, me) => updateProfile(c.db, me, await c.body(profileSchema)) },
+  { method: "DELETE", path: path("/me"), run: (c, me) => deleteAccount(c.db, c.accounts, c.files, me, c.now) },
+  { method: "GET", path: path("/me/leaving"), run: (c, me) => getLeaving(c.db, me) },
+  { method: "POST", path: path("/me/keep"), run: (c, me) => keepAccount(c.db, me, c.now) },
   { method: "PUT", path: path("/me/photo"), run: async (c, me) => changePhoto(c.db, c.files, me, await c.picture()) },
   { method: "DELETE", path: path("/me/photo"), run: (c, me) => changePhoto(c.db, c.files, me, null) },
   { method: "GET", path: path("/me/username"), run: (c, me) => usernameHeldBy(c.db, me, c.now) },
@@ -198,7 +202,8 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
     const votes = await endVotes(db, at);
     const loans = await endLoans(db, at);
     const monthly = await checkMonthly(db, at);
-    return (await hasUnsent(db, at)) || answers || transfers || votes || loans || monthly;
+    const accountsGone = await endAccounts(db, accounts, files, at);
+    return (await hasUnsent(db, at)) || answers || transfers || votes || loans || monthly || accountsGone;
   };
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)
@@ -224,13 +229,15 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
         if (!match) continue;
         asked = names.get(route.path)!;
         const token = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-        const context: Context = { db, files, androidApps, now: now(), confirms: req.headers.has(CONFIRMS), params: match.slice(1), body: (schema, most) => readBody(req, schema, most), picture: () => readBytes(req, MAX_PICTURE_BYTES, "This picture is too large. Choose a smaller one") };
+        const context: Context = { db, accounts, files, androidApps, now: now(), confirms: req.headers.has(CONFIRMS), params: match.slice(1), body: (schema, most) => readBody(req, schema, most), picture: () => readBytes(req, MAX_PICTURE_BYTES, "This picture is too large. Choose a smaller one") };
         let result: unknown;
         if ("open" in route) result = await route.open(context);
         else {
-          const user = token ? await findUser(db, accounts, token) : null;
-          if (!user) throw new HttpError(401, "signed_out", "Sign in again");
+          const user = token ? await findUser(db, accounts, token, context.now) : null;
+          if (!user) throw signedOut();
           const news = await look(context.now);
+          // The time of their own account may just have been up.
+          if (user.me.deletesAt && !(await findUser(db, accounts, token!, context.now))) throw signedOut();
           result = await route.run(context, user.me, user.sessionId);
           // The change is saved by now, so the answer does not wait for the notifications, or fail with them. Neon keeps running until they are sent.
           if (push && (news || req.method !== "GET")) waitUntil(send(push));

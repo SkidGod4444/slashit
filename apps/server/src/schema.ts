@@ -34,6 +34,12 @@ export const users = pgTable(
     notifySplits: boolean("notify_splits").notNull().default(true),
     notifyPaid: boolean("notify_paid").notNull().default(true),
     notifyFriends: boolean("notify_friends").notNull().default(true),
+    /** They asked to delete their account while money was still open. It goes then at the latest, and sooner once they have settled up. */
+    deletesAt: time("deletes_at"),
+    /** The account is gone. The row stays, without anything about the person, because the bills of their friends hang on it. */
+    deletedAt: time("deleted_at"),
+    /** Only on a deleted account, and only as long as it owes something: what its address turns into with the server's key. The address cannot be read from it, but whoever proves it again gets their debts back. */
+    returnMark: text("return_mark"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -48,6 +54,9 @@ export const people = pgTable(
     ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     phone: text("phone"),
+    /** Whether the owner of this list gave the number themselves. Otherwise the app took it over from the account, or it is from before 2027-01-02 and nobody knows. */
+    phoneTyped: boolean("phone_typed").notNull().default(false),
+    /** Always typed by the owner of this list. */
     email: text("email"),
     /** Their account, which then sees the splits with them. It is set when they have proved the email address, when they said yes to a friend request, or when they share a group or a payment with the owner. */
     accountId: uuid("account_id").references(() => users.id, { onDelete: "set null" }),
@@ -326,6 +335,8 @@ export const notices = pgTable(
     /** Someone asks for money. The buttons show only as long as that waits for whoever got the notice. */
     loanId: uuid("loan_id").references(() => loanRequests.id, { onDelete: "cascade" }),
     monthId: uuid("month_id").unique().references(() => splitMonths.id, { onDelete: "cascade" }),
+    /** It is about this friend deleting their account. There is only one of these at a time, and it opens what is between the two. */
+    friendId: uuid("friend_id").references(() => users.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */

@@ -16,7 +16,7 @@ import { showWhatsNew } from "../components/whats-new";
 import { errorText } from "../lib/api";
 import { ask, tell } from "../lib/dialogs";
 import { useDraft } from "../lib/draft";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatDay } from "../lib/format";
 import { useNotices } from "../lib/notices";
 import { askFor } from "../lib/permissions";
 import { isCold } from "../lib/cold";
@@ -37,6 +37,7 @@ const PICTURES = "SlashIt learns from your payment pictures, and the text in the
 const PHONE = "To fix problems, SlashIt saves phone details each time it opens, like model, system, language, battery and free space. Expo, which SlashIt is built with, gets how fast it opened and any crash. Never your payments, contacts or exact location.";
 
 export default function Settings() {
+  const router = useRouter();
   const colors = useColors();
   const me = useMe();
   const { signOut } = useSession();
@@ -83,6 +84,7 @@ export default function Settings() {
       <Card title="Account">
         <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Email" text={me.email} />
         <ListRow title="Sign out" color={colors.accent} onPress={leave} />
+        <ListRow title={me.deletesAt ? `Your account goes on ${formatDay(new Date(me.deletesAt))}` : "Delete account"} text={me.deletesAt ? "Tap to keep it" : undefined} color={colors.alert} opens onPress={() => router.push("/delete-account")} />
       </Card>
       {/* An update changes the day and not the number, so that someone can tell whether they have it. */}
       <Text style={[styles.version, { color: colors.soft }]}>{`Version ${nativeApplicationVersion}${createdAt ? ` from ${formatDateTime(createdAt)}` : ""}`}</Text>

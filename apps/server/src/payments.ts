@@ -10,7 +10,7 @@ import { groupFor } from "./groups";
 import { logged } from "./history";
 import { billChanged, expires, missingFrom, monthlyFor, ownBill, repeatFrom, stepBack } from "./monthly";
 import { leaveNotice } from "./notices";
-import { checkPeople, holdLists, joined, nameOf } from "./people";
+import { called, checkPeople, holdLists, joined, nameOf } from "./people";
 import { reserveReference } from "./repayments";
 import { findMonth, findSame } from "./same";
 import { groupMembers, groups, loanRequests, monthlySplits, notices, payments, people, readings, shares, splitMonths, users } from "./schema";
@@ -269,7 +269,7 @@ export async function findByRef(db: Db, me: Me, upiRef: string): Promise<{ payme
 export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise<Payment> {
   const myShare = db.select({ id: shares.id }).from(shares).innerJoin(people, eq(people.id, shares.personId)).where(and(eq(shares.paymentId, payments.id), eq(people.accountId, me.id)));
   const [found] = await db
-    .select({ payment: payments, payer: { name: users.name, phone: users.phone, upiId: users.upiId }, group: { id: groups.id, name: groups.name } })
+    .select({ payment: payments, payer: { name: called(me, users), phone: users.phone, upiId: users.upiId }, group: { id: groups.id, name: groups.name } })
     .from(payments)
     .innerJoin(users, eq(users.id, payments.payerId))
     .leftJoin(groupMembers, and(eq(groupMembers.groupId, payments.groupId), eq(groupMembers.userId, me.id)))
@@ -280,7 +280,7 @@ export async function getPayment(db: Db, me: Me, id: string, now: Date): Promise
   const mine = payment.payerId === me.id;
   const settler = alias(users, "settler");
   const rows = await db
-    .select({ share: shares, name: people.name, phone: people.phone, userId: people.accountId, joined, settlerName: settler.name })
+    .select({ share: shares, name: people.name, phone: people.phone, userId: people.accountId, joined, settlerName: called(me, settler) })
     .from(shares)
     .innerJoin(people, eq(people.id, shares.personId))
     .leftJoin(settler, eq(settler.id, sql`COALESCE(${shares.settledBy}, ${shares.claimedBy})`))
