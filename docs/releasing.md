@@ -38,10 +38,12 @@ You also need to be signed in to Neon (`bunx neon@latest auth`), Expo (`bunx eas
 
 By itself, Neon's free plan can go back only 6 hours. So every `bun run deploy` keeps a full copy, with the pictures, as a branch named `backup-` and the time (UTC). `bun run backup` makes one without a release.
 
+- **A copy deletes itself at the latest 90 days after it was made.** Whoever deletes their account is still in the copies from before, so we promise that. Neon takes a date at most 30 days ahead, so each new copy moves the dates of the others on, up to the 90 days (`apps/server/scripts/copies.ts`).
+- **So run `bun run backup` at least once in 30 days,** also when nothing is released. Otherwise no copy is left.
 - A copy has no compute, so it uses no hours, and nobody can connect to it.
 - The free plan has 10 branches in all. When they are used up, look at the oldest copy and delete it by its name: `bunx neon@latest branches delete backup-…`
 - To look into a copy: `bunx neon@latest branches add-compute backup-…`, then `bunx neon@latest connection-string --branch backup-…`. Delete the compute afterwards.
-- To go back to a copy: `bunx neon@latest branches restore production backup-… --preserve-under-name production-before`. Everything since that copy is then only in `production-before`.
+- To go back to a copy: `bunx neon@latest branches restore production backup-… --preserve-under-name production-before`. Everything since that copy is then only in `production-before`. That branch has everyone's data too and does not delete itself, so delete it once you don't need it, at the latest after 90 days.
 - The copies are in the same Neon account, so they are gone if that account is.
 
 ## An update over the internet
