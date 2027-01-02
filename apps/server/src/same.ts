@@ -1,4 +1,4 @@
-import { likeBill, samePayment, titleOf, type Me, type Paid, type Reading, type Same } from "@slashit/core";
+import { likeBill, samePayment, samePurpose, titleOf, type Me, type Paid, type Reading, type Same } from "@slashit/core";
 import { and, between, eq, exists, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { nameOf } from "./people";
@@ -16,7 +16,8 @@ const saved = (payment: typeof payments.$inferSelect, by: string | null, certain
 /**
  * A payment that is already saved and may be the same as this one: with the same UPI reference, from the same picture, or with
  * the same details. Among those of friends only the first two count, because two people can pay the same amount in the same minute.
- * A bill that was saved by saying Yes to "Paid it again?" has the day of the month and not the time it was paid, so it counts for longer.
+ * A bill that counts for a month may have come from a Yes to "Paid it again?". It has the day of the month and the shop of the month
+ * before, so the same amount is enough, or the same purpose at another price, and it counts for half a month.
  */
 export async function findSame(db: Db, me: Me, paid: Paid & { id: string; lines?: Reading["lines"] }): Promise<Same | null> {
   const at = new Date(paid.paidAt).getTime();
@@ -44,7 +45,7 @@ export async function findSame(db: Db, me: Me, paid: Paid & { id: string; lines?
       and(
         ne(payments.id, paid.id),
         or(
-          and(mine, or(surely, and(eq(payments.amountPaise, paid.amountPaise), or(around(at, HALF_DAY), and(isNotNull(splitMonths.id), around(at, HALF_MONTH)))))),
+          and(mine, or(surely, and(eq(payments.amountPaise, paid.amountPaise), around(at, HALF_DAY)), and(isNotNull(splitMonths.id), around(at, HALF_MONTH)))),
           and(surely, or(exists(inIt), exists(inGroup))),
         ),
       ),
@@ -54,7 +55,7 @@ export async function findSame(db: Db, me: Me, paid: Paid & { id: string; lines?
   const matches = found.flatMap(({ payment, payer, known, exact, picture, month }) => {
     const isMine = payment.payerId === me.id;
     const match = samePayment(paid, { ...payment, paidAt: payment.paidAt.toISOString(), exact });
-    const monthly = month !== null && !(exact && paid.exact) && (likeBill(paid, payment) ?? 3) < 3;
+    const monthly = month !== null && !(exact && paid.exact) && (payment.amountPaise === paid.amountPaise || samePurpose(paid, payment));
     if (match !== "ref" && !picture && !((match || monthly) && isMine)) return [];
     const same = saved(payment, isMine ? null : nameOf(known, payer), match === "ref");
     return [{ same, rank: match === "ref" ? 0 : picture ? 1 : 2, apart: Math.abs(payment.paidAt.getTime() - at) }];

@@ -264,10 +264,14 @@ test("a screenshot that comes after the yes is asked about too, but another bill
   const { bill, question } = await start();
   const yes = (await answer(asha, bill.id, question.id, payment([[friend, 30001]], { amountPaise: 60001 }))).body;
   expect(await shot("2027-02-24", "19:30", { note: "Rent" })).toMatchObject({ status: 409, body: { error: "maybe_same", paymentId: yes.id } });
-  // Another price, another shop without a word about rent, and another month.
-  expect((await shot("2027-02-24", "19:30", { note: "Rent", amountPaise: 61000 })).status).toBe(200);
-  expect((await shot("2027-02-24", "19:30", { upiRef: "323456789012" })).status).toBe(200);
-  expect((await shot("2027-03-20", "19:30", { note: "Rent", upiRef: "423456789012" })).status).toBe(200);
+  // Another shop without a word about rent, and rent at another price.
+  expect((await shot("2027-03-05", "19:30", { payee: "Kiran Stores" })).body.paymentId).toBe(yes.id);
+  expect((await shot("2027-02-24", "19:30", { note: "rent", amountPaise: 61000 })).body.paymentId).toBe(yes.id);
+  expect(await bills()).toHaveLength(2);
+  // Something else, another month, and once the payer has said that it is a new one.
+  expect((await shot("2027-02-24", "19:30", { amountPaise: 61000 })).status).toBe(200);
+  expect((await shot("2027-03-20", "19:30", { note: "Rent", upiRef: "323456789012" })).status).toBe(200);
+  expect((await shot("2027-02-24", "19:30", { upiRef: "423456789012", sure: true })).status).toBe(200);
 });
 
 test("a yes and a screenshot at the same moment make one bill", async () => {
@@ -355,4 +359,16 @@ test("a question says what the corrected bill says, and a no can come twice", as
   await asha.callNew("POST", `/payments/${bill.id}/note`, { note: "Flat" });
   expect((await ours())[0]!.title).toBe("Paid ₹700 for Flat again?");
   for (let i = 0; i < 2; i++) expect((await answer(asha, bill.id, question.id))).toMatchObject({ status: 200, body: { id: bill.id, monthly: { questions: [] } } });
+});
+
+test("a question that waits says at once that someone left the group, or is no friend any more", async () => {
+  const { group, bill } = await settled(asha);
+  t.clock.now = at("2027-02-28");
+  await get(bill.id);
+  expect((await ours()).at(-1)!.title).toBe("Paid ₹600.01 for Rent again?");
+  await rahul.callNew("DELETE", `/groups/${group.id}/members/${rahul.me.id}`);
+  const about = async () => (await ours()).find((one) => one.monthId)!.title;
+  expect(await about()).toBe("Rahul is no longer in the group. Split with the rest?");
+  expect((await asha.callNew("DELETE", `/balances/p_${friend.id}`)).status).toBe(204);
+  expect(await about()).toBe("Rahul is no longer a friend. Split with the rest?");
 });

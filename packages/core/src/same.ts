@@ -41,6 +41,9 @@ export function samePayment(a: Paid, b: Paid): "ref" | "details" | null {
 
 type Bill = Pick<Paid, "amountPaise" | "payee" | "note">;
 
+/** The same words typed for both. A shop alone is not enough, because people pay there for other things too. */
+export const samePurpose = (a: Pick<Paid, "note">, b: Pick<Paid, "note">) => Boolean(a.note?.trim()) && a.note!.trim().toLowerCase() === b.note?.trim().toLowerCase();
+
 /**
  * How alike two bills are, when one of them may be this month's of the other: 0 is the most, 3 is the same amount at another shop,
  * and null is not at all. Also a guess that someone has to confirm, because a price can change, and two things can cost the same.

@@ -95,7 +95,14 @@ export async function stopGroupRepeats(tx: Db, groupId: string, payerId: string 
 export async function memberLeft(tx: Db, groupId: string, userId: string, now: Date) {
   await stopGroupRepeats(tx, groupId, userId, now);
   const bills = tx.select({ id: payments.id }).from(payments).where(eq(payments.groupId, groupId));
-  await tx.update(monthlySplits).set({ leftIds: sql`array_append(array_remove(${monthlySplits.leftIds}, ${userId}::uuid), ${userId}::uuid)` }).where(inArray(monthlySplits.templateId, bills));
+  const asked = await tx.update(monthlySplits).set({ leftIds: sql`array_append(array_remove(${monthlySplits.leftIds}, ${userId}::uuid), ${userId}::uuid)` }).where(inArray(monthlySplits.templateId, bills)).returning();
+  for (const rule of asked) await sayAgain(tx, rule);
+}
+
+/** They are no friends any more. Without a lock on the repeat, because an answer holds that one before it holds the list of friends. */
+export async function friendsLeft(tx: Db, personIds: string[]) {
+  const theirs = tx.select({ id: shares.paymentId }).from(shares).where(inArray(shares.personId, personIds));
+  for (const rule of await tx.select().from(monthlySplits).where(inArray(monthlySplits.templateId, theirs))) await sayAgain(tx, rule);
 }
 
 const paidAgain = (bill: Pick<Bill, "amountPaise" | "note" | "payee" | "given">) =>
@@ -106,27 +113,33 @@ async function questionTitle(tx: Db, bill: Bill, leftIds: string[]) {
   return gone ? `${gone.name} is no longer ${gone.gone ? "a friend" : "in the group"}. Split with the rest?` : paidAgain(bill);
 }
 
-/** The next bills are made from this one. What is asked already is about it too from now on. */
-export async function repeatFrom(tx: Db, id: string, bill: Bill) {
-  const [rule] = await tx.update(monthlySplits).set({ templateId: bill.id }).where(eq(monthlySplits.id, id)).returning();
+/** What is asked already says what is true now: which bill it is about, how much it is, and who left. */
+async function sayAgain(tx: Db, { id, templateId, leftIds }: typeof monthlySplits.$inferSelect) {
+  const [bill] = await tx.select().from(payments).where(eq(payments.id, templateId));
   const open = tx.select({ id: splitMonths.id }).from(splitMonths).where(and(eq(splitMonths.repeatId, id), isNull(splitMonths.paymentId)));
-  await tx.update(notices).set({ paymentId: bill.id, title: await questionTitle(tx, bill, rule!.leftIds) }).where(inArray(notices.monthId, open));
+  await tx.update(notices).set({ paymentId: templateId, title: await questionTitle(tx, bill!, leftIds) }).where(inArray(notices.monthId, open));
 }
 
-/** The payer corrected a bill, so what is asked already has to say the same. */
+/** The next bills are made from this one. */
+export async function repeatFrom(tx: Db, id: string, paymentId: string) {
+  const [rule] = await tx.update(monthlySplits).set({ templateId: paymentId }).where(eq(monthlySplits.id, id)).returning();
+  await sayAgain(tx, rule!);
+}
+
+/** The payer corrected a bill. */
 export async function billChanged(tx: Db, id: string) {
-  const [found] = await tx.select({ id: monthlySplits.id, bill: payments }).from(monthlySplits).innerJoin(payments, eq(payments.id, monthlySplits.templateId)).where(eq(payments.id, id));
-  if (found) await repeatFrom(tx, found.id, found.bill);
+  const [rule] = await tx.select().from(monthlySplits).where(eq(monthlySplits.templateId, id));
+  if (rule) await sayAgain(tx, rule);
 }
 
 /** A bill is about to be deleted, maybe because Yes was a mistake. The next ones are made from the one before it again. Without one, the repeat ends. */
 export async function stepBack(tx: Db, id: string, groupId: string | null) {
   const [rule] = await tx.select({ id: monthlySplits.id }).from(monthlySplits).where(eq(monthlySplits.templateId, id)).for("update");
   if (!rule) return;
-  const [before] = await tx.select({ bill: payments }).from(splitMonths).innerJoin(payments, eq(payments.id, splitMonths.paymentId))
+  const [before] = await tx.select({ id: payments.id }).from(splitMonths).innerJoin(payments, eq(payments.id, splitMonths.paymentId))
     .where(and(eq(splitMonths.repeatId, rule.id), ne(payments.id, id), eq(payments.given, false), groupId ? eq(payments.groupId, groupId) : isNull(payments.groupId)))
     .orderBy(desc(splitMonths.month)).limit(1);
-  if (before) await repeatFrom(tx, rule.id, before.bill);
+  if (before) await repeatFrom(tx, rule.id, before.id);
 }
 
 /** Only the server that locks the schedule asks. The next date and every missed question commit together. Nothing here runs by itself, so the first look can be in the middle of the night. What it finds then is in the list at once, and the phone rings in the morning. */

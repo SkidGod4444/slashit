@@ -110,8 +110,8 @@ export async function answerMonthly(db: Db, me: Me, id: string, questionId: stri
     await tx.update(splitMonths).set({ paymentId, remindAt: null }).where(eq(splitMonths.id, questionId));
     await tx.delete(notices).where(eq(notices.monthId, questionId));
     // Answering March after April must not undo April's changes. One outside the group counts for its month, and the next ones stay in the group.
-    const [made] = await tx.select().from(payments).where(eq(payments.id, paymentId));
-    if (question.month > source.month && made!.groupId === bill.groupId) await repeatFrom(tx, rule.id, made!);
+    const [made] = await tx.select({ groupId: payments.groupId }).from(payments).where(eq(payments.id, paymentId));
+    if (question.month > source.month && made!.groupId === bill.groupId) await repeatFrom(tx, rule.id, paymentId);
     return paymentId;
   });
   return getPayment(db, me, saved, now);

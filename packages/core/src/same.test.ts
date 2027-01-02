@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { likeBill, samePayment, type Paid } from "./same";
+import { likeBill, samePayment, samePurpose, type Paid } from "./same";
 
 const base: Paid = { amountPaise: 90000, paidAt: "2026-12-31T04:45:00Z", exact: true, payee: "MEERA NAIR", note: null, upiRef: null };
 const paid = (rest: Partial<Paid> = {}): Paid => ({ ...base, ...rest });
@@ -57,4 +57,10 @@ test("a bill may be this month's with the same name or the same amount, and both
   expect(likeBill(wifi, { amountPaise: 70000, payee: "Nair Homes", note: null })).toBeNull();
   // Two without a name have nothing in common by that.
   expect(likeBill({ amountPaise: 100, payee: null, note: null }, { amountPaise: 200, payee: null, note: null })).toBeNull();
+});
+
+test("the same purpose is what someone typed for both, and never only the shop", () => {
+  expect(samePurpose({ note: "Wi-Fi " }, { note: "wi-fi" })).toBe(true);
+  expect(samePurpose({ note: "Wi-Fi" }, { note: "Rent" })).toBe(false);
+  for (const note of [null, "", " "]) expect(samePurpose({ note }, { note })).toBe(false);
 });
