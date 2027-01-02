@@ -62,6 +62,7 @@ test("two opens catch up once per month and only ask the payer, even after a sho
 
 test("two yeses save one ordinary bill, with new shares, history and a way to disagree", async () => {
   const { bill, question } = await start();
+  expect((await asha.callNew("GET", "/notices")).body.list[0]).toMatchObject({ title: "Paid ₹600.01 for Rent again?", paymentId: bill.id, monthly: true, asks: false });
   const changed = payment([[friend, 45001]], { amountPaise: 90001 });
   const [one, two] = await Promise.all([answer(asha, bill.id, question.id, changed), answer(asha, bill.id, question.id, changed)]);
   expect(one.status).toBe(200);

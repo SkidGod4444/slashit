@@ -446,7 +446,7 @@ export type Payment = {
   shares: PaymentShare[];
 };
 /** Something a friend did to a split you are in, or someone who wants to be your friend. */
-export type Notice = { id: string; /** Which switch in the settings it belongs to. An older server does not say. */ kind?: keyof NoticeSettings; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; /** It is about money that someone asks for: whether to lend it, or whether it was sent. */ loan?: { id: string; asks: "answer" | "sent" | null }; createdAt: string; seen: boolean };
+export type Notice = { id: string; /** Which switch in the settings it belongs to. An older server does not say. */ kind?: keyof NoticeSettings; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; /** It is about money that someone asks for: whether to lend it, or whether it was sent. */ loan?: { id: string; asks: "answer" | "sent" | null }; /** It asks whether a bill was paid again this month. The answer is given on the bill. */ monthly?: true; createdAt: string; seen: boolean };
 /** Which notices may also be sent to the phone. */
 export type NoticeSettings = z.infer<typeof noticeSettingsSchema>;
 export type Notices = { list: Notice[]; settings: NoticeSettings };

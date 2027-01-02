@@ -55,7 +55,7 @@ const loanAsks = (notice: Record<"userId" | "loanId", SQLWrapper>) => sql<"asked
 export async function listNotices(db: Db, me: Me, now: Date, /** The app has the buttons to answer with. */ canAnswer: boolean): Promise<Notices> {
   const waits = and(isNull(friendRequests.rejectedAt), isNotNull(friendRequests.personId));
   const list = await db
-    .select({ id: notices.id, kind: notices.kind, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
+    .select({ id: notices.id, kind: notices.kind, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), monthId: notices.monthId, ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
     .from(notices)
     .leftJoin(friendRequests, eq(friendRequests.id, notices.requestId))
     .where(and(eq(notices.userId, me.id), or(isNull(notices.requestId), waits)))
@@ -65,11 +65,12 @@ export async function listNotices(db: Db, me: Me, now: Date, /** The app has the
   const [settings] = await db.select({ splits: users.notifySplits, paid: users.notifyPaid, friends: users.notifyFriends }).from(users).where(eq(users.id, me.id));
   return {
     settings: settings!,
-    list: list.map(({ createdAt, seenAt, text, ends, given, shareWaits, loanId, loanWaits, ...notice }) => ({
+    list: list.map(({ createdAt, seenAt, text, ends, given, shareWaits, loanId, loanWaits, monthId, ...notice }) => ({
       ...notice,
       text: shareWaits && canAnswer ? `${text}. ${question(ends, given, now)}` : text,
       asks: shareWaits || loanWaits !== null,
       ...(loanId ? { loan: { id: loanId, asks: loanWaits && (loanWaits === "asked" ? "answer" : "sent") } } : {}),
+      ...(monthId ? { monthly: true as const } : {}),
       createdAt: createdAt.toISOString(),
       seen: seenAt !== null,
     })),
