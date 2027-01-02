@@ -149,6 +149,8 @@ export const monthlySplits = pgTable(
     templateId: uuid("template_id").notNull().unique().references(() => payments.id, { onDelete: "cascade" }),
     day: integer("day").notNull(),
     nextAt: time("next_at").notNull(),
+    /** Who left the group since. Someone in the bill who was never in the group is not missing from it. */
+    leftIds: uuid("left_ids").array().notNull().default([]),
   },
   (t) => [index("monthly_due").on(t.nextAt), check("monthly_day", sql`${t.day} BETWEEN 1 AND 31`)],
 ).enableRLS();

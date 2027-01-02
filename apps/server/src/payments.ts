@@ -8,11 +8,11 @@ import { HttpError, notFound } from "./errors";
 import { removePicture, replacePicture, type Files } from "./files";
 import { groupFor } from "./groups";
 import { logged } from "./history";
-import { expires, missingFrom, monthlyFor, ownBill, paidAgain } from "./monthly";
+import { billChanged, expires, missingFrom, monthlyFor, ownBill, repeatFrom, stepBack } from "./monthly";
 import { leaveNotice } from "./notices";
 import { checkPeople, holdLists, joined, nameOf } from "./people";
 import { reserveReference } from "./repayments";
-import { findSame } from "./same";
+import { findMonth, findSame } from "./same";
 import { groupMembers, groups, loanRequests, monthlySplits, notices, payments, people, readings, shares, splitMonths, users } from "./schema";
 import { claimOf, loanOf, settledBy } from "./shares";
 
@@ -65,14 +65,18 @@ export async function createPayment(db: Db, me: Me, id: string, fields: PaymentF
 /** An older app shows a loan as any other payment, and offers more than can be done with it. */
 const isLoan = (why: string) => new HttpError(409, "loan", why);
 
+type MonthlyAnswer = { yes: false } | { yes: true; same: string } | { yes: true; bill: PaymentFields; sure?: boolean };
+
 /** Save the answer and the ordinary payment together. A retry returns the same payment, even after it became the next template. */
-export async function answerMonthly(db: Db, me: Me, id: string, questionId: string, answer: { yes: false } | { yes: true; bill: PaymentFields }, now: Date) {
+export async function answerMonthly(db: Db, me: Me, id: string, questionId: string, answer: MonthlyAnswer, now: Date) {
   const saved = await db.transaction(async (tx) => {
     const bill = await ownBill(tx, me, id);
     const [source] = await tx.select().from(splitMonths).where(eq(splitMonths.paymentId, id));
     if (!source) throw notFound();
     const [rule] = await tx.select().from(monthlySplits).where(eq(monthlySplits.id, source.repeatId)).for("update");
     const [question] = await tx.select().from(splitMonths).where(and(eq(splitMonths.id, questionId), eq(splitMonths.repeatId, source.repeatId))).for("update");
+    // A No can come twice, when the phone did not hear that the first one arrived.
+    if (rule && !question && !answer.yes) return rule.templateId;
     if (!rule || !question) throw notFound();
     if (question.paymentId) return question.paymentId;
     if (expires(question.askedAt) <= now) throw new HttpError(409, "expired", "This question has ended. Add the bill by hand.");
@@ -80,23 +84,34 @@ export async function answerMonthly(db: Db, me: Me, id: string, questionId: stri
       await tx.delete(splitMonths).where(eq(splitMonths.id, questionId));
       return rule.templateId;
     }
-    const { amountPaise, shares: split, groupId, given } = answer.bill;
-    if (id !== rule.templateId || given || groupId !== bill.groupId)
-      throw new HttpError(409, "changed", "The split changed. Open the latest bill and check it again.");
-    // Unfriending locks the same list. Nobody can leave during this check and save.
-    await holdLists(tx, me.id);
-    if ((await missingFrom(tx, bill, split.map((one) => one.personId))).length)
-      throw new HttpError(409, "changed", "Someone left this split. Check who is in it before saving.");
-    const paymentId = randomUUID();
-    await createPayment(tx, me, paymentId, { amountPaise, shares: split, groupId, note: bill.note, payee: bill.payee, paidAt: question.dueAt.toISOString(), upiRef: null, sourceApp: null }, now);
+    const changed = new HttpError(409, "changed", "The split changed. Open the latest bill and check it again.");
+    if (id !== rule.templateId) throw changed;
+    let paymentId: string;
+    if ("same" in answer) {
+      const [there] = await tx.select().from(payments).where(and(eq(payments.id, answer.same), eq(payments.payerId, me.id))).for("no key update");
+      if (!there || there.given || there.groupCredit || there.dueOn || (await tx.$count(splitMonths, eq(splitMonths.paymentId, there.id)))) throw changed;
+      paymentId = there.id;
+    } else {
+      const { amountPaise, shares: split, groupId, given } = answer.bill;
+      if (given || groupId !== bill.groupId) throw changed;
+      // Unfriending locks the same list. Nobody can leave during this check and save.
+      await holdLists(tx, me.id);
+      if ((await missingFrom(tx, bill, rule.leftIds, split.map((one) => one.personId))).length)
+        throw new HttpError(409, "changed", "Someone left this split. Check who is in it before saving.");
+      if (!answer.sure) {
+        // As in createPayment: a screenshot that is being saved right now goes first, so that it is seen here.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${me.id}, 0))`);
+        const same = await findMonth(tx, me, { ...bill, amountPaise }, question.dueAt);
+        if (same) throw new HttpError(409, "maybe_same", "This looks like a payment that is already saved", { paymentId: same.paymentId, same });
+      }
+      paymentId = randomUUID();
+      await createPayment(tx, me, paymentId, { amountPaise, shares: split, groupId, note: bill.note, payee: bill.payee, paidAt: question.dueAt.toISOString(), upiRef: null, sourceApp: null }, now);
+    }
     await tx.update(splitMonths).set({ paymentId, remindAt: null }).where(eq(splitMonths.id, questionId));
     await tx.delete(notices).where(eq(notices.monthId, questionId));
-    // Answering March after April must not undo April's changes.
-    if (question.month > source.month) {
-      await tx.update(monthlySplits).set({ templateId: paymentId }).where(eq(monthlySplits.id, rule.id));
-      const pending = tx.select({ id: splitMonths.id }).from(splitMonths).where(and(eq(splitMonths.repeatId, rule.id), isNull(splitMonths.paymentId)));
-      await tx.update(notices).set({ paymentId, title: paidAgain({ ...bill, amountPaise }) }).where(inArray(notices.monthId, pending));
-    }
+    // Answering March after April must not undo April's changes. One outside the group counts for its month, and the next ones stay in the group.
+    const [made] = await tx.select().from(payments).where(eq(payments.id, paymentId));
+    if (question.month > source.month && made!.groupId === bill.groupId) await repeatFrom(tx, rule.id, made!);
     return paymentId;
   });
   return getPayment(db, me, saved, now);
@@ -126,6 +141,7 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
     if (input.given || current.groupId !== groupId) await tx.delete(monthlySplits).where(eq(monthlySplits.templateId, id));
     await tx.update(payments).set({ groupId, ...columns(input), updatedAt: sql`now()` }).where(eq(payments.id, id));
     await saveShares(tx, me, id, input, now);
+    await billChanged(tx, id);
     await tellFriends(tx, me, id, input, before, now);
   });
   return getPayment(db, me, id, now);
@@ -133,8 +149,11 @@ export async function updatePayment(db: Db, me: Me, id: string, fields: PaymentF
 
 /** The payer says later what it was for. Nothing else changes with it, so nobody is asked again whether their share is right. */
 export async function setNote(db: Db, me: Me, id: string, note: string | null, now: Date): Promise<Payment> {
-  const changed = await db.update(payments).set({ note: note ?? sql`CASE WHEN ${payments.dueOn} IS NOT NULL THEN ${UNNAMED_LOAN} END`, updatedAt: sql`now()` }).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ id: payments.id });
-  if (!changed.length) throw notFound();
+  await db.transaction(async (tx) => {
+    const changed = await tx.update(payments).set({ note: note ?? sql`CASE WHEN ${payments.dueOn} IS NOT NULL THEN ${UNNAMED_LOAN} END`, updatedAt: sql`now()` }).where(and(eq(payments.id, id), eq(payments.payerId, me.id))).returning({ id: payments.id });
+    if (!changed.length) throw notFound();
+    await billChanged(tx, id);
+  });
   return getPayment(db, me, id, now);
 }
 
@@ -176,10 +195,11 @@ export async function deletePayment(db: Db, files: Files | undefined, me: Me, id
   const image = await db.transaction(async (tx) => {
     const mine = and(eq(payments.id, id), eq(payments.payerId, me.id));
     // As when it is changed: whoever is marking a share as paid right now goes first.
-    const [gone] = await tx.select({ groupCredit: payments.groupCredit, note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, image: payments.image }).from(payments).where(mine).for("no key update");
+    const [gone] = await tx.select({ groupId: payments.groupId, groupCredit: payments.groupCredit, note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, image: payments.image }).from(payments).where(mine).for("no key update");
     if (!gone) throw notFound();
     await checkEdit(tx, id, gone.groupCredit);
     const split = await sharesOf(tx, id);
+    await stepBack(tx, id, gone.groupId);
     // Whatever anyone was told about it is over. Those with a share in it hear that it is gone.
     await tx.delete(notices).where(eq(notices.paymentId, id));
     await logged(tx, me.id, now, eq(shares.paymentId, id), () => tx.delete(payments).where(mine), { deleted: true });

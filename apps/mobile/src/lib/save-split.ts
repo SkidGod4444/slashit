@@ -5,7 +5,7 @@ import { ask, tell } from "./dialogs";
 import { toPayment, toReading, useDraft, type Draft } from "./draft";
 import { feel } from "./haptics";
 import { LOOKS_SAME, useQuickSplits } from "./quick-split";
-import { isSame } from "./same";
+import { isSame, saveMonth } from "./same";
 
 /** Saves a finished split and goes on to what comes next. It stays where it is when someone says no to a question. */
 export function useSaveSplit() {
@@ -29,7 +29,7 @@ export function useSaveSplit() {
     try {
       if (draft.monthly) {
         const { templateId, questionId } = draft.monthly;
-        saved = await api.answerMonthly(templateId, questionId, { yes: true, bill: fields });
+        saved = await saveMonth(templateId, questionId, fields);
         feel.done();
         open(saved.id);
         return;

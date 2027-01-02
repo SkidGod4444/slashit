@@ -1,5 +1,5 @@
 {
-  "id": "1b9cfde6-baf2-4795-a46f-4fe08fb4a2a3",
+  "id": "fbe2985c-1365-40e0-850e-67b150f257c1",
   "prevId": "834e4c5c-280a-4911-a48a-494c212d8463",
   "version": "7",
   "dialect": "postgresql",
@@ -991,6 +991,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "left_ids": {
+          "name": "left_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         }
       },
       "indexes": {

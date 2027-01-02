@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { useDraft } from "../lib/draft";
 import { feel } from "../lib/haptics";
+import { saveMonth } from "../lib/same";
 import { useAction } from "../lib/use-action";
 import { Card, ListRow, TextRow, ToggleRow } from "./card";
 import { Question } from "./question";
@@ -33,7 +34,7 @@ export function Monthly({ payment, onChange, reload }: Props) {
     }
     try {
       const bill = { amountPaise, paidAt: month.dueAt, groupId: payment.group?.id, shares: shares.map((one) => ({ personId: one.personId!, amountPaise: one.amountPaise })) };
-      const next = await api.answerMonthly(id, month.id, yes ? { yes, bill } : { yes });
+      const next = yes ? await saveMonth(id, month.id, bill) : await api.answerMonthly(id, month.id, { yes });
       setEdit(null);
       if (!yes) return onChange(next);
       feel.done();

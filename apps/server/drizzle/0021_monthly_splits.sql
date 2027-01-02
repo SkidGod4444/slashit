@@ -3,6 +3,7 @@ CREATE TABLE "monthly_splits" (
 	"template_id" uuid NOT NULL,
 	"day" integer NOT NULL,
 	"next_at" timestamp with time zone NOT NULL,
+	"left_ids" uuid[] DEFAULT '{}' NOT NULL,
 	CONSTRAINT "monthly_splits_template_id_unique" UNIQUE("template_id"),
 	CONSTRAINT "monthly_day" CHECK ("monthly_splits"."day" BETWEEN 1 AND 31)
 );

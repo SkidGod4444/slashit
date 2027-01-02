@@ -1,5 +1,5 @@
 import { formatRupees, forTitle, titleOf, type Me, type MonthlySplit } from "@slashit/core";
-import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { leaveNotice } from "./notices";
@@ -8,18 +8,24 @@ import { groupMembers, groups, monthlySplits, notices, payments, people, shares,
 type Bill = typeof payments.$inferSelect;
 const dayMs = 86_400_000;
 const india = 330 * 60_000;
+/** No phone rings before it, or from NIGHT on. */
+const MORNING = 9;
+const NIGHT = 21;
 const local = (date: Date) => new Date(date.getTime() + india);
 const monthOf = (date: Date) => local(date).toISOString().slice(0, 7);
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
 
-/** Midnight in India. Keep the original day even after the last day of February. */
+/** In the morning in India. Keep the original day even after the last day of February. */
 function due(date: Date, day: number, months: number) {
   const here = local(date);
   const year = here.getUTCFullYear();
   const month = here.getUTCMonth() + months;
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month, Math.min(day, last)) - india);
+  return new Date(Date.UTC(year, month, Math.min(day, last), MORNING) - india);
 }
+
+const morning = (date: Date, days: number) => new Date(Date.UTC(local(date).getUTCFullYear(), local(date).getUTCMonth(), local(date).getUTCDate() + days, MORNING) - india);
+const isDay = (date: Date) => local(date).getUTCHours() >= MORNING && local(date).getUTCHours() < NIGHT;
 
 export const expires = (askedAt: Date) => new Date(askedAt.getTime() + 30 * dayMs);
 
@@ -34,23 +40,23 @@ export async function ownBill(tx: Db, me: Me, id: string) {
   return bill;
 }
 
-/** Checks the people again on save. A question holds no shares or membership. */
-export async function missingFrom(db: Db, bill: Bill, ids?: string[]) {
+/** Checks the people again on save. A question holds no shares or membership. A friend who was never in the group is not missing from it. */
+export async function missingFrom(db: Db, bill: Bill, leftIds: string[], ids?: string[]) {
   const wanted = ids ? inArray(people.id, ids) : inArray(people.id, db.select({ id: shares.personId }).from(shares).where(eq(shares.paymentId, bill.id)));
   const friends = await db.select({ id: people.id, name: people.name, userId: people.accountId, gone: people.removedAt })
     .from(people).where(and(eq(people.ownerId, bill.payerId), wanted));
-  const members = bill.groupId ? new Set((await db.select({ id: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, bill.groupId))).map((one) => one.id)) : null;
-  return friends.filter((one) => one.gone || (members && (!one.userId || !members.has(one.userId))));
+  const members = bill.groupId && leftIds.length ? new Set((await db.select({ id: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, bill.groupId))).map((one) => one.id)) : null;
+  return friends.filter((one) => one.gone || (members && one.userId && leftIds.includes(one.userId) && !members.has(one.userId)));
 }
 
 export async function monthlyFor(db: Db, bill: Bill, now: Date): Promise<MonthlySplit | null> {
-  const [rule] = await db.select({ id: monthlySplits.id, templateId: monthlySplits.templateId, nextAt: monthlySplits.nextAt })
+  const [rule] = await db.select({ id: monthlySplits.id, templateId: monthlySplits.templateId, nextAt: monthlySplits.nextAt, leftIds: monthlySplits.leftIds })
     .from(splitMonths).innerJoin(monthlySplits, eq(monthlySplits.id, splitMonths.repeatId)).where(eq(splitMonths.paymentId, bill.id));
   if (!rule) return null;
   const open = rule.templateId === bill.id ? await db.select().from(splitMonths)
     .where(and(eq(splitMonths.repeatId, rule.id), isNull(splitMonths.paymentId), gt(splitMonths.askedAt, new Date(now.getTime() - 30 * dayMs))))
     .orderBy(splitMonths.dueAt) : [];
-  const missing = open.length ? (await missingFrom(db, bill)).map((one) => one.id) : [];
+  const missing = open.length ? (await missingFrom(db, bill, rule.leftIds)).map((one) => one.id) : [];
   return { templateId: rule.templateId, nextAt: rule.nextAt.toISOString(), missing, questions: open.map(({ id, dueAt, askedAt }) => ({ id, dueAt: dueAt.toISOString(), expiresAt: expires(askedAt).toISOString() })) };
 }
 
@@ -85,15 +91,45 @@ export async function stopGroupRepeats(tx: Db, groupId: string, payerId: string 
   }
 }
 
-export const paidAgain = (bill: Pick<Bill, "amountPaise" | "note" | "payee" | "given">) =>
+/** Someone left the group, or was taken out. Their own repeats end, and those of others ask about them. */
+export async function memberLeft(tx: Db, groupId: string, userId: string, now: Date) {
+  await stopGroupRepeats(tx, groupId, userId, now);
+  const bills = tx.select({ id: payments.id }).from(payments).where(eq(payments.groupId, groupId));
+  await tx.update(monthlySplits).set({ leftIds: sql`array_append(array_remove(${monthlySplits.leftIds}, ${userId}::uuid), ${userId}::uuid)` }).where(inArray(monthlySplits.templateId, bills));
+}
+
+const paidAgain = (bill: Pick<Bill, "amountPaise" | "note" | "payee" | "given">) =>
   `Paid ${formatRupees(bill.amountPaise)}${forTitle(titleOf(bill))} again?`;
 
-async function questionTitle(tx: Db, bill: Bill) {
-  const [gone] = await missingFrom(tx, bill);
+async function questionTitle(tx: Db, bill: Bill, leftIds: string[]) {
+  const [gone] = await missingFrom(tx, bill, leftIds);
   return gone ? `${gone.name} is no longer ${gone.gone ? "a friend" : "in the group"}. Split with the rest?` : paidAgain(bill);
 }
 
-/** Only the server that locks the schedule asks. The next date and every missed question commit together. */
+/** The next bills are made from this one. What is asked already is about it too from now on. */
+export async function repeatFrom(tx: Db, id: string, bill: Bill) {
+  const [rule] = await tx.update(monthlySplits).set({ templateId: bill.id }).where(eq(monthlySplits.id, id)).returning();
+  const open = tx.select({ id: splitMonths.id }).from(splitMonths).where(and(eq(splitMonths.repeatId, id), isNull(splitMonths.paymentId)));
+  await tx.update(notices).set({ paymentId: bill.id, title: await questionTitle(tx, bill, rule!.leftIds) }).where(inArray(notices.monthId, open));
+}
+
+/** The payer corrected a bill, so what is asked already has to say the same. */
+export async function billChanged(tx: Db, id: string) {
+  const [found] = await tx.select({ id: monthlySplits.id, bill: payments }).from(monthlySplits).innerJoin(payments, eq(payments.id, monthlySplits.templateId)).where(eq(payments.id, id));
+  if (found) await repeatFrom(tx, found.id, found.bill);
+}
+
+/** A bill is about to be deleted, maybe because Yes was a mistake. The next ones are made from the one before it again. Without one, the repeat ends. */
+export async function stepBack(tx: Db, id: string, groupId: string | null) {
+  const [rule] = await tx.select({ id: monthlySplits.id }).from(monthlySplits).where(eq(monthlySplits.templateId, id)).for("update");
+  if (!rule) return;
+  const [before] = await tx.select({ bill: payments }).from(splitMonths).innerJoin(payments, eq(payments.id, splitMonths.paymentId))
+    .where(and(eq(splitMonths.repeatId, rule.id), ne(payments.id, id), eq(payments.given, false), groupId ? eq(payments.groupId, groupId) : isNull(payments.groupId)))
+    .orderBy(desc(splitMonths.month)).limit(1);
+  if (before) await repeatFrom(tx, rule.id, before.bill);
+}
+
+/** Only the server that locks the schedule asks. The next date and every missed question commit together. Nothing here runs by itself, so the first look can be in the middle of the night. What it finds then is in the list at once, and the phone rings in the morning. */
 export async function checkMonthly(db: Db, now: Date) {
   const dueNow = await db.select({ id: monthlySplits.id }).from(monthlySplits).where(lte(monthlySplits.nextAt, now));
   for (const { id } of dueNow) {
@@ -102,12 +138,13 @@ export async function checkMonthly(db: Db, now: Date) {
       if (!rule) return;
       const [bill] = await tx.select().from(payments).where(eq(payments.id, rule.templateId));
       if (!bill) return;
-      const title = await questionTitle(tx, bill);
+      const title = await questionTitle(tx, bill, rule.leftIds);
       let nextAt = rule.nextAt;
       while (nextAt <= now) {
-        const [question] = await tx.insert(splitMonths).values({ repeatId: id, month: monthOf(nextAt), dueAt: nextAt, askedAt: now, remindAt: new Date(now.getTime() + 3 * dayMs) }).returning();
+        const [question] = await tx.insert(splitMonths).values({ repeatId: id, month: monthOf(nextAt), dueAt: nextAt, askedAt: now, remindAt: isDay(now) ? morning(now, 3) : morning(now, morning(now, 0) > now ? 0 : 1) }).returning();
         const text = `${monthName.format(nextAt)}. Open the bill to answer.`;
         await leaveNotice(tx, null, bill.payerId, "splits", bill.id, now, () => ({ title, text }), { monthId: question!.id });
+        if (!isDay(now)) await tx.update(notices).set({ pushedAt: now }).where(eq(notices.monthId, question!.id));
         nextAt = due(nextAt, rule.day, 1);
       }
       await tx.update(monthlySplits).set({ nextAt }).where(eq(monthlySplits.id, id));
@@ -115,19 +152,19 @@ export async function checkMonthly(db: Db, now: Date) {
   }
   // One notice per month. A late check sends only the most recent reminder.
   const reminders = await db.transaction(async (tx) => {
-    const waiting = await tx.select({ id: splitMonths.id, askedAt: splitMonths.askedAt, bill: payments })
+    const waiting = await tx.select({ id: splitMonths.id, askedAt: splitMonths.askedAt, leftIds: monthlySplits.leftIds, bill: payments })
       .from(splitMonths)
       .innerJoin(monthlySplits, eq(monthlySplits.id, splitMonths.repeatId))
       .innerJoin(payments, eq(payments.id, monthlySplits.templateId))
-      .where(lte(splitMonths.remindAt, now)).orderBy(splitMonths.id).for("update", { of: splitMonths, skipLocked: true });
-    for (const { id, askedAt, bill } of waiting) {
+      .where(and(lte(splitMonths.remindAt, now), isDay(now) ? undefined : lte(splitMonths.askedAt, new Date(now.getTime() - 30 * dayMs)))).orderBy(splitMonths.id).for("update", { of: splitMonths, skipLocked: true });
+    for (const { id, askedAt, leftIds, bill } of waiting) {
       if (expires(askedAt) <= now) {
         await tx.delete(splitMonths).where(eq(splitMonths.id, id));
         continue;
       }
-      const sixth = new Date(askedAt.getTime() + 6 * dayMs);
-      await tx.update(splitMonths).set({ remindAt: now < sixth ? sixth : expires(askedAt) }).where(eq(splitMonths.id, id));
-      await tx.update(notices).set({ title: await questionTitle(tx, bill), createdAt: now, seenAt: null, pushedAt: null }).where(eq(notices.monthId, id));
+      const next = [3, 6].map((days) => morning(askedAt, days)).find((at) => at > now);
+      await tx.update(splitMonths).set({ remindAt: next ?? expires(askedAt) }).where(eq(splitMonths.id, id));
+      await tx.update(notices).set({ title: await questionTitle(tx, bill, leftIds), createdAt: now, seenAt: null, pushedAt: null }).where(eq(notices.monthId, id));
     }
     return waiting.length;
   });

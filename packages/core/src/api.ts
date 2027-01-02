@@ -73,9 +73,12 @@ export const paymentSchema = z
   .refine((p) => new Set(p.shares.map((s) => s.personId)).size === p.shares.length, "Someone is in the split twice")
   .refine((p) => p.shares.reduce((sum, s) => sum + s.amountPaise, 0) <= p.amountPaise, "The shares add up to more than the total");
 /** A changed amount or a missing friend goes through the split screen before saving. */
-export const monthlyAnswerSchema = z.discriminatedUnion("yes", [
+export const monthlyAnswerSchema = z.union([
   z.object({ yes: z.literal(false) }),
-  z.object({ yes: z.literal(true), bill: paymentSchema }),
+  /** This month's bill is saved already. It only counts for the month, and nothing is added. */
+  z.object({ yes: z.literal(true), same: z.uuid() }),
+  /** `sure` once the payer has said that it is none of those that are saved already. */
+  z.object({ yes: z.literal(true), bill: paymentSchema, sure: z.boolean().optional() }),
 ]);
 export type MonthlyAnswer = z.input<typeof monthlyAnswerSchema>;
 export const newPaymentSchema = z
