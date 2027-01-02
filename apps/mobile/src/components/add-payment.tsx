@@ -14,6 +14,7 @@ import { Glass } from "./glass";
 import { Camera, Picture } from "./icons";
 import { BOUNCE, Press, SPRING } from "./motion";
 import { present } from "./overlay";
+import { SnowyPress } from "./snowy-press";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
@@ -84,7 +85,7 @@ export function AddPayment({ small, group }: { /** 1 to shrink it to a plus sign
   const text = reading ? "Reading picture" : "Add payment";
   return (
     <View style={[styles.corner, { bottom: insets.bottom + 16 }]} pointerEvents="box-none">
-      <Press accessibilityLabel={text} accessibilityState={{ expanded: open, disabled: reading }} disabled={reading || open} onPress={show}>
+      <SnowyPress radius={29} accessibilityLabel={text} accessibilityState={{ expanded: open, disabled: reading }} disabled={reading || open} onPress={show}>
         <Glass tint={colors.brand} style={styles.add}>
           <Animated.View style={plus}>
             <Plus />
@@ -97,7 +98,7 @@ export function AddPayment({ small, group }: { /** 1 to shrink it to a plus sign
             </View>
           </Animated.View>
         </Glass>
-      </Press>
+      </SnowyPress>
     </View>
   );
 }

@@ -5,7 +5,7 @@ import { useFrameCallback, useReducedMotion, useSharedValue } from "react-native
 import { scheduleOnRN } from "react-native-worklets";
 import { useWinter } from "../lib/season";
 import { pathOf, topAt, type Bit, type Path } from "../lib/snow";
-import { air, deepen, ledgesNow, setFalls } from "../lib/snowing";
+import { air, buttons, deepen, ledgesNow, setFalls } from "../lib/snowing";
 import { useCovered } from "./overlay";
 
 // In milliseconds. It snows for a while and not all the time, which would keep the screen busy and use up the battery.
@@ -38,7 +38,7 @@ let tooSlow = false;
 const giveUp = () => void (tooSlow = true);
 
 /**
- * Snow over the whole app, whenever it comes to the front, and lumps that fall off the cards. It lets every touch through. It is
+ * Snow over the whole app, whenever it comes to the front, and lumps that fall off the cards and buttons. It lets every touch through. It is
  * above the pages and never in one: glass draws the page behind it again with every change there.
  *
  * All of it is played by the phone itself (the native driver). With Reanimated, each frame would put the whole page together
@@ -95,11 +95,11 @@ function Air() {
     let timer: ReturnType<typeof setTimeout>;
     const loosen = () => {
       // Not under the bar, and not where it would be gone at once.
-      const seen = ledgesNow().filter((ledge) => ledge.top > 130 && ledge.top < height - 90);
+      const seen = [...ledgesNow(), ...ledgesNow(buttons)].filter((ledge) => ledge.top > 130 && ledge.top < height - 90);
       const ledge = seen[Math.floor(Math.random() * seen.length)];
       if (ledge) {
         const wide = ledge.right - ledge.left;
-        const side = Math.random() < 0.6 ? (Math.random() < 0.5 ? between(5, 16) : wide - between(5, 16)) : between(30, wide - 30);
+        const side = Math.random() < 0.6 ? (Math.random() < 0.5 ? between(5, 16) : wide - between(5, 16)) : between(0.25, 0.75) * wide;
         const x = ledge.left + side;
         air.drop([{ x, y: topAt(ledge, x)! + 3, vx: 0, vy: 0, size: between(6, 12) }]);
       }

@@ -51,27 +51,27 @@ export function Frame({ title, close, over, float, scrolled, children, footer, b
   const [height, setHeight] = useState(0);
   const keyboardTop = useEarlyKeyboard();
   return (
-    <KeyboardAvoidingView style={[styles.fill, { backgroundColor: background }]} behavior="padding">
-      <View style={[styles.fill, keyboardTop === null ? null : { paddingBottom: Math.max(0, height - keyboardTop) }]} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-        <GlassBackdrop style={styles.fill}>
-          <Backdrop footer={Boolean(footer)} />
-          <Scrolls value={true}>
-            <Seen>
+    <Seen>
+      <KeyboardAvoidingView style={[styles.fill, { backgroundColor: background }]} behavior="padding">
+        <View style={[styles.fill, keyboardTop === null ? null : { paddingBottom: Math.max(0, height - keyboardTop) }]} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+          <GlassBackdrop style={styles.fill}>
+            <Backdrop footer={Boolean(footer)} />
+            <Scrolls value={true}>
               <View style={styles.fill}>{children}</View>
-            </Seen>
-          </Scrolls>
-          {footer ? (
-            <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-              <View pointerEvents="none" style={[styles.fade, { backgroundImage: `linear-gradient(to top, ${background}, ${background}00)` }]} />
-              {footer}
-            </View>
-          ) : null}
-          {scrolled ? <TopFade scrolled={scrolled} /> : null}
-        </GlassBackdrop>
-        {over ?? <TitleBar title={title} close={close} />}
-        {float}
-      </View>
-    </KeyboardAvoidingView>
+            </Scrolls>
+            {footer ? (
+              <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+                <View pointerEvents="none" style={[styles.fade, { backgroundImage: `linear-gradient(to top, ${background}, ${background}00)` }]} />
+                {footer}
+              </View>
+            ) : null}
+            {scrolled ? <TopFade scrolled={scrolled} /> : null}
+          </GlassBackdrop>
+          {over ?? <TitleBar title={title} close={close} />}
+          {float}
+        </View>
+      </KeyboardAvoidingView>
+    </Seen>
   );
 }
 
