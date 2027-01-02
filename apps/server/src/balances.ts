@@ -5,7 +5,7 @@ import { cutsOf } from "./cut";
 import type { Db } from "./db";
 import { notFound } from "./errors";
 import { loansWith } from "./loans";
-import { joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
+import { called, joined, listPeople, nameOf, photo, removeFriend, username } from "./people";
 import { groupMembers, groups, payments, people, shares, users } from "./schema";
 import { claimOf, loanOf, markPaid, markUnpaid, settledBy } from "./shares";
 
@@ -17,7 +17,7 @@ const payer = alias(users, "payer");
 const account = alias(users, "account");
 const known = alias(people, "known");
 /** What both directions need to know about a share. */
-const share = { share: shares, payment: payments, group: groups.name, settlerName: settler.name };
+const share = (me: Me) => ({ share: shares, payment: payments, group: groups.name, settlerName: called(me, settler) });
 
 /** Every share between me and someone else, newest first. Both directions with one person use the same key. */
 export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]> {
@@ -25,7 +25,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
   const iAmIn = and(eq(groupMembers.groupId, payments.groupId), eq(groupMembers.userId, me.id));
   const [given, taken] = await Promise.all([
     db
-      .select({ ...share, person: { id: people.id, name: people.name, phone: people.phone, email: people.email, userId: people.accountId, username, photo: account.photo, removedAt: people.removedAt }, joined })
+      .select({ ...share(me), person: { id: people.id, name: people.name, phone: people.phone, email: people.email, userId: people.accountId, username, photo: account.photo, removedAt: people.removedAt }, joined })
       .from(payments)
       .innerJoin(shares, eq(shares.paymentId, payments.id))
       .innerJoin(people, eq(people.id, shares.personId))
@@ -35,7 +35,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
       .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(eq(payments.payerId, me.id)),
     db
-      .select({ ...share, payer: { id: payer.id, name: payer.name, username: payer.username, phone: payer.phone, upiId: payer.upiId, photo: payer.photo }, known: { id: known.id, name: known.name, phone: known.phone, email: known.email, removedAt: known.removedAt }, removedAt: people.removedAt })
+      .select({ ...share(me), payer: { id: payer.id, name: payer.name, username: payer.username, phone: payer.phone, upiId: payer.upiId, photo: payer.photo, deletedAt: payer.deletedAt }, known: { id: known.id, name: known.name, phone: known.phone, email: known.email, removedAt: known.removedAt }, removedAt: people.removedAt })
       .from(people)
       .innerJoin(shares, eq(shares.personId, people.id))
       .innerJoin(payments, eq(payments.id, shares.paymentId))
@@ -91,7 +91,7 @@ export async function entries(db: Db, me: Me, activity = false): Promise<Entry[]
       phone: row.known?.phone ?? row.payer.phone,
       email: row.known?.email ?? null,
       userId: row.payer.id,
-      joined: true,
+      joined: !row.payer.deletedAt,
       photo: row.payer.photo,
       upiId: row.payer.upiId,
       totalPaise: row.payment.amountPaise,
@@ -189,7 +189,8 @@ export async function findFriend(db: Db, me: Me, key: FriendKey): Promise<{ frie
     const { item, disputed, upiId, totalPaise, userId, taken, ...friend } = group[0]!;
     const items = group.map((entry) => entry.item);
     // Their UPI ID is only needed, and only shown, when there is something to pay them for.
-    return { friend: { ...friend, connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), ...apart(items), items }, userId };
+    const gone = userId !== null && !friend.joined;
+    return { friend: { ...friend, ...(gone ? { gone } : {}), connected: group.some((entry) => entry.connected), upiId: group.find((entry) => entry.upiId)?.upiId ?? null, netPaise: net(items), restPaise: rest(items), onlyGiven: onlyGiven(items), ...apart(items), items }, userId };
   }
   if (kind === "u_") throw notFound();
   const [person] = await db.select({ personId: people.id, name: people.name, username, phone: people.phone, email: people.email, joined, photo, userId: people.accountId }).from(people).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));

@@ -18,7 +18,9 @@ const FRESH = 3600 * 1000;
 /** Leaves a notice for this account, if a friend has one. `say` gets the name they know me by. Automatic notices have no sender. */
 export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name"> | null, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string; /** The request for a loan that it is about. */ loanId?: string; monthId?: string } = {}): Promise<void> {
   if (!userId || userId === me?.id) return;
-  const [known] = me ? await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, userId), eq(people.accountId, me.id))) : [];
+  const [to] = await tx.select({ knows: people.name }).from(users).leftJoin(people, me ? and(eq(people.ownerId, users.id), eq(people.accountId, me.id)) : sql`false`).where(and(eq(users.id, userId), isNull(users.deletedAt)));
+  // Whoever has deleted their account has nobody left to tell.
+  if (!to) return;
   if (about.shareIds?.length) {
     // What it said about these shares before is not true any more. It stays only if it still asks something else about them.
     const old = and(eq(notices.userId, userId), or(eq(notices.kind, kind), not(waiting(notices))));
@@ -28,7 +30,7 @@ export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name"> | null, us
       .set({ shareIds: sql`(SELECT array_agg(one) FROM unnest(${notices.shareIds}) AS one WHERE NOT one = ANY(${sql.param(about.shareIds, notices.shareIds)}))` })
       .where(and(old, arrayOverlaps(notices.shareIds, about.shareIds)));
   }
-  await tx.insert(notices).values({ userId, kind, paymentId, ...about, createdAt: now, ...say(known?.name || me?.name || "A friend") });
+  await tx.insert(notices).values({ userId, kind, paymentId, ...about, createdAt: now, ...say(to.knows || me?.name || "A friend") });
 }
 
 /** A question, with what happens without an answer, if anything does. Money given is not paid but cleared. */

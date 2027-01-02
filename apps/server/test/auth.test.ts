@@ -17,7 +17,7 @@ const quiet = async <T>(run: () => Promise<T>) => {
 test("the first visit makes an account, which stays the same after that", async () => {
   const token = t.clerk.enter("asha@example.com");
   const { body: me } = await t.call("GET", "/me", undefined, token);
-  expect(me).toEqual({ id: expect.any(String), email: "asha@example.com", phone: null, name: "", username: null, upiId: null, photo: null });
+  expect(me).toEqual({ id: expect.any(String), email: "asha@example.com", phone: null, name: "", username: null, upiId: null, photo: null, deletesAt: null });
   const saved = await t.call("PATCH", "/me", { name: " Asha ", phone: "98765 43210", upiId: "asha@bank" }, token);
   expect(saved.body).toEqual({ ...me, name: "Asha", phone: PHONE, upiId: "asha@bank" });
   expect((await t.call("GET", "/me", undefined, t.clerk.enter("asha@example.com"))).body).toEqual(saved.body);

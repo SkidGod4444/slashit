@@ -1,0 +1,10 @@
+{
+  "kind": "new",
+  "icon": "people",
+  "title": "You can delete your account",
+  "text": [
+    "Open Settings and tap \"Delete account\". It shows what goes and what stays before anything happens.",
+    "Nothing open with friends? It goes right away. Otherwise you all get 7 days to settle up, and you can still change your mind.",
+    "Your friends keep the bills you shared. SlashIt keeps payment pictures to learn from, so delete those in your splits first if you don't want that."
+  ]
+}

@@ -4,14 +4,14 @@ import { randomInt } from "node:crypto";
 import { cutsOf, sharesWith } from "./cut";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
-import { nameOf } from "./people";
+import { joined, nameOf } from "./people";
 import { payLinks, payments, people, shares, users } from "./schema";
 import { markPaid } from "./shares";
 
 /** The shares between this account and anyone else, out of these. */
 const sharesOf = (db: Db, ownerId: string, ids: string[]) =>
   db
-    .select({ share: shares, payment: payments, person: { id: people.id, name: people.name, accountId: people.accountId } })
+    .select({ share: shares, payment: payments, person: { id: people.id, name: people.name, accountId: people.accountId, joined } })
     .from(shares)
     .innerJoin(payments, eq(payments.id, shares.paymentId))
     .innerJoin(people, eq(people.id, shares.personId))
@@ -58,7 +58,7 @@ async function open(db: Db, me: Me, code: string): Promise<PayRequest> {
     }));
     items.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
     const netPaise = items.reduce((sum, item) => sum + (item.settledAt || item.claimed ? 0 : item.direction === "owe" ? item.amountPaise : -item.amountPaise), 0);
-    return { personId: person.id, name: person.name, isMe: person.accountId === me.id, taken: person.accountId !== null && person.accountId !== me.id, netPaise, items };
+    return { personId: person.id, name: person.name, isMe: person.accountId === me.id, taken: person.joined && person.accountId !== me.id, netPaise, items };
   });
   // Paying only what is in the link would be too much when its owner owes me something too.
   const mine = everyone.find((one) => one.isMe);

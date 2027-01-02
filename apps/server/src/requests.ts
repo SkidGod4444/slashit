@@ -31,6 +31,7 @@ export async function askByUsername(db: Db, me: Me, { username, personId }: { us
     const known = mine.find((one) => one.userId === account.id) ?? mine.find((one) => one.id === earlier?.personId);
     if (known && friend && known.id !== friend.id) throw new HttpError(409, "already_friend", `@${username} is already on your list as ${known.name}`);
     if (known?.userId) return known;
+    if (friend?.userId && !friend.joined) throw new HttpError(409, "account_gone", `${friend.name} deleted their account. Add @${username} as a new friend`);
     if (friend?.userId) throw new HttpError(409, "already_joined", `${friend.name} already has another account on SlashIt`);
 
     if (!earlier && (await tx.$count(friendRequests, and(eq(friendRequests.fromId, me.id), gt(friendRequests.createdAt, new Date(now.getTime() - DAY))))) >= MOST)

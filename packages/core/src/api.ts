@@ -163,7 +163,11 @@ export type Me = {
   username: string | null;
   upiId: string | null;
   photo: string | null;
+  /** They asked to delete their account, and it goes then at the latest. An older server does not say. */
+  deletesAt?: string | null;
 };
+/** With whom I still have to settle up before my account can go. Above zero is what they owe me. Zero means that something between us waits for an answer. */
+export type Leaving = { open: { key: FriendKey; name: string; paise: number }[] };
 /** Someone new, or from before all of this was needed, fills in these and then picks a username before anything else. */
 export const hasProfile = (me: Me) => Boolean(me.name && me.phone && me.upiId);
 /** A phone that kept its user from before there were usernames has none at all, not null. It asks once the server has said that one is missing, so the app still opens without internet. */
@@ -345,7 +349,7 @@ export type HistoryItem = {
 export type History = { name: string; netPaise: number; list: HistoryItem[] };
 /** Someone says that a share is paid, and the other side has not confirmed it yet. */
 export type Claim = { group?: boolean; /** When it counts as paid without an answer. Null when it waits for one, however long that takes. */ until: string | null; /** "you", or their name. */ by: string; /** It waits for my answer. */ forMe: boolean };
-export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; items: BalanceItem[]; /** What is asked between you two right now. It is only there when you can ask each other. */ loans?: LoanRequest[] };
+export type FriendDetail = Omit<Friend, "openCount" | "lastPaidAt"> & { upiId: string | null; /** False for someone who is not a friend any more. What was split with them is still there. */ connected: boolean; /** They deleted their account. What they still owe stays here. */ gone?: true; items: BalanceItem[]; /** What is asked between you two right now. It is only there when you can ask each other. */ loans?: LoanRequest[] };
 
 /** What keeps me from changing my username. */
 export type UsernameHeld = { /** Shares that have to be paid first. */ open: number; /** When it has been the same for long enough, if that is still to come. */ from: string | null };

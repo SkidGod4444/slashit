@@ -1,5 +1,5 @@
 import { formatRupees, titleOf, type Claim, type Loan, type Me } from "@slashit/core";
-import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { logged } from "./history";
@@ -23,11 +23,14 @@ export const claimOf = (me: Me, share: Marks, name: string | null, mine = true):
 /** What makes a payment a loan, if it is one. */
 export const loanOf = ({ dueOn, adjusts }: Pick<typeof payments.$inferSelect, "dueOn" | "adjusts">): { loan?: Loan } => (dueOn ? { loan: { dueOn, adjusts } } : {});
 
+/** The account of whoever this is, as long as they have one. */
+const still = (id: SQLWrapper) => sql<string | null>`(SELECT a.id FROM users a WHERE a.id = ${id} AND a.deleted_at IS NULL)`;
+
 /** Holds these shares until the transaction is over. Always in the same order, so that two who mark the same ones do not wait for each other. */
 const hold = async (tx: Db, me: Me, ids: string[]) =>
   (
     await tx
-      .select({ share: shares, friendId: people.accountId, payerId: payments.payerId, note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, paidAt: payments.paidAt })
+      .select({ share: shares, friendId: people.accountId, payerId: payments.payerId, friend: still(people.accountId), payer: still(payments.payerId), note: payments.note, payee: payments.payee, given: payments.given, dueOn: payments.dueOn, paidAt: payments.paidAt })
       .from(shares)
       .innerJoin(payments, eq(payments.id, shares.paymentId))
       .innerJoin(people, eq(people.id, shares.personId))
@@ -36,7 +39,7 @@ const hold = async (tx: Db, me: Me, ids: string[]) =>
       .for("update", { of: shares })
   )
     .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime())
-    .map((row) => ({ ...row, share: { ...row.share, amountPaise: row.share.amountPaise - row.share.groupPaidPaise }, /** The account on the other side, if there is one. */ other: row.payerId === me.id ? row.friendId : row.payerId, fromOther: row.share.claimedAt !== null && row.share.claimedBy !== me.id }));
+    .map((row) => ({ ...row, share: { ...row.share, amountPaise: row.share.amountPaise - row.share.groupPaidPaise }, /** The account on the other side, if there is one. */ other: row.payerId === me.id ? row.friend : row.friendId === me.id ? row.payer : (row.payer ?? row.friend), fromOther: row.share.claimedAt !== null && row.share.claimedBy !== me.id }));
 type Held = Awaited<ReturnType<typeof hold>>[number];
 
 const idsOf = (rows: Held[]) => rows.map((row) => row.share.id);

@@ -34,13 +34,16 @@ export const mail = (phone: string) => `n${phone.replace(/\D/g, "").slice(-10)}@
 export function fakeClerk() {
   const signedIn = new Map<string, { clerkId: string; sessionId: string }>();
   const emails = new Map<string, string>();
-  const state = { down: false, asked: 0 };
+  const state = { down: false, asked: 0, /** It knows who people are, but does not delete them for now. */ keeps: false };
+  const removed: string[] = [];
   const accounts: Accounts = {
     check: async (token) => (state.down ? Promise.reject(new Error("down")) : (signedIn.get(token) ?? null)),
     emailOf: async (clerkId) => {
       state.asked++;
       return state.down ? Promise.reject(new Error("down")) : emails.get(clerkId)!;
     },
+    // As at Clerk, a token that was given out before goes on working for a while.
+    remove: async (clerkId) => (state.down || state.keeps ? Promise.reject(new Error("down")) : removed.push(clerkId)),
   };
   /** Returns a token for a new session. */
   const enter = (email: string, clerkId = `user_${email}`) => {
@@ -49,7 +52,7 @@ export function fakeClerk() {
     emails.set(clerkId, email);
     return token;
   };
-  return { accounts, state, enter };
+  return { accounts, state, enter, /** Whoever was deleted there. */ removed };
 }
 
 /** Stands in for the storage of pictures. */
@@ -109,9 +112,10 @@ export async function setup() {
   const reset = async () => {
     clock.now = new Date("2026-12-30T12:00:00Z");
     Object.assign(phones, { sent: [], gone: [], missed: [], down: false });
-    Object.assign(clerk.state, { down: false, asked: 0 });
+    Object.assign(clerk.state, { down: false, asked: 0, keeps: false });
     Object.assign(storage.state, { down: false, meanwhile: async () => {} });
     storage.kept.clear();
+    clerk.removed.length = 0;
     log.length = 0;
     // Not TRUNCATE, which locks whole tables and gets in the way of notices still being sent from the last test.
     for (const table of tables.toReversed()) await db.delete(table);

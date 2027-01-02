@@ -1,5 +1,5 @@
 import { formatPhone, type Me, type Person } from "@slashit/core";
-import { and, desc, eq, exists, inArray, isNotNull, isNull, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, isNull, max, ne, notExists, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
@@ -9,8 +9,8 @@ import { friendRequests, groupMembers, history, loanRequests, notices, payments,
 // A friend is linked to an account by its proved email address, because that account said yes to a friend request, or because
 // the two people share a group or a payment. Numbers are only what people say they are, so an equal number never links anyone.
 
-/** Whether a friend is linked to an account. */
-export const joined = sql<boolean>`${people.accountId} IS NOT NULL`;
+/** Whether a friend is linked to an account that is still there. */
+export const joined = sql<boolean>`EXISTS (SELECT 1 FROM users a WHERE a.id = ${people.accountId} AND a.deleted_at IS NULL)`;
 /** Of their account, or of the one that was asked and has not said yes. */
 export const username = sql<string | null>`(SELECT u.username FROM users u WHERE u.id = COALESCE(people.account_id, (SELECT r.to_id FROM friend_requests r WHERE r.person_id = people.id)))`;
 /** Of their account, once they have me on their list too or are in a group with me. Adding someone does not ask them, so it alone does not show their picture. */
@@ -18,6 +18,10 @@ export const photo = sql<string | null>`(SELECT u.photo FROM users u WHERE u.id 
   EXISTS (SELECT 1 FROM people back WHERE back.owner_id = u.id AND back.account_id = people.owner_id AND back.removed_at IS NULL)
   OR EXISTS (SELECT 1 FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id WHERE mine.user_id = people.owner_id AND theirs.user_id = u.id)))`;
 export const person = { id: people.id, userId: people.accountId, name: people.name, username, phone: people.phone, email: people.email, joined };
+
+/** What this account is called. Of one that is deleted nobody knows any more who it was, apart from those who had them on their list. */
+export const called = (me: { id: string }, user: { id: SQLWrapper; name: SQLWrapper; deletedAt: SQLWrapper }) =>
+  sql<string>`COALESCE((SELECT p.name FROM people p WHERE ${user.deletedAt} IS NOT NULL AND p.owner_id = ${me.id} AND p.account_id = ${user.id}), ${user.name})`;
 
 /** What a user is called by someone who may have them on their own list. */
 export const nameOf = (known: string | null | undefined, user: { name: string; phone: string | null }) => known || user.name || (user.phone ? formatPhone(user.phone) : "Someone");
@@ -83,7 +87,7 @@ async function link(tx: Db, ownerId: string, id: string, accountId: string): Pro
 }
 
 /** Friends who are in no payment. */
-const unused = (tx: Db) => notExists(tx.select({ id: shares.id }).from(shares).where(eq(shares.personId, people.id)));
+export const unused = (tx: Db) => notExists(tx.select({ id: shares.id }).from(shares).where(eq(shares.personId, people.id)));
 
 /**
  * Ends a friendship on both lists, once nothing is left to pay between the two. `account` is the other side, if they have one,
@@ -117,11 +121,13 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
   refuseMyself(me, input, null);
   return db.transaction(async (tx) => {
     await holdLists(tx, me.id);
-    const [old] = await tx.select({ email: people.email, accountId: people.accountId, proved: users.email }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
+    const [old] = await tx.select({ email: people.email, accountId: people.accountId, proved: users.email, deletedAt: users.deletedAt }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
     if (!old) throw notFound();
     // Another address means another account, or none if it was the old address that linked them.
     const accountId = input.email === old.email ? old.accountId : ((await accountWith(tx, input.email)) ?? (old.email && old.email === old.proved ? null : old.accountId));
     if (accountId !== old.accountId) {
+      // Whoever comes back with a new account starts empty. Old bills must not turn up there, or count twice.
+      if (old.deletedAt) throw new HttpError(409, "account_gone", "This friend deleted their account. Add them as a new friend");
       const linked = await tx.select({ held: shares.heldPaise, paid: shares.groupPaidPaise, credit: payments.groupCredit })
         .from(shares).innerJoin(payments, eq(payments.id, shares.paymentId))
         .where(eq(shares.personId, id)).orderBy(shares.id).for("update", { of: shares });

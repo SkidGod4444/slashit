@@ -209,7 +209,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
         </Card>
       ) : null}
       {closed.length ? <Card title="Paid">{closed.map(row)}</Card> : null}
-      {reminds || friend.personId || friend.connected ? (
+      {reminds || friend.personId || friend.connected || friend.gone ? (
         <Card error={open.length ? null : error}>
           {reminds ? (
             <ToggleRow
@@ -227,10 +227,11 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
               }}
             />
           ) : null}
-          {friend.joined || !friend.personId ? null : (
+          {friend.gone ? <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Deleted their account" text={all.length ? "What they owe you stays here" : undefined} /> : null}
+          {friend.joined || friend.gone || !friend.personId ? null : (
             <ListRow start={<StartBadge icon="friend" size={ROW_BADGE} />} title={friend.username ? `Request sent to @${friend.username}` : "Find them on SlashIt"} text={friend.username ? "Waiting for them. Wrong person? Tap here" : "By their name or username"} color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { personId: friend.personId!, name } })} />
           )}
-          {friend.personId ? (
+          {friend.personId && !friend.gone ? (
             <ListRow
               start={
                 <LineBadge size={ROW_BADGE}>

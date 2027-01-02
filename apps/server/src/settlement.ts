@@ -104,7 +104,7 @@ async function clearLoops(tx: Db, debts: GroupDebt[], now: Date): Promise<Cover[
 
 const getSent = async (tx: Db, groupId: string, id: string) => (await tx.select().from(groupTransfers).where(and(eq(groupTransfers.id, id), eq(groupTransfers.groupId, groupId))))[0];
 /** It leaves every share as it was. The question about it goes away with it. */
-async function letGo(tx: Db, actorId: string | null, sent: Sent, now: Date) {
+export async function letGo(tx: Db, actorId: string | null, sent: Sent, now: Date) {
   await change(tx, actorId, now, sent.covers, -1, false);
   await tx.delete(groupTransfers).where(eq(groupTransfers.id, sent.id));
 }

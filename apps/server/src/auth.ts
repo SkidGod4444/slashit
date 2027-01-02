@@ -1,7 +1,7 @@
 import type { Me } from "@slashit/core";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db";
-import { HttpError } from "./errors";
+import { HttpError, signedOut } from "./errors";
 import { replacePicture, type Files } from "./files";
 import { linkFriends } from "./people";
 import { users } from "./schema";
@@ -12,11 +12,13 @@ export type Accounts = {
   check: (token: string) => Promise<SignedIn | null>;
   /** The address that this account has proved, in small letters. */
   emailOf: (clerkId: string) => Promise<string>;
+  /** Deletes this account there, and ends its sessions. One that is gone already is fine too. */
+  remove: (clerkId: string) => Promise<unknown>;
 };
 type SignedIn = { clerkId: string; sessionId: string };
 
 /** What people get to see of their own account. Only those from before Clerk have no address, and nobody can sign in to them. */
-const me = { id: users.id, email: sql<string>`${users.email}`, phone: users.phone, name: users.name, username: users.username, upiId: users.upiId, photo: users.photo };
+const me = { id: users.id, email: sql<string>`${users.email}`, phone: users.phone, name: users.name, username: users.username, upiId: users.upiId, photo: users.photo, deletesAt: sql<string | null>`${users.deletesAt}`.mapWith((at: string) => new Date(at).toISOString()) };
 
 const noAnswer = (error: unknown): never => {
   console.error("Clerk gave no answer:", error instanceof Error ? error.message : error);
@@ -25,11 +27,13 @@ const noAnswer = (error: unknown): never => {
 
 /** Whoever sends this token. Their account here is made the first time they come. */
 export async function findUser(db: Db, accounts: Accounts, token: string): Promise<{ me: Me; sessionId: string } | null> {
-  const found = await accounts.check(token).catch(noAnswer);
-  if (!found) return null;
-  const { clerkId, sessionId } = found;
-  const [known] = await db.select(me).from(users).where(eq(users.clerkId, clerkId));
-  return { me: known ?? (await welcome(db, clerkId, await accounts.emailOf(clerkId).catch(noAnswer))), sessionId };
+  const signedIn = await accounts.check(token).catch(noAnswer);
+  if (!signedIn) return null;
+  const { clerkId, sessionId } = signedIn;
+  const [found] = await db.select({ me, deletedAt: users.deletedAt }).from(users).where(eq(users.clerkId, clerkId));
+  // A token works for a moment longer than the account, and must not make a new one.
+  if (found?.deletedAt) return null;
+  return { me: found?.me ?? (await welcome(db, clerkId, await accounts.emailOf(clerkId).catch(noAnswer))), sessionId };
 }
 
 /** The proved address says whose account it is. Clerk gives the same person another id in its test and its real version, and after an account there was made again. */
@@ -44,8 +48,9 @@ async function welcome(db: Db, clerkId: string, email: string): Promise<Me> {
 }
 
 export async function updateProfile(db: Db, { id }: Me, profile: { name: string; phone: string | null; upiId: string | null } | { photo: string | null } | { username: string; usernameAt: Date }): Promise<Me> {
-  const [user] = await db.update(users).set({ ...profile, updatedAt: sql`now()` }).where(eq(users.id, id)).returning(me);
-  return user!;
+  const [user] = await db.update(users).set({ ...profile, updatedAt: sql`now()` }).where(and(eq(users.id, id), isNull(users.deletedAt))).returning(me);
+  if (!user) throw signedOut();
+  return user;
 }
 
 /** Without bytes they have no picture any more. */

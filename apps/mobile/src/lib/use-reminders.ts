@@ -9,7 +9,7 @@ import { loadSecret, saveSecret } from "./storage";
 
 type Preferences = { enabled: boolean; muted: string[] };
 const defaults: Preferences = { enabled: true, muted: [] };
-const storageKey = (id: string) => `repayments.${id}`;
+export const remindersKey = (id: string) => `repayments.${id}`;
 /** A browser cannot show anything later. */
 const ABLE = Platform.OS !== "web";
 
@@ -93,7 +93,7 @@ export function useReminders(id: string | null, changes: number) {
     if (!id) return void write("", []);
     const state: NonNullable<typeof current.current> = { owner: id };
     current.current = state;
-    void loadSecret(storageKey(id))
+    void loadSecret(remindersKey(id))
       .then((value) => {
         if (current.current !== state) return;
         state.prefs = value ? JSON.parse(value) : defaults;
@@ -117,7 +117,7 @@ export function useReminders(id: string | null, changes: number) {
   async function save(next: Preferences) {
     const state = current.current;
     if (!id || state?.owner !== id) return;
-    await saveSecret(storageKey(id), JSON.stringify(next));
+    await saveSecret(remindersKey(id), JSON.stringify(next));
     if (current.current !== state) return;
     state.prefs = next;
     setPrefs(next);

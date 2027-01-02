@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type Answered, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, type LoanInput, type LoanRequest, MAX_PICTURE_BYTES, Me, type MonthlyAnswer, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
+import { CONFIRMS, type Activity, type Answered, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, Leaving, type LoanInput, type LoanRequest, MAX_PICTURE_BYTES, Me, type MonthlyAnswer, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 import { reach, type Answer } from "./reach";
@@ -92,6 +92,11 @@ export const api = {
   me: () => call<Me>("GET", "/me"),
   updateMe: (profile: ProfileInput) => call<Me>("PATCH", "/me", profile),
   savePhoto: (uri: string) => upload<Me>("/me/photo", uri),
+  /** With whom something is still open before my account can go. */
+  leaving: () => call<Leaving>("GET", "/me/leaving"),
+  /** It is gone at once, or says when it goes. */
+  deleteMe: () => call<{ deletesAt: string | null }>("DELETE", "/me"),
+  keepMe: () => call<Me>("POST", "/me/keep"),
   removePhoto: () => call<Me>("DELETE", "/me/photo"),
   people: () => call<Person[]>("GET", "/people"),
   addPerson: (person: NewPersonInput) => call<Person>("POST", "/people", person),

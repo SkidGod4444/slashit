@@ -34,6 +34,10 @@ export const users = pgTable(
     notifySplits: boolean("notify_splits").notNull().default(true),
     notifyPaid: boolean("notify_paid").notNull().default(true),
     notifyFriends: boolean("notify_friends").notNull().default(true),
+    /** They asked to delete their account while money was still open. It goes then at the latest, and sooner once they have settled up. */
+    deletesAt: time("deletes_at"),
+    /** The account is gone. The row stays, without anything about the person, because the bills of their friends hang on it. */
+    deletedAt: time("deleted_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

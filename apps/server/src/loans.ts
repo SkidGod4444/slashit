@@ -24,7 +24,7 @@ type Someone = { id: string; name: string };
 
 const ago = (now: Date, days: number) => new Date(now.getTime() - days * DAY);
 /** The day it is in India. The server's own clock is hours behind, so there it could still be yesterday. */
-const today = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+export const today = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const over = () => new HttpError(404, "no_question", "This was answered already");
 const backBy = (day: string, now: Date) => `Give it back by ${sayDay(day, today(now))}`;
 const someone = async (tx: Db, id: string): Promise<Someone> => (await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, id)))[0]!;

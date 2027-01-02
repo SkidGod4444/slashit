@@ -147,6 +147,24 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - All of the payments change, or none. If someone pays in the meantime, the app says so and shows what is left.
   - The server works this out each time from when people joined and when payments were saved, so nothing about it is stored (`apps/server/src/earlier.ts`).
 
+### Deleting your account
+
+"Delete account" in Settings opens a page that says what goes and what stays, before anything happens. The owner decided these rules on 2027-01-02. They are in `apps/server/src/deletion.ts`.
+
+- **With nothing open it goes at once.** What is adjusted in full is not open, as everywhere. What whoever gets the money says is paid counts as paid here. A friend without an account holds nobody.
+- **Otherwise everyone gets 7 days to settle up.** The friends with whom something is open hear about it at the start. It goes as soon as everything is settled, and after 7 days in any case. Until then "Keep my account" stops it.
+- **After 7 days, what friends owe them ends,** because only the one who gets money can let go of it, and nobody is left who could confirm it. **What they owe stays** on the friend's list, under the name that the friend has for them. The friend can end it alone by marking it as paid.
+  - When the two owe each other, only what is left after adjusting counts. If the friend would get money, every share stays as it was, so that exactly the same is left. If not, all of them end together.
+  - A loan that bills don't change is looked at by itself, as everywhere.
+  - A group repayment that waits for an answer counts for nothing, as after 7 days without one.
+- **What goes:** name, photo, number, UPI ID, email, username, phones, telemetry, notifications, links to pay, requests, and their own list of friends. Bills that nobody else has a part in go too, unless there is a payment picture or a reading.
+- **What stays:** the bills that friends are in, with their history, because they are the friend's too. Others in a group who had them on no list read "Deleted account". **Payment pictures and what was read in them stay** to learn from (the owner's decision). The page says so before anyone deletes, and that a picture deleted in its split before is gone for good.
+- **Groups they made** go to whoever has been in them the longest, who hears about it. One without anyone else goes.
+- **The row in `users` stays, emptied,** with `deleted_at`. Bills, history and what is adjusted hang on it, so a cascade would take the friend's money away. `joined` is false for a friend whose account is gone, and nothing is asked of them or sent to them.
+- **Coming back** with the same address makes a new, empty account. Old bills never move to it. A friend adds it as a new friend.
+- **Clerk** is told after everything is saved. If it does not answer, it is asked again later. The number that Clerk gave them stays in the row until then, and for 10 minutes at least, so that a token from before cannot make a new account.
+- **Our own copies of the database** still have the account until they are deleted too ([docs/releasing.md](releasing.md)).
+
 ### Fewer payments
 
 - Groups of three or more can opt in. Everyone must agree, including anyone who joins later. Members then see the same list of transfers and can open “How it adds up” to see the shares and each person's total. Only the person sending a transfer gets its recipient's UPI ID in the plan.
@@ -568,7 +586,7 @@ The text reader is a local module because the existing community packages have n
 
 | Table | Fields |
 |---|---|
-| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends |
+| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends, deletes_at (asked to delete it, and it goes then at the latest), deleted_at (gone, and everything else in the row is empty) |
 | people | id, owner_id, name, phone, email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |
@@ -634,6 +652,7 @@ The text reader is a local module because the existing community packages have n
 - **Repayments too:** when someone marks a debt as paid from a screenshot, the picture goes into the same bucket. Its row in `repayments` has what the phone read and what the question said: the amount, the name, and whether the money was paid or received. That was confirmed by hand, so it counts as checked.
 - **Not kept:** pictures of splits that were never saved, and what the phone reads in a picture that is added to a payment later. That one can still be read again from the picture.
 - **Leaving the app is not deleting.** 30 days after everything is paid, the payer does not see the screenshot any more. The file and the row stay for training, and nothing removes them by itself. The app, the website and the README say so. The owner decided that on 2026-12-30.
+- **Deleting an account keeps them too.** The pictures and the rows stay when someone deletes their account, and the app says so on that page before it happens. The owner decided that on 2027-01-02. Get legal advice on this too, as the last point here says.
 - **Deleting wins.** Deleting the picture of a payment, also one that has left the app, or deleting the payment, deletes the picture and the row. The screenshot of a repayment is shown nowhere in the app, so it cannot be deleted there. Settings, the website and the README say so. Nobody gets the row through the app. It never goes to Expo.
 - The app says this where a picture is shared, checked and shown, and in Settings under "Payment pictures", in short on the row and all of it with a tap.
 - **Before a store release:** pictures hold names, UPI IDs and parts of account numbers, also of people who do not use SlashIt. Using them for training has to be in the privacy policy and the store forms, and India's data protection law may ask for a clear yes from each person. Get advice on that first.
