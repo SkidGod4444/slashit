@@ -60,7 +60,7 @@ You should know this before you use the app:
 - **Details of your phone**, such as model, battery, network type and app version, are saved when you open the app, and deleted after 90 days. Crashes, start-up times and each start of the app go to Expo.
 - **Never read:** your location, your other apps, and your contacts, apart from the one you pick.
 
-The full list is in the [design](docs/design.md#telemetry-and-crashes).
+[The privacy page](https://slashit.saidev.codes/privacy) says all of it for the people who use the app, with the companies that help to run it. The full list of phone details is in the [design](docs/design.md#telemetry-and-crashes).
 
 ## What is in here
 

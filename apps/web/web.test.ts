@@ -35,6 +35,19 @@ test("each link has a picture of its own that WhatsApp can show", async () => {
   }
 });
 
+test("the privacy page opens under its short address, and says where to ask without an address of anyone", async () => {
+  expect(rewrites.find(({ source }) => source === "/privacy")?.destination).toBe("/privacy.html");
+  expect(pageFor("/privacy/")).toBeUndefined();
+  const privacy = await page("privacy.html").text();
+  expect(privacy).toContain(`<link rel="canonical" href="${SITE}/privacy">`);
+  expect(privacy).not.toContain("noindex");
+  expect(privacy).toContain('href="https://github.com/SkidGod4444/slashit/issues"');
+  expect(privacy).not.toMatch(/mailto:|[\w.]+@[\w.]+\.\w+/);
+  for (const company of ["Neon", "Clerk", "Google", "Expo", "Vercel", "GitHub"]) expect(privacy).toContain(`<dt>${company}</dt>`);
+  expect(await page("index.html").text()).toContain('href="/privacy"');
+  expect(await page("sitemap.xml").text()).toContain(`<loc>${SITE}/privacy</loc>`);
+});
+
 test("search engines find the home page, and never a link that was sent to someone", async () => {
   const home = await page("index.html").text();
   expect(home).toContain(`<link rel="canonical" href="${SITE}/">`);

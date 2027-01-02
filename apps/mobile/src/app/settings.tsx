@@ -7,7 +7,7 @@ import { StyleSheet, View } from "react-native";
 import { Card, ListRow, ToggleRow } from "../components/card";
 import { Face } from "../components/faces";
 import { GroupCover, IconBadge, LineBadge, ROW_BADGE, StartBadge } from "../components/group-look";
-import { Person, Phone, Picture, Snowflake } from "../components/icons";
+import { Person, Phone, Picture, Search, Snowflake } from "../components/icons";
 import { Press } from "../components/motion";
 import { Page } from "../components/screen";
 import { Text } from "../components/text";
@@ -20,6 +20,7 @@ import { formatDateTime, formatDay } from "../lib/format";
 import { useNotices } from "../lib/notices";
 import { askFor } from "../lib/permissions";
 import { isCold } from "../lib/cold";
+import { openPrivacy } from "../lib/privacy";
 import { pushPermission, type PushState } from "../lib/push";
 import { setWinter, useWinter } from "../lib/season";
 import { useMe, useSession } from "../lib/session";
@@ -76,6 +77,7 @@ export default function Settings() {
       <Card title="What SlashIt keeps">
         <ListRow start={<LineBadge size={ROW_BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="To learn from. Friends never see them." opens onPress={() => tell("Payment pictures", PICTURES)} />
         <ListRow start={<LineBadge size={ROW_BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="This phone" text="To fix problems. Never your payments." opens onPress={() => tell("This phone", PHONE)} />
+        <ListRow start={<LineBadge size={ROW_BADGE}><Search color={colors.onAccent} /></LineBadge>} title="Privacy" text="What we keep, and who sees it" opens onPress={() => void openPrivacy()} />
       </Card>
       <Card title="SlashIt">
         {isCold() ? <ToggleRow start={<LineBadge size={ROW_BADGE}><Snowflake color={colors.onAccent} /></LineBadge>} title="Winter theme" text="Push the snow off the cards" value={winter} onChange={setWinter} /> : null}

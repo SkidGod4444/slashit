@@ -7,6 +7,7 @@ import { Mark } from "../components/home-bar";
 import { Intro } from "../components/intro";
 import { Page } from "../components/screen";
 import { useEmailCode } from "../lib/clerk";
+import { openPrivacy } from "../lib/privacy";
 import { useAction } from "../lib/use-action";
 
 export default function SignIn() {
@@ -29,6 +30,7 @@ export default function SignIn() {
       <Card error={error}>
         <TextRow label="Email" placeholder="name@example.com" keyboardType="email-address" autoComplete="email" autoCapitalize="none" autoCorrect={false} autoFocus submitBehavior="submit" onChangeText={setText} onSubmitEditing={send} />
       </Card>
+      <Action label="What SlashIt keeps about you" variant="text" onPress={() => void openPrivacy()} />
     </Page>
   );
 }
