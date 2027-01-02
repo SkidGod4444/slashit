@@ -38,6 +38,8 @@ export const users = pgTable(
     deletesAt: time("deletes_at"),
     /** The account is gone. The row stays, without anything about the person, because the bills of their friends hang on it. */
     deletedAt: time("deleted_at"),
+    /** Only on a deleted account, and only as long as it owes something: what its address turns into with the server's key. The address cannot be read from it, but whoever proves it again gets their debts back. */
+    returnMark: text("return_mark"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

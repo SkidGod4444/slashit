@@ -82,7 +82,7 @@ describe("with nothing open", () => {
     expect(await list(rahul)).toHaveLength(told);
   });
 
-  test("whoever comes back with the same address starts empty, and is a new friend", async () => {
+  test("whoever owed nothing and comes back with the same address starts empty, and is a new friend", async () => {
     const { his, hers } = await both();
     await settled(asha, await split(asha, his, 24000));
     await remove(asha);
@@ -199,20 +199,20 @@ describe("with money open", () => {
     }
   });
 
-  test("a new account of the same person does not get what the old one owed", async () => {
+  test("a new account with another address does not get what the old one owed", async () => {
     const { hers } = await both();
     await split(rahul, hers, 5000);
     await remove(asha);
     later(7 * DAY);
     await rahul.call("GET", "/me");
-    const again = t.clerk.enter(mail(numbers.asha), "user_new");
+    const again = t.clerk.enter("other@example.com");
     await t.call("PATCH", "/me", { name: "Asha", phone: numbers.asha, upiId: "asha@bank" }, again);
     await t.call("PUT", "/me/username", { username: "asha" }, again);
     expect((await rahul.callNew("GET", `/balances/p_${hers.id}`)).body).toMatchObject({ gone: true, connected: true, netPaise: 5000 });
-    expect(await rahul.call("PATCH", `/people/${hers.id}`, { name: "Asha from work", phone: null, email: mail(numbers.asha) })).toMatchObject({ status: 409, body: { error: "account_gone" } });
+    expect(await rahul.call("PATCH", `/people/${hers.id}`, { name: "Asha from work", phone: null, email: "other@example.com" })).toMatchObject({ status: 409, body: { error: "account_gone" } });
     expect(await rahul.call("POST", "/people/by-username", { username: "asha", personId: hers.id })).toMatchObject({ status: 409, body: { error: "account_gone" } });
     expect((await rahul.call("PATCH", `/people/${hers.id}`, { name: "Old Asha", phone: null, email: null })).body).toMatchObject({ name: "Old Asha", joined: false });
-    const friend = await addFriend(rahul, "Asha", numbers.asha);
+    const friend = (await rahul.call("POST", "/people", { name: "Asha", email: "other@example.com" })).body;
     expect(friend).toMatchObject({ joined: true });
     expect(friend.id).not.toBe(hers.id);
     expect((await t.call("GET", "/activity", undefined, again)).body).toEqual([]);
@@ -221,6 +221,72 @@ describe("with money open", () => {
   test("a friend without an account holds nobody", async () => {
     await split(asha, await addFriend(asha, "Uncle"), 24000);
     expect((await remove(asha)).body).toEqual({ deletesAt: null });
+  });
+});
+
+describe("coming back with the same address", () => {
+  const leave = async () => {
+    await remove(asha);
+    later(7 * DAY);
+    await rahul.call("GET", "/me");
+    expect((await row(asha)).deletedAt).not.toBeNull();
+  };
+  const enter = async (): Promise<Client> => {
+    const token = t.clerk.enter(mail(numbers.asha), `user_${randomUUID()}`);
+    // The app sends several requests at once.
+    const replies = await Promise.all(["/me", "/balances", "/notices", "/me"].map((path) => t.call("GET", path, undefined, token)));
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
+    return { me: replies[0]!.body, call: (method, path, data) => t.call(method, path, data, token), callNew: (method, path, data) => t.call(method, path, data, token, true) };
+  };
+
+  test("what they still owe is there again for both, and nothing that they had filled in", async () => {
+    const { his, hers } = await both();
+    await split(asha, his, 30000);
+    const lent = await split(rahul, hers, 50000);
+    await leave();
+    const mark = (await row(asha)).returnMark!;
+    expect(mark).toHaveLength(64);
+    expect(JSON.stringify({ ...(await row(asha)), clerkId: null })).not.toContain(mail(numbers.asha));
+
+    const back = await enter();
+    expect(back.me).toMatchObject({ id: asha.me.id, name: "", phone: null, upiId: null, username: null, photo: null, deletesAt: null });
+    expect(await row(asha)).toMatchObject({ returnMark: null, deletedAt: null });
+    await back.call("PATCH", "/me", { name: "Asha", phone: numbers.asha, upiId: "asha@bank" });
+    expect(await home(back)).toMatchObject([{ name: "Rahul", netPaise: -20000, joined: true }]);
+    const [mine] = await home(rahul);
+    expect(mine).toMatchObject({ key: `p_${hers.id}`, name: "Asha from work", netPaise: 20000, joined: true });
+    expect((await rahul.callNew("GET", `/balances/${mine!.key}`)).body.gone).toBeUndefined();
+    expect((await list(rahul)).filter((one) => "friend" in one)).toMatchObject([{ title: "Asha from work is back on SlashIt", text: "They see again that they owe you ₹200" }]);
+    // It can be paid and confirmed as always.
+    await back.callNew("POST", `/balances/${(await home(back))[0]!.key}/settle`);
+    expect((await rahul.callNew("GET", `/payments/${lent.id}`)).body.shares[0]).toMatchObject({ settledAt: null, claim: { forMe: true } });
+    expect((await rahul.callNew("POST", `/balances/p_${hers.id}/answer`, { yes: true })).status).toBe(200);
+    expect(await home(back)).toMatchObject([{ netPaise: 0, openCount: 0 }]);
+  });
+
+  test("once the friend has let go of it, there is nothing to come back to", async () => {
+    const { hers } = await both();
+    const cab = await split(rahul, hers, 5000);
+    await leave();
+    await paid(rahul, cab);
+    later(11 * 60_000);
+    await rahul.call("GET", "/me");
+    expect((await row(asha)).returnMark).toBeNull();
+    const back = await enter();
+    expect(back.me.id).not.toBe(asha.me.id);
+    expect((await back.call("GET", "/activity")).body).toEqual([]);
+  });
+
+  test("a friend who added them again in the meantime has them once, with both debts", async () => {
+    const { hers } = await both();
+    await split(rahul, hers, 5000);
+    await leave();
+    const again = await addFriend(rahul, "Asha again", numbers.asha);
+    expect(again).toMatchObject({ joined: false });
+    await split(rahul, again, 3000);
+    const back = await enter();
+    expect(await home(rahul)).toMatchObject([{ key: `p_${again.id}`, name: "Asha again", netPaise: 8000, joined: true }]);
+    expect(await home(back)).toMatchObject([{ netPaise: -8000 }]);
   });
 });
 

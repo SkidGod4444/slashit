@@ -60,7 +60,7 @@ function Ready({ open }: Leaving) {
         <Intro picture={<LineBadge alert size={PAGE_BADGE}><Bin color={colors.onAccent} /></LineBadge>} title={open.length ? "Settle up first" : "Delete your account"} text={open.length ? "You and your friends get 7 days. Then it goes anyway." : "It goes right away, for good."} />
       )}
       {open.length ? (
-        <Card title="Still open" marked help="After 7 days, what they owe you ends. What you owe stays on their list.">
+        <Card title="Still open" marked help="After 7 days, what they owe you ends. What you owe stays.">
           {open.map(({ key, name, paise }) => (
             <ListRow key={key} face={{ name }} title={name} text={paise ? (paise > 0 ? "owes you" : "you owe") : "something waits for an answer"} value={paise ? formatRupees(Math.abs(paise)) : undefined} valueColor={paise > 0 ? colors.accent : colors.owe} opens onPress={() => router.push({ pathname: "/friend/[key]", params: { key } })} />
           ))}
@@ -71,6 +71,7 @@ function Ready({ open }: Leaving) {
         <ListRow start={<StartBadge icon="people" size={ROW_BADGE} />} title="You in your groups" text="Someone else looks after those you made" />
       </Card>
       <Card title="What stays">
+        {open.some((one) => one.paise < 0) ? <ListRow start={<StartBadge icon="coin" size={ROW_BADGE} />} title="What you owe" text="Sign up again with this email, and it's back" /> : null}
         <ListRow start={<StartBadge icon="cart" size={ROW_BADGE} />} title="Bills with friends" text="Under the name they have for you" />
         <ListRow start={<LineBadge size={ROW_BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="SlashIt keeps them to learn from. Delete them in your splits first if you don't want that." opens onPress={() => tell("Payment pictures", PICTURES)} />
       </Card>

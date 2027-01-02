@@ -1,5 +1,5 @@
 {
-  "id": "41df530c-8ca9-4b40-b51a-5601a73e0d82",
+  "id": "48943e4d-c1d1-48cf-a7c2-96ffc7843827",
   "prevId": "fbe2985c-1365-40e0-850e-67b150f257c1",
   "version": "7",
   "dialect": "postgresql",
@@ -2528,6 +2528,12 @@
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "return_mark": {
+          "name": "return_mark",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

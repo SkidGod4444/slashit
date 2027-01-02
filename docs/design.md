@@ -161,7 +161,10 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
 - **What stays:** the bills that friends are in, with their history, because they are the friend's too. Others in a group who had them on no list read "Deleted account". **Payment pictures and what was read in them stay** to learn from (the owner's decision). The page says so before anyone deletes, and that a picture deleted in its split before is gone for good.
 - **Groups they made** go to whoever has been in them the longest, who hears about it. One without anyone else goes.
 - **The row in `users` stays, emptied,** with `deleted_at`. Bills, history and what is adjusted hang on it, so a cascade would take the friend's money away. `joined` is false for a friend whose account is gone, and nothing is asked of them or sent to them.
-- **Coming back** with the same address makes a new, empty account. Old bills never move to it. A friend adds it as a new friend.
+- **Leaving is no way out of a debt** (the owner's decision, 2027-01-02). Whoever still owes something and signs up again with the same email gets their account back, with every bill and what is adjusted as it was, because it is the same row. Their friends hear that they are back. What friends owed them has ended and stays ended, and they fill in their name, number and the rest again.
+  - To know the address again, the row keeps a mark of it (`return_mark`): an HMAC with the server's Clerk key, from which the address cannot be read. It is there only as long as something is owed, and goes within minutes once the friend lets go of the debt. With a new Clerk key, old marks fit nobody any more, and the person starts empty.
+  - If a friend added them again in the meantime, the two entries become one.
+- **Coming back in any other way** makes a new, empty account: when nothing is owed, or with another email. Old bills never move to it. A friend adds it as a new friend.
 - **Clerk** is told after everything is saved. If it does not answer, it is asked again later. The number that Clerk gave them stays in the row until then, and for 10 minutes at least, so that a token from before cannot make a new account.
 - **Our own copies of the database** still have the account until they are deleted too ([docs/releasing.md](releasing.md)).
 
@@ -587,7 +590,7 @@ The text reader is a local module because the existing community packages have n
 
 | Table | Fields |
 |---|---|
-| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends, deletes_at (asked to delete it, and it goes then at the latest), deleted_at (gone, and everything else in the row is empty) |
+| users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends, deletes_at (asked to delete it, and it goes then at the latest), deleted_at (gone, and everything else in the row is empty), return_mark (only while a deleted account owes something) |
 | people | id, owner_id, name, phone, email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |

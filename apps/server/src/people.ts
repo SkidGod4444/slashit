@@ -71,7 +71,7 @@ export async function keepPerson(tx: Db, me: { id: string }, input: Fields, user
 const findPerson = async (tx: Db, id: string): Promise<Person> => (await tx.select(person).from(people).where(eq(people.id, id)))[0]!;
 
 /** Links a friend to an account. There is nothing left to ask then, and if they were friends before, what was split at that time comes back to them. */
-async function link(tx: Db, ownerId: string, id: string, accountId: string): Promise<void> {
+export async function link(tx: Db, ownerId: string, id: string, accountId: string): Promise<void> {
   const [before] = await tx.select({ id: people.id }).from(people).where(and(eq(people.ownerId, ownerId), eq(people.accountId, accountId), isNotNull(people.removedAt)));
   if (before) {
     const both = tx.select({ id: shares.paymentId }).from(shares).where(eq(shares.personId, id));

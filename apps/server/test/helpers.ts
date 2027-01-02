@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { CONFIRMS, type Me, type NewPaymentInput, type Person } from "@slashit/core";
 import { Client as Postgres } from "pg";
 import type { Accounts } from "../src/auth";
@@ -44,6 +44,7 @@ export function fakeClerk() {
     },
     // As at Clerk, a token that was given out before goes on working for a while.
     remove: async (clerkId) => (state.down || state.keeps ? Promise.reject(new Error("down")) : removed.push(clerkId)),
+    mark: (email) => createHash("sha256").update(email).digest("hex"),
   };
   /** Returns a token for a new session. */
   const enter = (email: string, clerkId = `user_${email}`) => {

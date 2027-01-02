@@ -1,5 +1,5 @@
 import { formatRupees, sayDay, type Leaving, type Me } from "@slashit/core";
-import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, not, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Accounts } from "./auth";
 import { cutsOf, leftOf, sharesWith, type Debt } from "./cut";
@@ -11,7 +11,7 @@ import { closeGroup, dropMember } from "./leaving";
 import { today } from "./loans";
 import { friendsLeft, stopGroupRepeats } from "./monthly";
 import { leaveNotice } from "./notices";
-import { holdLists, nameOf, unused } from "./people";
+import { holdLists, keepPerson, link, nameOf, unused } from "./people";
 import { devices, friendRequests, groupMembers, groups, groupTransfers, loanRequests, monthlySplits, notices, payLinks, payments, people, readings, shares, telemetry, users } from "./schema";
 import { letGo } from "./settlement";
 import { ANSWER_DAYS, UNCLAIMED } from "./shares";
@@ -20,6 +20,7 @@ import { ANSWER_DAYS, UNCLAIMED } from "./shares";
 // owe them ends then, because only the one who gets money can let go of it. What they owe stays with the friend, under the name on the friend's list.
 //
 // The row in `users` stays and is emptied, because everything that friends see hangs on it: their bills, their history and what is adjusted.
+// Leaving is no way out of a debt: whoever proves the same address again gets what they still owe back (the owner's decision, 2027-01-02).
 
 const WAIT_MS = ANSWER_DAYS * 86_400_000;
 /** Tokens are good for a minute, so after this nobody comes with one of an account that is gone. */
@@ -28,6 +29,7 @@ const TOKENS_MS = 10 * 60_000;
 const GONE = "Deleted account";
 
 type Open = { userId: string; /** Above zero is what they have to pay me. */ paise: number };
+const taken = alias(users, "taken");
 const live = (tx: Db, ids: string[]) => tx.select({ id: users.id, name: users.name, phone: users.phone }).from(users).where(and(inArray(users.id, ids), isNull(users.deletedAt))).orderBy(users.id);
 
 /** Shares of this account that whoever gets the money says are paid. The other side only has to agree, so nothing waits for them. */
@@ -103,11 +105,37 @@ export async function endAccounts(db: Db, accounts: Accounts, files: Files | und
     if (await finish(db, accounts, files, id, now, deletesAt! <= now).catch((error) => (console.error("Could not delete an account:", reason(error)), false))) ended = true;
   // Clerk may not have answered when the account went. The number that it gave them stays here until it has, and as long as an old token may still come.
   for (const { id, clerkId } of await db.select({ id: users.id, clerkId: users.clerkId }).from(users).where(and(lte(users.deletedAt, new Date(now.getTime() - TOKENS_MS)), isNotNull(users.clerkId))))
-    if (await signOutForGood(accounts, clerkId!)) await db.update(users).set({ clerkId: null }).where(eq(users.id, id));
+    if (await signOutForGood(accounts, clerkId!)) await db.update(users).set({ clerkId: null }).where(and(eq(users.id, id), eq(users.clerkId, clerkId!), isNotNull(users.deletedAt)));
+  // Nothing is left to come back to.
+  await db.update(users).set({ returnMark: null }).where(and(isNotNull(users.returnMark), not(owes)));
   return ended;
 }
 
 const signOutForGood = (accounts: Accounts, clerkId: string) => accounts.remove(clerkId).then(() => true, (error) => (console.error("Could not delete an account at Clerk:", reason(error)), false));
+
+/** Whether this account still owes something. */
+const owes = sql`EXISTS (SELECT 1 FROM shares s JOIN people p ON p.id = s.person_id WHERE p.account_id = ${users.id} AND s.settled_at IS NULL)`;
+
+/**
+ * Gives someone who still owes something their account back, once they have proved its address again. It is the same row, so every bill
+ * and everything adjusted is as it was. What they had filled in about themselves is gone, and they fill it in again.
+ */
+export async function comeBack(tx: Db, clerkId: string, email: string, mark: string, now: Date): Promise<boolean> {
+  const [back] = await tx.update(users).set({ clerkId, email, name: "", returnMark: null, deletedAt: null, updatedAt: now })
+    .where(and(eq(users.returnMark, mark), isNotNull(users.deletedAt), owes, notExists(tx.select({ id: taken.id }).from(taken).where(eq(taken.email, email))))).returning({ id: users.id, name: users.name });
+  if (!back) return false;
+  const open = await openWith(tx, back.id);
+  await holdLists(tx, back.id, ...open.map((one) => one.userId));
+  // A friend may have added them again in the meantime. Both are the same person, under the newer name.
+  const added = await tx.select({ id: people.id, ownerId: people.ownerId }).from(people).where(and(eq(people.email, email), isNull(people.accountId), isNull(people.removedAt), ne(people.ownerId, back.id)));
+  for (const { id, ownerId } of added) {
+    await tx.update(people).set({ removedAt: now }).where(and(eq(people.ownerId, ownerId), eq(people.accountId, back.id), isNull(people.removedAt)));
+    await link(tx, ownerId, id, back.id);
+  }
+  for (const friend of await live(tx, open.map((one) => one.userId))) await keepPerson(tx, back, { name: nameOf(null, friend), phone: null, email: null }, friend.id);
+  for (const { userId, paise } of open) await leaveNotice(tx, back, userId, "paid", null, now, (name) => ({ title: `${name} is back on SlashIt`, text: paise < 0 ? `They see again that they owe you ${formatRupees(-paise)}` : "What's between you is there again" }), { friendId: back.id });
+  return true;
+}
 
 /** Empties the account and takes it out of everything, unless something is open and there is still time. Returns whether it is gone. */
 async function finish(db: Db, accounts: Accounts, files: Files | undefined, id: string, now: Date, /** The time is up. */ must: boolean): Promise<boolean> {
@@ -117,7 +145,7 @@ async function finish(db: Db, accounts: Accounts, files: Files | undefined, id: 
     for (const group of mine) await closeGroup(tx, group.id);
     const friends = await tx.select({ id: people.ownerId }).from(people).where(eq(people.accountId, id));
     await holdLists(tx, id, ...friends.map((one) => one.id));
-    const [user] = await tx.select({ id: users.id, name: users.name, photo: users.photo, clerkId: users.clerkId, deletedAt: users.deletedAt }).from(users).where(eq(users.id, id));
+    const [user] = await tx.select({ id: users.id, name: users.name, photo: users.photo, email: users.email, clerkId: users.clerkId, deletedAt: users.deletedAt }).from(users).where(eq(users.id, id));
     if (!user || user.deletedAt || (!must && (await openWith(tx, id)).length)) return null;
 
     const sent = await tx.select().from(groupTransfers).where(or(eq(groupTransfers.fromId, id), eq(groupTransfers.toId, id))).orderBy(groupTransfers.id);
@@ -136,7 +164,8 @@ async function finish(db: Db, accounts: Accounts, files: Files | undefined, id: 
     await clearBills(tx, id, now);
     for (const table of [notices, devices, telemetry]) await tx.delete(table).where(eq(table.userId, id));
     await tx.delete(payLinks).where(eq(payLinks.ownerId, id));
-    await tx.update(users).set({ name: GONE, email: null, phone: null, username: null, usernameAt: null, upiId: null, photo: null, deletesAt: null, deletedAt: now, updatedAt: now }).where(eq(users.id, id));
+    await tx.update(users).set({ name: GONE, email: null, phone: null, username: null, usernameAt: null, upiId: null, photo: null, deletesAt: null, deletedAt: now, returnMark: user.email && accounts.mark(user.email), updatedAt: now }).where(eq(users.id, id));
+    await tx.update(users).set({ returnMark: null }).where(and(eq(users.id, id), not(owes)));
     return user;
   });
   if (!gone) return false;

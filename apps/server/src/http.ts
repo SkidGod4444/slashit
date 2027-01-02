@@ -233,11 +233,11 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
         let result: unknown;
         if ("open" in route) result = await route.open(context);
         else {
-          const user = token ? await findUser(db, accounts, token) : null;
+          const user = token ? await findUser(db, accounts, token, context.now) : null;
           if (!user) throw signedOut();
           const news = await look(context.now);
           // The time of their own account may just have been up.
-          if (user.me.deletesAt && !(await findUser(db, accounts, token!))) throw signedOut();
+          if (user.me.deletesAt && !(await findUser(db, accounts, token!, context.now))) throw signedOut();
           result = await route.run(context, user.me, user.sessionId);
           // The change is saved by now, so the answer does not wait for the notifications, or fail with them. Neon keeps running until they are sent.
           if (push && (news || req.method !== "GET")) waitUntil(send(push));

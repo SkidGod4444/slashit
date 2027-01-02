@@ -136,7 +136,7 @@ describe("the link in a browser", () => {
   test("tells Android which apps may open links without asking", async () => {
     const print = Array(32).fill("AB").join(":");
     const { androidApps } = readConfig({ CLERK_SECRET_KEY: "sk_test_x", ANDROID_APPS: `com.example.app=${print}` });
-    const app = createApp({ db: t.db, accounts: { check: async () => null, emailOf: async () => "", remove: async () => {} }, androidApps });
+    const app = createApp({ db: t.db, accounts: { check: async () => null, emailOf: async () => "", remove: async () => {}, mark: () => "" }, androidApps });
     expect(await (await app(new Request("http://x/.well-known/assetlinks.json"))).json()).toEqual([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "com.example.app", sha256_cert_fingerprints: [print] } }]);
     expect(await (await t.app(new Request("http://x/.well-known/assetlinks.json"))).json()).toEqual([]);
     expect(() => readConfig({ CLERK_SECRET_KEY: "sk_test_x", ANDROID_APPS: "com.example.app=AB:CD" })).toThrow("SHA-256");

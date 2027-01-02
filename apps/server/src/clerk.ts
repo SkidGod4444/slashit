@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import type { Accounts } from "./auth";
 
@@ -20,6 +21,7 @@ export function clerkAccounts(secretKey: string): Accounts {
       return address.emailAddress.toLowerCase();
     },
     remove: (clerkId) => clerk.users.deleteUser(clerkId).catch((error) => (error?.status === 404 ? undefined : Promise.reject(error))),
+    mark: (email) => createHmac("sha256", secretKey).update(`return ${email}`).digest("hex"),
   };
 }
 

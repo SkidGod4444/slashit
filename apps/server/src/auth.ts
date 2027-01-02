@@ -1,6 +1,7 @@
 import type { Me } from "@slashit/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db";
+import { comeBack } from "./deletion";
 import { HttpError, signedOut } from "./errors";
 import { replacePicture, type Files } from "./files";
 import { linkFriends } from "./people";
@@ -14,6 +15,8 @@ export type Accounts = {
   emailOf: (clerkId: string) => Promise<string>;
   /** Deletes this account there, and ends its sessions. One that is gone already is fine too. */
   remove: (clerkId: string) => Promise<unknown>;
+  /** Always the same for one address, which cannot be read from it without the key. */
+  mark: (email: string) => string;
 };
 type SignedIn = { clerkId: string; sessionId: string };
 
@@ -26,21 +29,23 @@ const noAnswer = (error: unknown): never => {
 };
 
 /** Whoever sends this token. Their account here is made the first time they come. */
-export async function findUser(db: Db, accounts: Accounts, token: string): Promise<{ me: Me; sessionId: string } | null> {
+export async function findUser(db: Db, accounts: Accounts, token: string, now: Date): Promise<{ me: Me; sessionId: string } | null> {
   const signedIn = await accounts.check(token).catch(noAnswer);
   if (!signedIn) return null;
   const { clerkId, sessionId } = signedIn;
   const [found] = await db.select({ me, deletedAt: users.deletedAt }).from(users).where(eq(users.clerkId, clerkId));
   // A token works for a moment longer than the account, and must not make a new one.
   if (found?.deletedAt) return null;
-  return { me: found?.me ?? (await welcome(db, clerkId, await accounts.emailOf(clerkId).catch(noAnswer))), sessionId };
+  if (found) return { me: found.me, sessionId };
+  const email = await accounts.emailOf(clerkId).catch(noAnswer);
+  return { me: await welcome(db, clerkId, email, accounts.mark(email), now), sessionId };
 }
 
 /** The proved address says whose account it is. Clerk gives the same person another id in its test and its real version, and after an account there was made again. */
-async function welcome(db: Db, clerkId: string, email: string): Promise<Me> {
+async function welcome(db: Db, clerkId: string, email: string, mark: string, now: Date): Promise<Me> {
   return db.transaction(async (tx) => {
     // The app sends several requests at once, also the first time.
-    await tx.insert(users).values({ clerkId, email }).onConflictDoNothing();
+    if (!(await comeBack(tx, clerkId, email, mark, now))) await tx.insert(users).values({ clerkId, email }).onConflictDoNothing();
     const [user] = await tx.update(users).set({ clerkId }).where(eq(users.email, email)).returning(me);
     await linkFriends(tx, user!);
     return user!;
