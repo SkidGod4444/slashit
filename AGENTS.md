@@ -60,7 +60,7 @@ There is no other way to run the server. Never point it, a script or a test at a
 4. **Write what is new, for the people who use the app.** One small file in `apps/mobile/src/whats-new`, as [CONTRIBUTING.md](CONTRIBUTING.md#say-what-is-new) says. The app shows it after the update, so write it in plain words, and only what is true. GitHub refuses a change to the app or the server without it. Only if nobody can notice the change, tick that in the pull request and say why.
 5. Run `bun run test`, `bun run typecheck` and `bun run check`.
 6. **Try it in SlashIt (Dev)** with made-up people, if it can be seen. SlashIt without "(Dev)" is the real app. Never test there.
-7. Change `docs/design.md` when a decision changes.
+7. Change `docs/design.md` when a decision changes, and `apps/web/public/privacy.html` (with its date) when something new is kept, someone else sees it, or another company gets something.
 8. **Fill in the template truthfully.** Say what you did not test. "Not tried on a phone" is fine. Saying that you did when you did not is not.
 
 If a check fails, fix the cause. Do not change the check.

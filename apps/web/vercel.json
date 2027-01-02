@@ -9,6 +9,7 @@
     { "source": "/slashit.apk", "destination": "https://github.com/SkidGod4444/slashit/releases/latest/download/slashit.apk", "permanent": false }
   ],
   "rewrites": [
+    { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/p/:code([2-9a-hjkmnp-tv-z]{10})", "destination": "/pay.html" },
     { "source": "/j/:code([2-9A-Za-z-]{8,9})", "destination": "/join.html" },
     { "source": "/dev/p/:code([2-9a-hjkmnp-tv-z]{10})", "destination": "/pay.html" },

@@ -38,7 +38,7 @@ Run these only when asked to, because they are for real users: `bun run deploy` 
 - Screens load with `useLoad`. It loads again when the screen comes into view, when a notice arrives and when the connection is back.
 - `modules/` has our own native modules: the text reader, glass, notification buttons, and handing over to UPI apps and WhatsApp. `android/` and `ios/` are generated and ignored by git, so native settings belong in `app.json`, `app.config.ts` or a module.
 
-**`apps/web`** is plain HTML on Vercel, without a build. It also serves the pages behind links to pay (`/p/…`) and to join a group (`/j/…`), and the `assetlinks.json` that lets Android open those links in the app.
+**`apps/web`** is plain HTML on Vercel, without a build. `privacy.html` says what is kept, who sees it and which companies help, so it changes together with the code. It also serves the pages behind links to pay (`/p/…`) and to join a group (`/j/…`), and the `assetlinks.json` that lets Android open those links in the app.
 
 ## Money and people
 
