@@ -319,6 +319,7 @@ The owner's rule (2026-12-31): a question with two answers stays until one of th
 | adds a payment to your group without you | who, what for and how much |
 | says that your share is not right | who, and which payment |
 | takes you out, or deletes the payment | what your share was |
+| deletes their account while something is open, keeps it after all, or is gone | until when to settle up, and then what ends and what stays. It opens what is between you two |
 | says that a share between you is paid | who and how much, with **"Is this right?"**, once for everything they marked together |
 | confirms that, says it is not paid yet, or takes it back | who, and how much |
 | asks to take someone out of your group, who has not settled up | whom, and the group's page has the answers |

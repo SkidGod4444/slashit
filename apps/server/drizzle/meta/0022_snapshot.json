@@ -1,5 +1,5 @@
 {
-  "id": "276b9dfc-2d45-43b8-8783-e61a9eae4f14",
+  "id": "41df530c-8ca9-4b40-b51a-5601a73e0d82",
   "prevId": "fbe2985c-1365-40e0-850e-67b150f257c1",
   "version": "7",
   "dialect": "postgresql",
@@ -1134,6 +1134,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "friend_id": {
+          "name": "friend_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1380,6 +1386,19 @@
           "tableTo": "split_months",
           "columnsFrom": [
             "month_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "notices_friend_id_users_id_fk": {
+          "name": "notices_friend_id_users_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "users",
+          "columnsFrom": [
+            "friend_id"
           ],
           "columnsTo": [
             "id"

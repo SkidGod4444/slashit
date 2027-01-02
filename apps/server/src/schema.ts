@@ -330,6 +330,8 @@ export const notices = pgTable(
     /** Someone asks for money. The buttons show only as long as that waits for whoever got the notice. */
     loanId: uuid("loan_id").references(() => loanRequests.id, { onDelete: "cascade" }),
     monthId: uuid("month_id").unique().references(() => splitMonths.id, { onDelete: "cascade" }),
+    /** It is about this friend deleting their account. There is only one of these at a time, and it opens what is between the two. */
+    friendId: uuid("friend_id").references(() => users.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */

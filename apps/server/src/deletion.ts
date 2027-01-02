@@ -77,7 +77,7 @@ export async function deleteAccount(db: Db, accounts: Accounts, files: Files | u
     await tx.update(users).set({ deletesAt }).where(eq(users.id, me.id));
     const by = sayDay(today(deletesAt), today(now));
     for (const { userId, paise } of await openWith(tx, me.id))
-      await leaveNotice(tx, me, userId, "paid", null, now, (name) => ({ title: `${name} is deleting their account`, text: `Settle up by ${by}${paise ? `. ${paise > 0 ? "You owe them" : "They owe you"} ${formatRupees(Math.abs(paise))}` : ""}` }));
+      await leaveNotice(tx, me, userId, "paid", null, now, (name) => ({ title: `${name} is deleting their account`, text: `Settle up by ${by}${paise ? `. ${paise > 0 ? "You owe them" : "They owe you"} ${formatRupees(Math.abs(paise))}` : ""}` }), { friendId: me.id });
     return { deletesAt: deletesAt.toISOString() };
   });
 }
@@ -88,7 +88,9 @@ export async function keepAccount(db: Db, me: Me, now: Date): Promise<Me> {
     await holdLists(tx, me.id);
     if (await tx.$count(users, and(eq(users.id, me.id), isNotNull(users.deletedAt)))) throw signedOut();
     const [kept] = await tx.update(users).set({ deletesAt: null }).where(and(eq(users.id, me.id), isNotNull(users.deletesAt))).returning({ id: users.id });
-    if (kept) for (const { userId } of await openWith(tx, me.id)) await leaveNotice(tx, me, userId, "paid", null, now, (name) => ({ title: `${name} is staying`, text: "They kept their account" }));
+    if (!kept) return;
+    await tx.delete(notices).where(eq(notices.friendId, me.id));
+    for (const { userId } of await openWith(tx, me.id)) await leaveNotice(tx, me, userId, "paid", null, now, (name) => ({ title: `${name} is staying`, text: "They kept their account" }), { friendId: me.id });
   });
   return { ...me, deletesAt: null };
 }
@@ -124,6 +126,7 @@ async function finish(db: Db, accounts: Accounts, files: Files | undefined, id: 
     // Nobody is left who could confirm it, so nothing counts as paid.
     for (const one of sent) await letGo(tx, null, one, now);
 
+    await tx.delete(notices).where(eq(notices.friendId, id));
     await tell(tx, user, await endDebts(tx, id, now), now);
     await tx.delete(monthlySplits).where(inArray(monthlySplits.templateId, tx.select({ id: payments.id }).from(payments).where(eq(payments.payerId, id))));
     for (const group of mine) await leaveGroup(tx, user, group.id, now);
@@ -175,7 +178,7 @@ async function endDebts(tx: Db, id: string, now: Date): Promise<Open[]> {
 async function tell(tx: Db, user: { id: string; name: string }, debts: Open[], now: Date) {
   for (const [userId, theirs] of Map.groupBy(debts, (debt) => debt.userId)) {
     const text = theirs.map(({ paise }) => (paise > 0 ? `You don't owe them ${formatRupees(paise)} any more` : `They still owe you ${formatRupees(-paise)}. It stays on your list`)).join(". ");
-    await leaveNotice(tx, user, userId, "paid", null, now, (name) => ({ title: `${name} deleted their account`, text }));
+    await leaveNotice(tx, user, userId, "paid", null, now, (name) => ({ title: `${name} deleted their account`, text }), { friendId: user.id });
   }
 }
 

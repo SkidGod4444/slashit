@@ -139,7 +139,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const tapped = useLastNotificationResponse();
   useEffect(() => {
     if (!id || !tapped) return;
-    const { paymentId, groupId, requestId, loanId, noticeId, repayFriend, repayOwner } = tapped.notification.request.content.data ?? {};
+    const { paymentId, groupId, requestId, loanId, friend: friendKey, noticeId, repayFriend, repayOwner } = tapped.notification.request.content.data ?? {};
     const action = tapped.actionIdentifier;
     const answers = YES.includes(action) || NO.includes(action);
     const notice = typeof requestId === "string" ? { id: "", requestId } : typeof noticeId === "string" ? { id: noticeId, requestId: null } : null;
@@ -152,6 +152,7 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
       if (typeof paymentId === "string") router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
       else if (typeof groupId === "string") router.push({ pathname: "/group/[id]", params: { id: groupId } });
       else if (typeof loanId === "string") router.push({ pathname: "/loan/[id]", params: { id: loanId } });
+      else if (typeof friendKey === "string") router.push({ pathname: "/friend/[key]", params: { key: friendKey } });
       else router.push("/notices");
     };
     const yes = YES.includes(action);
@@ -175,11 +176,12 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     fresh,
     told,
     dismiss,
-    open: ({ paymentId, groupId, loan }) => {
+    open: ({ paymentId, groupId, loan, friend }) => {
       setFresh(null);
       if (paymentId) router.push({ pathname: "/payment/[id]", params: { id: paymentId } });
       else if (groupId) router.push({ pathname: "/group/[id]", params: { id: groupId } });
       else if (loan) router.push({ pathname: "/loan/[id]", params: { id: loan.id } });
+      else if (friend) router.push({ pathname: "/friend/[key]", params: { key: friend } });
       else router.push("/notices");
     },
     reload,

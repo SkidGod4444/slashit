@@ -115,11 +115,24 @@ describe("with money open", () => {
     expect((await asha.call("GET", "/me")).body).toMatchObject({ name: "Asha", deletesAt });
     expect((await list(rahul)).filter((one) => one.title.includes("deleting"))).toHaveLength(1);
     expect((await asha.call("POST", "/me/keep")).body).toMatchObject({ name: "Asha", deletesAt: null });
-    expect((await list(rahul)).some((one) => one.title === "Asha from work is staying")).toBe(true);
+    // What he was told before is not true any more. Both lead to what is between the two.
+    expect((await list(rahul)).filter((one) => one.title.startsWith("Asha from work is"))).toMatchObject([{ title: "Asha from work is staying", friend: `u_${asha.me.id}` }]);
+    expect((await rahul.callNew("GET", `/balances/u_${asha.me.id}`)).body).toMatchObject({ key: `p_${hers.id}`, netPaise: -24000 });
     later(8 * DAY);
     expect((await rahul.call("GET", "/me")).status).toBe(200);
     expect((await asha.call("GET", "/me")).body.deletesAt).toBeNull();
     expect((await home(rahul))[0]).toMatchObject({ key: `p_${hers.id}`, netPaise: -24000 });
+  });
+
+  test("the phones of friends show one notification about it, which opens what is between them", async () => {
+    await rahul.call("PUT", "/devices", { token: "phone-of-rahul-012345678" });
+    await split(asha, (await both()).his, 24000);
+    await remove(asha);
+    await asha.call("POST", "/me/keep");
+    for (let i = 0; i < 50 && t.phones.sent.filter((one) => one.friend).length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    const about = t.phones.sent.filter((one) => one.friend);
+    expect(about).toMatchObject([{ title: "Asha from work is deleting their account", friend: `u_${asha.me.id}` }, { title: "Asha from work is staying" }]);
+    expect(about[0]!.tag).toBe(about[1]!.tag);
   });
 
   test("it goes as soon as everything is settled", async () => {
@@ -135,6 +148,7 @@ describe("with money open", () => {
     await rahul.call("GET", "/me");
     expect((await row(asha)).deletedAt).toEqual(t.clock.now);
     expect((await asha.call("GET", "/me")).status).toBe(401);
+    expect((await list(rahul)).some((one) => one.title.includes("deleting"))).toBe(false);
   });
 
   test("nobody can hold someone by not answering: after 7 days what friends owe ends, and what is owed to them stays", async () => {
@@ -149,7 +163,8 @@ describe("with money open", () => {
 
     expect(await home(rahul)).toEqual([]);
     expect((await rahul.callNew("GET", `/payments/${bill.id}`)).body.shares[0]).toMatchObject({ settledBy: "Asha from work", claim: null });
-    expect((await list(rahul))[0]).toMatchObject({ title: "Asha from work deleted their account", text: "You don't owe them ₹240 any more" });
+    expect((await list(rahul)).filter((one) => "friend" in one)).toMatchObject([{ title: "Asha from work deleted their account", text: "You don't owe them ₹240 any more" }]);
+    expect((await rahul.callNew("GET", `/balances/u_${asha.me.id}`)).body).toMatchObject({ name: "Asha from work", gone: true, netPaise: 0 });
     expect(await home(priya)).toMatchObject([{ name: "Asha P", netPaise: 5000, joined: false, username: null, phone: null, email: null }]);
     expect((await list(priya)).find((one) => one.title === "Asha P deleted their account")).toMatchObject({ text: "They still owe you ₹50. It stays on your list" });
     // Only Priya can say that it arrived, and then there is nobody to ask.

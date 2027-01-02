@@ -67,7 +67,7 @@ function Ready({ open }: Leaving) {
         </Card>
       ) : null}
       <Card title="What goes">
-        <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Everything about you" text="Name, photo, number, UPI ID and email" />
+        <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Your details" text="Name, photo, number, UPI ID and email" />
         <ListRow start={<StartBadge icon="people" size={ROW_BADGE} />} title="You in your groups" text="Someone else looks after those you made" />
       </Card>
       <Card title="What stays">
