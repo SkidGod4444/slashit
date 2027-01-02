@@ -1,5 +1,5 @@
 import { StyleSheet } from "react-native";
-import { Press } from "./motion";
+import { SnowyPress } from "./snowy-press";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
@@ -13,11 +13,11 @@ export function Action({ label, onPress, disabled, danger, variant = "filled" }:
   const look = !filled ? (variant === "outlined" ? styles.outlined : null) : disabled ? { backgroundColor: colors.accentSoft } : [styles.filled, { backgroundColor: main, boxShadow: `${GLOSS}, 0 8px 20px ${main}4D` }];
   const color = filled ? (disabled ? colors.soft : colors.onAccent) : disabled ? colors.soft : danger ? colors.alert : colors.accent;
   return (
-    <Press accessibilityState={{ disabled: Boolean(disabled) }} disabled={disabled} onPress={onPress} style={[styles.button, look]}>
+    <SnowyPress radius={28} plain={variant === "text" || danger} accessibilityState={{ disabled: Boolean(disabled) }} disabled={disabled} onPress={onPress} style={[styles.button, look]}>
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 18, fontWeight: filled ? "700" : "600", color }}>
         {label}
       </Text>
-    </Press>
+    </SnowyPress>
   );
 }
 

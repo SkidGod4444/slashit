@@ -14,6 +14,7 @@ import { HomeBar } from "../components/home-bar";
 import { RoomForQuestion } from "../components/banner";
 import { Card } from "../components/card";
 import { Friends, GivenTaken, YouOwe } from "../components/home-stats";
+import { LastMonth } from "../components/last-month";
 import { Press } from "../components/motion";
 import { Pull } from "../components/pull";
 import { Frame, Loading } from "../components/screen";
@@ -134,6 +135,7 @@ function Overview({ activity, balances, groups, error, reload }: { activity: Act
               ) : (
                 <>
                   <View style={styles.charts}>
+                    <LastMonth activity={activity} />
                     <Spending
                       unit={unit}
                       bars={bars}

@@ -2,8 +2,9 @@ import { formatRupees, upiLink } from "@slashit/core";
 import { useState } from "react";
 import { Image, PixelRatio, StyleSheet, View } from "react-native";
 import { encode } from "uqr";
-import { COIN, onTop, Words } from "./picture-top";
 import { DRAWN_WIDTH, Drawn, type OnDrawn } from "./drawn";
+import { COIN } from "./opening";
+import { CutCoin, onTop, useAll, Words } from "./picture-top";
 import { useColors } from "./theme";
 
 export type Payable = { upiId: string; name: string; paise: number; note: string };
@@ -23,7 +24,8 @@ const ENDS = 62;
  */
 export function PayCode({ to, onDrawn }: { to: Payable; onDrawn: OnDrawn }) {
   const colors = useColors();
-  const [ready, setReady] = useState(0);
+  const [ready, setReady] = useState(false);
+  const loaded = useAll(2, () => setReady(true));
   const { data, size } = encode(upiLink(to), { ecc: "Q", border: 0 });
   // Whole pixels, or thin lines show up between the squares.
   const one = Math.floor(PixelRatio.getPixelSizeForLayoutSize(ROOM) / (size + 2 * EDGE)) / PixelRatio.get();
@@ -35,14 +37,13 @@ export function PayCode({ to, onDrawn }: { to: Payable; onDrawn: OnDrawn }) {
     const corner = (x < CORNER && (y < CORNER || y >= far)) || (x >= far && y < CORNER);
     return Boolean(data[y]?.[x]) && !corner && Math.hypot(x - middle, y - middle) > hidden / 2;
   };
-  const loaded = () => setReady((count) => count + 1);
   return (
-    <Drawn exact ready={ready === 2} onDrawn={onDrawn}>
+    <Drawn exact ready={ready} onDrawn={onDrawn}>
       <View style={{ backgroundColor: colors.background }}>
         <View style={[styles.orange, { backgroundColor: colors.brand }]} />
         <View style={styles.top}>
-          <Image source={COIN} fadeDuration={0} onLoadEnd={loaded} style={styles.coin} />
-          <Words style={{ fontSize: 20, fontWeight: "700", color: "#FFFFFF" }}>SlashIt</Words>
+          <CutCoin size={116} style={styles.coin} onReady={loaded} />
+          <Words style={{ fontSize: 24, fontWeight: "700", letterSpacing: -0.5, color: "#FFFFFF" }}>SlashIt</Words>
         </View>
         <View style={styles.who}>
           <Words numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={[styles.name, { flex: 1 }]}>{`Pay ${to.name}`}</Words>
@@ -59,7 +60,12 @@ export function PayCode({ to, onDrawn }: { to: Payable; onDrawn: OnDrawn }) {
             <Image source={COIN} fadeDuration={0} onLoadEnd={loaded} style={{ position: "absolute", left: (size - hidden + 1) * one * 0.5, top: (size - hidden + 1) * one * 0.5, width: (hidden - 1) * one, height: (hidden - 1) * one }} />
           </View>
         </View>
-        <Words numberOfLines={2} style={[styles.end, { color: colors.soft }]}>{`Scan with any UPI app\n${to.note}`}</Words>
+        <View style={styles.end}>
+          <Words style={{ fontSize: 16, lineHeight: 21, fontWeight: "700", color: colors.accent }}>Scan with any UPI app</Words>
+          <Words numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, color: colors.soft }}>
+            {to.note}
+          </Words>
+        </View>
       </View>
     </Drawn>
   );
@@ -102,11 +108,11 @@ function runs(size: number, dark: (x: number) => boolean): [start: number, lengt
 const styles = StyleSheet.create({
   orange: { position: "absolute", left: 0, right: 0, top: 0, height: ENDS + 150 },
   top: { height: ENDS, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 22, paddingTop: 10 },
-  coin: { width: 34, height: 34 },
+  coin: { position: "absolute", top: -36, right: -22 },
   // Together as high as the picture is wide.
   who: { height: DRAWN_WIDTH - ROOM - 14, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 22 },
   name: { fontSize: 32, lineHeight: 40, fontWeight: "700", letterSpacing: -0.6, color: "#FFFFFF" },
   sheet: { height: ROOM, marginBottom: 14, marginHorizontal: onTop.marginHorizontal, alignItems: "center", justifyContent: "center", borderRadius: onTop.borderRadius },
   corner: { position: "absolute", alignItems: "center", justifyContent: "center" },
-  end: { height: ENDS, paddingHorizontal: 22, paddingTop: 4, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  end: { height: ENDS, alignItems: "center", paddingHorizontal: 22, paddingTop: 2 },
 });

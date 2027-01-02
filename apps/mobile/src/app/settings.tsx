@@ -7,7 +7,7 @@ import { StyleSheet, View } from "react-native";
 import { Card, ListRow, ToggleRow } from "../components/card";
 import { Face } from "../components/faces";
 import { GroupCover, IconBadge, LineBadge, ROW_BADGE, StartBadge } from "../components/group-look";
-import { Person, Phone, Picture } from "../components/icons";
+import { Person, Phone, Picture, Snowflake } from "../components/icons";
 import { Press } from "../components/motion";
 import { Page } from "../components/screen";
 import { Text } from "../components/text";
@@ -19,7 +19,9 @@ import { useDraft } from "../lib/draft";
 import { formatDateTime } from "../lib/format";
 import { useNotices } from "../lib/notices";
 import { askFor } from "../lib/permissions";
+import { isCold } from "../lib/cold";
 import { pushPermission, type PushState } from "../lib/push";
+import { setWinter, useWinter } from "../lib/season";
 import { useMe, useSession } from "../lib/session";
 import { useLoad } from "../lib/use-load";
 
@@ -39,6 +41,7 @@ export default function Settings() {
   const me = useMe();
   const { signOut } = useSession();
   const { finish } = useDraft();
+  const winter = useWinter();
 
   const { data, push, save, turnOn, repayments } = useNotices();
   const { data: permission, reload } = useLoad(pushPermission);
@@ -74,6 +77,7 @@ export default function Settings() {
         <ListRow start={<LineBadge size={ROW_BADGE}><Phone color={colors.onAccent} /></LineBadge>} title="This phone" text="To fix problems. Never your payments." opens onPress={() => tell("This phone", PHONE)} />
       </Card>
       <Card title="SlashIt">
+        {isCold() ? <ToggleRow start={<LineBadge size={ROW_BADGE}><Snowflake color={colors.onAccent} /></LineBadge>} title="Winter theme" text="Push the snow off the cards" value={winter} onChange={setWinter} /> : null}
         <ListRow start={<IconBadge icon="party" size={ROW_BADGE} />} title="What's new" opens onPress={() => showWhatsNew()} />
       </Card>
       <Card title="Account">

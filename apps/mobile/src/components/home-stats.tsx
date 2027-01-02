@@ -10,6 +10,7 @@ import { Face } from "./faces";
 import { StartBadge } from "./group-look";
 import { Press } from "./motion";
 import { StartButton } from "./small-button";
+import { SnowCap } from "./snow-cap";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -25,13 +26,16 @@ export function GivenTaken({ when, given, taken, onPick }: { when: string; given
   const size = longest <= 7 ? 27 : longest <= 9 ? 19 : 16;
   return (
     <View style={styles.block}>
-      <View style={[sheet, styles.panel]}>
-        <View style={styles.cut}>
-          <View style={[styles.half, { backgroundColor: colors.accentSoft }]} />
-          <View style={styles.half} />
+      <View style={styles.side}>
+        <View style={[sheet, styles.panel]}>
+          <View style={styles.cut}>
+            <View style={[styles.half, { backgroundColor: colors.accentSoft }]} />
+            <View style={styles.half} />
+          </View>
+          <Total label={`Given ${when}`} size={size} paise={given.paise} rest={restOf(given)} onPress={() => onPick("given")} />
+          <Total label={`Taken ${when}`} size={size} paise={taken.paise} rest={restOf(taken)} onPress={() => onPick("taken")} second />
         </View>
-        <Total label={`Given ${when}`} size={size} paise={given.paise} rest={restOf(given)} onPress={() => onPick("given")} />
-        <Total label={`Taken ${when}`} size={size} paise={taken.paise} rest={restOf(taken)} onPress={() => onPick("taken")} second />
+        <SnowCap radius={30} />
       </View>
     </View>
   );
@@ -141,7 +145,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", paddingLeft: SIDE, paddingRight: 16 },
   heading: { fontSize: 20, fontWeight: "700" },
   none: { paddingHorizontal: SIDE, fontSize: 15, lineHeight: 21 },
-  panel: { flexDirection: "row", marginHorizontal: 16, borderRadius: 30, overflow: "hidden" },
+  side: { marginHorizontal: 16 },
+  panel: { flexDirection: "row", borderRadius: 30, overflow: "hidden" },
   // Wider than the panel, so that the slant shows only in the middle.
   cut: { ...StyleSheet.absoluteFill, flexDirection: "row", gap: 5, marginHorizontal: -24 },
   half: { flex: 1, transform: [{ skewX: "-20deg" }] },

@@ -1,6 +1,6 @@
 import { createContext, use } from "react";
 import { Pressable, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
-import Animated, { FadeInDown, FadeOutUp, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { FadeInDown, FadeOutUp, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { fontFor } from "./text";
 
 /** Springs that settle the way iOS ones do. Phones set to reduce motion skip them. */
@@ -11,14 +11,25 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /** True on a page that scrolls. A finger there may be about to scroll, so nothing gives way under it until it has rested for a moment. */
 export const Scrolls = createContext(false);
+/** True on the page that is open, and not on those below it. */
+export const InView = createContext(false);
 const REST = 100;
 
+/** In dp and milliseconds: to and fro, less each time. */
+const SHAKE = [-5, 5, -4, 3, -1.5, 0];
+const SWING = 42;
+
 /** Something to press that gives a little under the finger. */
-export function Press({ style, ...props }: Omit<PressableProps, "style" | "onPressIn" | "onPressOut"> & { style?: StyleProp<ViewStyle> }) {
+export function Press({ style, onTouched, ...props }: Omit<PressableProps, "style" | "onPressIn" | "onPressOut"> & { style?: StyleProp<ViewStyle>; /** Called as soon as a finger is on it. It shakes if this says so. */ onTouched?: () => boolean }) {
   const down = useSharedValue(0);
+  const aside = useSharedValue(0);
   const scrolls = use(Scrolls);
-  const give = useAnimatedStyle(() => ({ opacity: 1 - 0.2 * down.get(), transform: [{ scale: 1 - 0.05 * down.get() }] }));
-  return <AnimatedPressable accessibilityRole="button" unstable_pressDelay={scrolls ? REST : 0} {...props} onPressIn={() => down.set(withSpring(1, SPRING))} onPressOut={() => down.set(withSpring(0, BOUNCE))} style={[style, give]} />;
+  const give = useAnimatedStyle(() => ({ opacity: 1 - 0.2 * down.get(), transform: [{ translateX: aside.get() }, { scale: 1 - 0.05 * down.get() }] }));
+  function touch() {
+    down.set(withSpring(1, SPRING));
+    if (onTouched?.()) aside.set(withSequence(...SHAKE.map((to) => withTiming(to, { duration: SWING }))));
+  }
+  return <AnimatedPressable accessibilityRole="button" unstable_pressDelay={scrolls ? REST : 0} {...props} onPressIn={touch} onPressOut={() => down.set(withSpring(0, BOUNCE))} style={[style, give]} />;
 }
 
 /** A figure whose digits roll over when it changes. */

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Image, StyleSheet, View, type ImageRequireSource } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { BOUNCE } from "./motion";
+import { SnowCap } from "./snow-cap";
 import { useColors } from "./theme";
 
 /** Drawn for SlashIt and sliced like its coin. They come from assets/logo/groups. */
@@ -40,8 +41,8 @@ export const ROW_BADGE = 40;
 export const PAGE_BADGE = 84;
 
 /** `still` is for the rows of a long list: it does not jump, and has no shadow to draw. */
-export function IconBadge({ icon, size, onOrange, still }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean }) {
-  const picture = <Image source={ICONS[icon]} fadeDuration={0} style={{ width: size * 0.7, height: size * 0.7 }} />;
+export function IconBadge({ icon, size, onOrange, still, onReady }: { icon: GroupIcon; size: number; onOrange?: boolean; still?: boolean; /** The icon is there, so a picture can be taken. */ onReady?: () => void }) {
+  const picture = <Image source={ICONS[icon]} fadeDuration={0} onLoadEnd={onReady} style={{ width: size * 0.7, height: size * 0.7 }} />;
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.badge, { width: size, height: size, borderRadius: size * 0.32 }, onOrange ? styles.glass : still ? styles.flat : styles.orange]}>
       {still ? (
@@ -82,9 +83,12 @@ export const LineBadge = ({ size, alert, children }: { size: number; /** It take
 export function GroupCover({ owe, children }: { owe?: boolean; children: ReactNode }) {
   const colors = useColors();
   return (
-    <View style={[styles.cover, { backgroundColor: owe ? colors.owe : colors.brand }, owe && styles.dark]}>
-      <View style={styles.slash} />
-      {children}
+    <View>
+      <View style={[styles.cover, { backgroundColor: owe ? colors.owe : colors.brand }, owe && styles.dark]}>
+        <View style={styles.slash} />
+        {children}
+      </View>
+      <SnowCap radius={32} />
     </View>
   );
 }

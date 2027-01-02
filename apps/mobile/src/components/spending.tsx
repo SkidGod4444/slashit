@@ -10,6 +10,7 @@ import { IconBadge, ROW_BADGE } from "./group-look";
 import { Forward } from "./icons";
 import { BOUNCE, Press, RollingText } from "./motion";
 import { Segments } from "./segments";
+import { SnowCap } from "./snow-cap";
 import { Text } from "./text";
 import { sheet, useColors } from "./theme";
 
@@ -50,31 +51,34 @@ export function Spending({ unit, bars, period, figure, spent = "You spent", note
   const before = period && bars.find((bar) => bar.period === periodBefore(period));
   const title = `${spent} ${period ? inPeriod(period, now) : "in all"}`;
   return (
-    <View style={[sheet, styles.card]}>
-      <Image source={require("../../assets/images/wall.png")} resizeMode="cover" style={[styles.wall, { bottom: BELOW + under(unit) }]} />
-      <View style={styles.side}>
-        {all ? (
-          <Segments label="Time" value={period ? unit : null} options={[{ value: null, label: "All" }, ...UNIT_NAMES]} onChange={(next) => (next ? onUnit(next) : onPick(null))} />
-        ) : (
-          <Segments label="Bars for each" value={unit} options={UNIT_NAMES} onChange={onUnit} />
-        )}
+    <View>
+      <View style={[sheet, styles.card]}>
+        <Image source={require("../../assets/images/wall.png")} resizeMode="cover" style={[styles.wall, { bottom: BELOW + under(unit) }]} />
+        <View style={styles.side}>
+          {all ? (
+            <Segments label="Time" value={period ? unit : null} options={[{ value: null, label: "All" }, ...UNIT_NAMES]} onChange={(next) => (next ? onUnit(next) : onPick(null))} />
+          ) : (
+            <Segments label="Bars for each" value={unit} options={UNIT_NAMES} onChange={onUnit} />
+          )}
+        </View>
+        <View style={styles.side}>
+          <Press accessibilityLabel={`${title}, ${figure}${onMore ? ". See where it went" : ""}`} disabled={!onMore} onPress={onMore}>
+            <View style={styles.title}>
+              <Text style={{ flex: 1, fontSize: 17, color: colors.soft }}>{title}</Text>
+              {onMore ? (
+                <>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: colors.accent }}>See more</Text>
+                  <Forward color={colors.accent} />
+                </>
+              ) : null}
+            </View>
+            <RollingText text={figure} style={[styles.figure, { color: colors.ink, fontSize: figure.length <= 9 ? 46 : 34 }]} />
+          </Press>
+          <Text style={{ fontSize: 15, color: colors.soft }}>{before && before.paise ? `${periodName(before.period, now)} was ${roundRupees(before.paise)}.` : note}</Text>
+        </View>
+        <Bars key={unit} bars={bars} period={period} onPick={onPick} />
       </View>
-      <View style={styles.side}>
-        <Press accessibilityLabel={`${title}, ${figure}${onMore ? ". See where it went" : ""}`} disabled={!onMore} onPress={onMore}>
-          <View style={styles.title}>
-            <Text style={{ flex: 1, fontSize: 17, color: colors.soft }}>{title}</Text>
-            {onMore ? (
-              <>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.accent }}>See more</Text>
-                <Forward color={colors.accent} />
-              </>
-            ) : null}
-          </View>
-          <RollingText text={figure} style={[styles.figure, { color: colors.ink, fontSize: figure.length <= 9 ? 46 : 34 }]} />
-        </Press>
-        <Text style={{ fontSize: 15, color: colors.soft }}>{before && before.paise ? `${periodName(before.period, now)} was ${roundRupees(before.paise)}.` : note}</Text>
-      </View>
-      <Bars key={unit} bars={bars} period={period} onPick={onPick} />
+      <SnowCap radius={30} />
     </View>
   );
 }
@@ -208,6 +212,7 @@ const KINDS: Record<SpendingKind, { icon: GroupIcon; name: string }> = {
   other: { icon: "coin", name: "Other" },
 };
 export const kindName = (kind: SpendingKind) => KINDS[kind].name;
+export const kindIcon = (kind: SpendingKind) => KINDS[kind].icon;
 /** The picture beside what someone types, so that they see at once what it counts as. */
 export function noteIcon(note: string): GroupIcon {
   const icon = groupIcon(note);

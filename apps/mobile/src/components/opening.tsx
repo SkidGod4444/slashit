@@ -6,15 +6,14 @@ import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useFrameCallback, 
 import { scheduleOnRN } from "react-native-worklets";
 import { useFirstScreen } from "../lib/first-screen";
 import { feel } from "../lib/haptics";
-import { WINTER } from "../lib/season";
+import { isWinter } from "../lib/season";
 import { BOUNCE } from "./motion";
 import { Text } from "./text";
 import { useColors } from "./theme";
 
 export const COIN = require("../../assets/images/opening/coin.png");
 const HALVES = [require("../../assets/images/opening/half-top.png"), require("../../assets/images/opening/half-bottom.png")];
-const SNOW = WINTER ? [require("../../assets/images/opening/snow-top.png"), require("../../assets/images/opening/snow-bottom.png")] : [];
-const PICTURES = 1 + HALVES.length + SNOW.length;
+const SNOW = [require("../../assets/images/opening/snow-top.png"), require("../../assets/images/opening/snow-bottom.png")];
 
 /** The width of the coin's picture. It has to match imageWidth of the splash screen in app.json, so that one takes over from the other unseen. */
 const SIZE = 200;
@@ -28,7 +27,7 @@ const SLIP = SIZE * 0.0968;
 // In milliseconds, from the moment the cut may begin.
 const CUT = 140;
 const SNOWFALL = CUT + 260;
-const LEAVE = WINTER ? 1030 : 740;
+const LEAVE = { winter: 1030, other: 740 };
 
 /** Building the first screen takes the phone long enough to be seen as a halt. So the coin waits until that is done, which is when this many frames in a row were on time. */
 const CALM_FRAMES = 5;
@@ -42,6 +41,8 @@ export function Opening({ ready, updating, onOver }: { /** Whether the app behin
   const colors = useColors();
   const still = useReducedMotion();
   const { width, height } = useWindowDimensions();
+  const [snow] = useState(() => (isWinter() ? SNOW : []));
+  const leave = snow.length ? LEAVE.winter : LEAVE.other;
   const [drawn, setDrawn] = useState(0);
   const [over, setOver] = useState(false);
   const blade = useSharedValue(0);
@@ -52,7 +53,7 @@ export function Opening({ ready, updating, onOver }: { /** Whether the app behin
   const [waited, setWaited] = useState(false);
   const [calm, setCalm] = useState(false);
   const frames = useSharedValue({ onTime: 0, all: 0 });
-  const covered = drawn >= PICTURES;
+  const covered = drawn >= 1 + HALVES.length + snow.length;
   const start = covered && calm;
   const far = Math.hypot(width, height);
 
@@ -91,15 +92,15 @@ export function Opening({ ready, updating, onOver }: { /** Whether the app behin
       blade.set(withDelay(CUT - 130, withTiming(1, { duration: 260, easing: Easing.inOut(Easing.quad) })));
       apart.set(withDelay(CUT, withSpring(1, BOUNCE)));
       fallen.set(withDelay(SNOWFALL, withTiming(1, { duration: 420, easing: Easing.out(Easing.back(1.4)) })));
-      gone.set(withDelay(LEAVE, withTiming(1, { duration: 440, easing: Easing.in(Easing.cubic) })));
+      gone.set(withDelay(leave, withTiming(1, { duration: 440, easing: Easing.in(Easing.cubic) })));
     }
     const cut = still ? undefined : setTimeout(feel.tap, CUT);
-    const end = setTimeout(() => setOver(true), still ? 0 : LEAVE + 460);
+    const end = setTimeout(() => setOver(true), still ? 0 : leave + 460);
     return () => {
       clearTimeout(cut);
       clearTimeout(end);
     };
-  }, [start, still, blade, apart, fallen, gone]);
+  }, [start, still, leave, blade, apart, fallen, gone]);
 
   // The coin spins while a new version is on its way, as it does wherever something loads, and faces you again before it is cut.
   const turn = useSharedValue(0);
@@ -130,9 +131,9 @@ export function Opening({ ready, updating, onOver }: { /** Whether the app behin
         {HALVES.map((half, i) => (
           <Half key={i} side={i ? 1 : -1} far={far} apart={apart} gone={gone}>
             <Picture source={half} onDrawn={count} />
-            {SNOW[i] ? (
+            {snow[i] ? (
               <Falling fallen={fallen}>
-                <Picture source={SNOW[i]} onDrawn={count} />
+                <Picture source={snow[i]} onDrawn={count} />
               </Falling>
             ) : null}
           </Half>
