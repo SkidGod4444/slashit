@@ -1,5 +1,5 @@
 import { formatRupees, titleOf, type Claim, type Loan, type Me } from "@slashit/core";
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
 import { logged } from "./history";
@@ -72,12 +72,25 @@ async function tell(tx: Db, me: Me, now: Date, rows: Held[], to: (row: Held) => 
 type How = { /** The app knows that the other side has to confirm it. An older one does not. */ confirms: boolean; /** Added to what it was for. */ about?: string; /** It was everything between the two. */ all?: boolean };
 
 /**
+ * What I owe someone whose account is gone is taken off what they owe me. They cannot answer, and may come back, so my word alone must
+ * not make their debt larger. My side ends together with theirs, or after it.
+ */
+async function refuseGone(tx: Db, me: Me, open: Held[], ids: string[]) {
+  const gone = [...new Set(open.filter((row) => row.payerId !== me.id && !row.payer).map((row) => row.payerId))];
+  if (!gone.length) return;
+  const [theirs] = await tx.select({ id: shares.id }).from(shares).innerJoin(payments, eq(payments.id, shares.paymentId)).innerJoin(people, eq(people.id, shares.personId))
+    .where(and(isNull(shares.settledAt), eq(payments.payerId, me.id), inArray(people.accountId, gone), notInArray(shares.id, ids))).limit(1);
+  if (theirs) throw new HttpError(409, "account_gone", "They deleted their account, and this is taken off what they owe you. First mark what they owe you as paid");
+}
+
+/**
  * I say that these shares are paid. That confirms those of which the other side has said so already, and asks them about the rest.
  * Someone who is only a name cannot be asked, so then it is paid at once.
  */
 export const markPaid = (tx: Db, me: Me, ids: string[], now: Date, { confirms, about = "", all }: How): Promise<void> =>
   logged(tx, me.id, now, inArray(shares.id, ids), async () => {
     const open = (await hold(tx, me, ids)).filter((row) => !row.share.settledAt);
+    await refuseGone(tx, me, open, ids);
     const confirmed = open.filter((row) => row.fromOther);
     const rest = open.filter((row) => !row.fromOther);
     const sure = rest.filter((row) => !confirms || !row.other);

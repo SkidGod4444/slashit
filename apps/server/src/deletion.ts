@@ -20,7 +20,7 @@ import { ANSWER_DAYS, UNCLAIMED } from "./shares";
 // owe them ends then, because only the one who gets money can let go of it. What they owe stays with the friend, under the name on the friend's list.
 //
 // The row in `users` stays and is emptied, because everything that friends see hangs on it: their bills, their history and what is adjusted.
-// Leaving is no way out of a debt: whoever proves the same address again gets what they still owe back (the owner's decision, 2027-01-02).
+// Leaving is no way out of a debt: whoever proves the same address again gets what they still owe back.
 
 const WAIT_MS = ANSWER_DAYS * 86_400_000;
 /** Tokens are good for a minute, so after this nobody comes with one of an account that is gone. */
@@ -121,11 +121,14 @@ const owes = sql`EXISTS (SELECT 1 FROM shares s JOIN people p ON p.id = s.person
  * and everything adjusted is as it was. What they had filled in about themselves is gone, and they fill it in again.
  */
 export async function comeBack(tx: Db, clerkId: string, email: string, mark: string, now: Date): Promise<boolean> {
-  const [back] = await tx.update(users).set({ clerkId, email, name: "", returnMark: null, deletedAt: null, updatedAt: now })
-    .where(and(eq(users.returnMark, mark), isNotNull(users.deletedAt), owes, notExists(tx.select({ id: taken.id }).from(taken).where(eq(taken.email, email))))).returning({ id: users.id, name: users.name });
+  const gone = and(eq(users.returnMark, mark), isNotNull(users.deletedAt), owes, notExists(tx.select({ id: taken.id }).from(taken).where(eq(taken.email, email))));
+  const [found] = await tx.select({ id: users.id }).from(users).where(gone);
+  if (!found) return false;
+  // Everyone's list is held before anything changes, in the order of their ID. Of several first requests only one finds the mark after that.
+  await holdLists(tx, found.id, ...(await tx.select({ id: people.ownerId }).from(people).where(or(eq(people.accountId, found.id), eq(people.email, email)))).map((one) => one.id));
+  const [back] = await tx.update(users).set({ clerkId, email, name: "", returnMark: null, deletedAt: null, updatedAt: now }).where(and(eq(users.id, found.id), gone)).returning({ id: users.id, name: users.name });
   if (!back) return false;
   const open = await openWith(tx, back.id);
-  await holdLists(tx, back.id, ...open.map((one) => one.userId));
   // A friend may have added them again in the meantime. Both are the same person, under the newer name.
   const added = await tx.select({ id: people.id, ownerId: people.ownerId }).from(people).where(and(eq(people.email, email), isNull(people.accountId), isNull(people.removedAt), ne(people.ownerId, back.id)));
   for (const { id, ownerId } of added) {

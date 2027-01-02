@@ -324,15 +324,23 @@ describe("what two people owe each other", () => {
     expect((await list(priya)).some((one) => one.title.includes("deleted"))).toBe(false);
   });
 
-  test("what he says he paid, and she never confirmed, does not make his claim smaller", async () => {
+  test("while she is gone, nothing that he says about his own side makes her owe more", async () => {
     const { his, hers } = await both();
     const bill = await split(asha, his, 30000);
-    await split(rahul, hers, 50000);
+    const [dinner, cab] = [await split(rahul, hers, 45000), await split(rahul, hers, 5000)];
     await paid(rahul, bill);
     await gone();
+    // She never confirmed it, and nobody can now. It stays taken off.
     expect(await home(rahul)).toMatchObject([{ netPaise: 20000 }]);
-    await paid(rahul, bill);
-    expect(await home(rahul)).toMatchObject([{ netPaise: 50000 }]);
+    for (const who of [rahul.call, rahul.callNew]) expect(await who("POST", `/shares/${bill.shares[0].id}/settled`, { settled: true })).toMatchObject({ status: 409, body: { error: "account_gone" } });
+    expect((await rahul.callNew("POST", `/balances/p_${hers.id}/settle`, { shareIds: [bill.shares[0].id, dinner.shares[0].id] })).status).toBe(409);
+    expect(await home(rahul)).toMatchObject([{ netPaise: 20000 }]);
+    // What she owes him is his to let go of, one by one. Once nothing of it is left, his own side can end too.
+    await paid(rahul, dinner);
+    expect((await paid(rahul, bill)).status).toBe(409);
+    await paid(rahul, cab);
+    expect((await paid(rahul, bill)).status).toBe(200);
+    expect(await home(rahul)).toMatchObject([{ netPaise: 0, openCount: 0 }]);
   });
 
   test("a loan that bills do not change stays whole for whoever lent it, and ends for whoever got it", async () => {
