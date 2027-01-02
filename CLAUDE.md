@@ -36,7 +36,7 @@ Run these only when asked to, because they are for real users: `bun run deploy` 
 - `_layout.tsx` nests the providers and decides with `Stack.Protected` which screens someone may open, from signed out to set up.
 - A payment being added or edited is a `Draft` (`lib/draft.tsx`), shared by the screens for sharing, review and split. A shared screenshot can also be split in one tap. `lib/quick-split.tsx` then reads, saves and retries it in the background.
 - Screens load with `useLoad`. It loads again when the screen comes into view, when a notice arrives and when the connection is back.
-- `modules/` has our own native modules: the text reader, glass, notification buttons, and handing over to UPI apps and WhatsApp. `android/` and `ios/` are generated and ignored by git, so native settings belong in `app.json`, `app.config.ts` or a module.
+- `modules/` has our own native modules: the text reader, glass, notification buttons, the icon for the season, and handing over to UPI apps and WhatsApp. `android/` and `ios/` are generated and ignored by git, so native settings belong in `app.json`, `app.config.ts` or a module.
 
 **`apps/web`** is plain HTML on Vercel, without a build. `privacy.html` says what is kept, who sees it and which companies help, so it changes together with the code. It also serves the pages behind links to pay (`/p/…`) and to join a group (`/j/…`), and the `assetlinks.json` that lets Android open those links in the app.
 
