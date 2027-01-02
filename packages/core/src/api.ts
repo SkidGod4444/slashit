@@ -72,6 +72,15 @@ export const paymentSchema = z
   .refine((p) => !p.given || canBeGiven(p), "Money can be given to one friend at a time")
   .refine((p) => new Set(p.shares.map((s) => s.personId)).size === p.shares.length, "Someone is in the split twice")
   .refine((p) => p.shares.reduce((sum, s) => sum + s.amountPaise, 0) <= p.amountPaise, "The shares add up to more than the total");
+/** A changed amount or a missing friend goes through the split screen before saving. */
+export const monthlyAnswerSchema = z.union([
+  z.object({ yes: z.literal(false) }),
+  /** This month's bill is saved already. It only counts for the month, and nothing is added. */
+  z.object({ yes: z.literal(true), same: z.uuid() }),
+  /** `sure` once the payer has said that it is none of those that are saved already. */
+  z.object({ yes: z.literal(true), bill: paymentSchema, sure: z.boolean().optional() }),
+]);
+export type MonthlyAnswer = z.input<typeof monthlyAnswerSchema>;
 export const newPaymentSchema = z
   .object({
     id: z.uuid(),
@@ -408,7 +417,11 @@ export function imageEnded(shares: { settledAt: Date | string | null }[], now: D
   return shares.length > 0 && now.getTime() - last >= IMAGE_DAYS * 86_400_000;
 }
 
+export type SplitMonth = { id: string; dueAt: string; expiresAt: string };
+export type MonthlySplit = { templateId: string; nextAt: string; questions: SplitMonth[]; missing: string[] };
 export type Payment = {
+  /** Only on the payer's bills. Null when switched off. */
+  monthly?: MonthlySplit | null;
   groupLocked?: boolean;
   id: string;
   title: string;
@@ -433,7 +446,7 @@ export type Payment = {
   shares: PaymentShare[];
 };
 /** Something a friend did to a split you are in, or someone who wants to be your friend. */
-export type Notice = { id: string; /** Which switch in the settings it belongs to. An older server does not say. */ kind?: keyof NoticeSettings; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; /** It is about money that someone asks for: whether to lend it, or whether it was sent. */ loan?: { id: string; asks: "answer" | "sent" | null }; createdAt: string; seen: boolean };
+export type Notice = { id: string; /** Which switch in the settings it belongs to. An older server does not say. */ kind?: keyof NoticeSettings; title: string; text: string; /** What to open. */ paymentId: string | null; /** What to open when it is about no single payment. */ groupId: string | null; /** A friend request that waits for a yes or a no. */ requestId: string | null; /** Whether its question still waits for a yes or a no. */ asks: boolean; /** It is about money that someone asks for: whether to lend it, or whether it was sent. */ loan?: { id: string; asks: "answer" | "sent" | null }; /** It asks whether a bill was paid again this month. The answer is given on the bill. */ monthly?: true; createdAt: string; seen: boolean };
 /** Which notices may also be sent to the phone. */
 export type NoticeSettings = z.infer<typeof noticeSettingsSchema>;
 export type Notices = { list: Notice[]; settings: NoticeSettings };

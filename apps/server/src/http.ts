@@ -1,4 +1,4 @@
-import { answerSchema, byUsernameSchema, laterSchema, loanSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me, settlementSchema } from "@slashit/core";
+import { answerSchema, byUsernameSchema, laterSchema, loanSchema, CONFIRMS, deviceSchema, MAX_PICTURE_BYTES, monthlyAnswerSchema, newPaymentSchema, earlierSchema, groupSchema, newPersonSchema, noteSchema, noticeSettingsSchema, payLinkSchema, paymentSchema, PAY_CODE, personSchema, profileSchema, readInvite, repaymentLookupSchema, repaymentSchema, sameSchema, searchSchema, seenSchema, settleSchema, settledSchema, setUsernameSchema, telemetrySchema, type Me, settlementSchema } from "@slashit/core";
 import { waitUntil } from "@neon/functions";
 import type { z } from "zod";
 import { changePhoto, findUser, updateProfile, type Accounts } from "./auth";
@@ -11,11 +11,12 @@ import { changeCode, createGroup, deleteGroup, getGroup, getGroupSpending, getIn
 import { getHistory } from "./history";
 import { endVotes, voteOut } from "./leaving";
 import { answerAny, answerLoan, askLater, askLoan, dropLoan, endLoans, getLoan, sentLoan } from "./loans";
+import { checkMonthly, setMonthly } from "./monthly";
 import { createPayLink, getPayRequest, payRequestPaid } from "./pay-links";
 import { joinPage, payPage } from "./pages";
 import { deliver, forgetDevices, hasUnsent, listNotices, markSeen, saveDevice, saveNoticeSettings, type Push } from "./notices";
 import { addPerson, listPeople, updatePerson } from "./people";
-import { changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, setNote, updatePayment } from "./payments";
+import { answerMonthly, changeImage, createPayment, deletePayment, findByRef, getPayment, setGiven, setNote, updatePayment } from "./payments";
 import { keepReceipt, repay, repaymentOptions } from "./repayments";
 import { acceptRequest, askByUsername, rejectRequest } from "./requests";
 import { findSame } from "./same";
@@ -79,7 +80,7 @@ const routes: Route[] = [
   { method: "GET", path: path("/groups/:id"), run: (c, me) => getGroup(c.db, me, c.params[0]!) },
   { method: "GET", path: path("/groups/:id/spending"), run: (c, me) => getGroupSpending(c.db, me, c.params[0]!) },
   { method: "PATCH", path: path("/groups/:id"), run: async (c, me) => renameGroup(c.db, me, c.params[0]!, (await c.body(groupSchema)).name) },
-  { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!) },
+  { method: "DELETE", path: path("/groups/:id"), run: (c, me) => deleteGroup(c.db, me, c.params[0]!, c.now) },
   { method: "POST", path: path("/groups/:id/code"), run: (c, me) => changeCode(c.db, me, c.params[0]!) },
   {
     method: "POST", path: path("/groups/:id/settlement"),
@@ -97,7 +98,7 @@ const routes: Route[] = [
       return getGroup(c.db, me, c.params[0]!);
     },
   },
-  { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!) },
+  { method: "DELETE", path: path("/groups/:id/members/:id"), run: (c, me) => removeMember(c.db, me, c.params[0]!, c.params[1]!, c.now) },
   { method: "GET", path: path("/invites/([0-9A-Za-z-]{1,20})"), run: (c, me) => getInvite(c.db, me, c.params[0]!) },
   { method: "POST", path: path("/invites/([0-9A-Za-z-]{1,20})/join"), run: (c, me) => joinGroup(c.db, me, c.params[0]!, c.now) },
   {
@@ -153,6 +154,14 @@ const routes: Route[] = [
   { method: "GET", path: path("/payments/:id"), run: (c, me) => getPayment(c.db, me, c.params[0]!, c.now) },
   { method: "PUT", path: path("/payments/:id"), run: async (c, me) => updatePayment(c.db, me, c.params[0]!, await c.body(paymentSchema), c.now) },
   { method: "DELETE", path: path("/payments/:id"), run: (c, me) => deletePayment(c.db, c.files, me, c.params[0]!, c.now) },
+  {
+    method: "POST", path: path("/payments/:id/monthly"),
+    run: async (c, me) => {
+      await setMonthly(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now);
+      return getPayment(c.db, me, c.params[0]!, c.now);
+    },
+  },
+  { method: "POST", path: path("/payments/:id/monthly/:id"), run: async (c, me) => answerMonthly(c.db, me, c.params[0]!, c.params[1]!, await c.body(monthlyAnswerSchema), c.now) },
   { method: "POST", path: path("/payments/:id/note"), run: async (c, me) => setNote(c.db, me, c.params[0]!, (await c.body(noteSchema)).note, c.now) },
   { method: "POST", path: path("/payments/:id/given"), run: async (c, me) => setGiven(c.db, me, c.params[0]!, (await c.body(answerSchema)).yes, c.now) },
   { method: "PUT", path: path("/payments/:id/image"), run: async (c, me) => changeImage(c.db, c.files, me, c.params[0]!, await c.picture(), c.now) },
@@ -188,7 +197,8 @@ export function createApp({ db, accounts, files, push, tryAgain = [1_000, 4_000,
     const transfers = await endTransfers(db, at);
     const votes = await endVotes(db, at);
     const loans = await endLoans(db, at);
-    return (await hasUnsent(db, at)) || answers || transfers || votes || loans;
+    const monthly = await checkMonthly(db, at);
+    return (await hasUnsent(db, at)) || answers || transfers || votes || loans || monthly;
   };
   const look = (at: Date) => {
     if (!looked || Math.abs(at.getTime() - looked.at) >= LOOK_EVERY)

@@ -4,6 +4,7 @@ import { and, arrayContains, eq, not, sql } from "drizzle-orm";
 import { unsettledIn } from "./cut";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
+import { memberLeft } from "./monthly";
 import { leaveNotice } from "./notices";
 import { groupMembers, groups, groupVotes, notices, users } from "./schema";
 import { isWaiting } from "./settlement";
@@ -20,9 +21,10 @@ type Held = NonNullable<Awaited<ReturnType<typeof closeGroup>>>;
 export const notSettled = (who: string) => new HttpError(409, "not_settled", `Settle up first. ${who}`);
 
 /** Someone is not in the group any more. Payments do not change, and a vote about them is over. Returns false if they were not in it. */
-export async function dropMember(tx: Db, id: string, userId: string, /** They know the code, and could come straight back with it. */ sent: boolean): Promise<boolean> {
+export async function dropMember(tx: Db, id: string, userId: string, /** They know the code, and could come straight back with it. */ sent: boolean, now: Date): Promise<boolean> {
   const gone = await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, userId))).returning({ userId: groupMembers.userId });
   await tx.delete(groupVotes).where(and(eq(groupVotes.groupId, id), eq(groupVotes.userId, userId)));
+  if (gone.length) await memberLeft(tx, id, userId, now);
   if (gone.length && sent) await tx.update(groups).set({ code: newCode(), updatedAt: sql`now()` }).where(eq(groups.id, id));
   return gone.length > 0;
 }
@@ -91,7 +93,7 @@ async function finish(tx: Db, group: Held, vote: Vote, actorId: string | null, n
   const agreed = others.every((one) => vote.yes.includes(one.id)) || now.getTime() - vote.createdAt.getTime() >= VOTE_MS;
   // Who has to say whether a group repayment arrived has to see the question. That ends by itself too.
   if (!agreed || (await isWaiting(tx, group.id, about.id))) return false;
-  await dropMember(tx, group.id, about.id, true);
+  await dropMember(tx, group.id, about.id, true, now);
   await leaveNotice(tx, { id: group.id, name: group.name }, about.id, "splits", null, now, () => ({ title: `You are out of ${group.name}`, text: "The others agreed on it. What is still open stays between you and your friends" }));
   for (const one of others) if (one.id !== actorId) await leaveNotice(tx, about, one.id, "splits", null, now, (name) => ({ title: `${name} is out of ${group.name}`, text: "What is still open between you stays" }), { groupId: group.id });
   return true;

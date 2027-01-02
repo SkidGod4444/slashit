@@ -439,6 +439,19 @@ Shows the payment and everyone's share. Only the payer can edit or delete it. Wh
 - Messages already sent cannot be changed. After an edit, the app offers to send a new one.
 - Deleting asks for confirmation and removes the payment and its shares.
 
+### Monthly splits
+
+The payer switches on “Repeat every month” on a bill. On the same day each month, only the payer is asked whether they paid it again. For a day missing from a shorter month, use its last day, then return to the original day. Dates follow Indian time, and the question comes at 9 in the morning. When nobody used SlashIt during the day, it is in the list at once and the phone rings the next morning, never at night. Turning on an old payment starts with the next date in the future.
+
+- **Yes** saves a regular payment through `createPayment`. The latest confirmed bill supplies the people and amounts. If the payer changes the total, they see the shares before saving. Friends then hear about the new bill and can disagree. Answers, repayments, screenshots and transaction references stay with the old bill.
+- **This month's bill may be there already**, because the payer shared its screenshot or typed it in. So a Yes first looks for a bill of theirs with the same amount or the same name, up to 15 days before or after the day, and asks whether it is the same one. If it is, it only counts for the month and nothing is added. The same goes the other way round: a screenshot that comes after the Yes is compared with that bill. There the same amount is enough, or the same purpose at another price, because one tap costs less than a friend who owes it twice.
+- **The question waits** on Home and under "Waiting for you" in the notifications until it is answered, like any other. Its button opens the bill, where the amount and the people are.
+- **No** skips that month. With no answer the question comes back after 3 and 6 days, then disappears after 30 days. The payer can still add the bill by hand.
+- **Stop** removes the schedule and open questions. Bills already saved stay. Changing the group of the latest bill or making it money given also ends the repeat. When the latest bill is deleted, maybe because Yes was a mistake, the next ones are made from the one before it. That month is not asked about again. Deleting the only one ends the repeat.
+- **When someone leaves**, no amount moves to anyone else automatically. The payer sees who left, opens Split with the remaining friends selected and checks the shares before saving. This also applies to former friends, but not to a friend in the bill who was never in the group. If the payer leaves or the group is deleted, the repeat ends and the payer hears about it.
+- **When nobody opens the app**, the next due check in `whatIsDue` asks separately for each missed month. Each question gets its full 30 days from then. Until the payer saves, there is no payment or share that could change balances or keep anyone in a group.
+- **Two phones** share one record per repeat and calendar month. A transaction locks the schedule, saves the payment and records the answer together. A retry returns the saved bill. An older month answered later cannot replace a newer month's split.
+
 ### New payment
 
 For a payment without a picture, everything is on one page, in the order people think of it:

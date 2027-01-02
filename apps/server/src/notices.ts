@@ -15,10 +15,10 @@ const KEEP = 50;
 /** Anything older is not news any more. This matters only when the server was down. */
 const FRESH = 3600 * 1000;
 
-/** Leaves a notice for this account, if a friend has one. `say` gets the name they know me by. */
-export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string; /** The request for a loan that it is about. */ loanId?: string } = {}): Promise<void> {
-  if (!userId || userId === me.id) return;
-  const [known] = await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, userId), eq(people.accountId, me.id)));
+/** Leaves a notice for this account, if a friend has one. `say` gets the name they know me by. Automatic notices have no sender. */
+export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name"> | null, userId: string | null, kind: Kind, paymentId: string | null, now: Date, say: (name: string) => Words, about: { requestId?: string; groupId?: string; /** The shares it is about. As long as one of them waits for an answer, it asks for that. */ shareIds?: string[]; /** The group repayment that it asks about. */ transferId?: string; /** The vote that it is about. */ voteId?: string; /** The request for a loan that it is about. */ loanId?: string; monthId?: string } = {}): Promise<void> {
+  if (!userId || userId === me?.id) return;
+  const [known] = me ? await tx.select({ name: people.name }).from(people).where(and(eq(people.ownerId, userId), eq(people.accountId, me.id))) : [];
   if (about.shareIds?.length) {
     // What it said about these shares before is not true any more. It stays only if it still asks something else about them.
     const old = and(eq(notices.userId, userId), or(eq(notices.kind, kind), not(waiting(notices))));
@@ -28,7 +28,7 @@ export async function leaveNotice(tx: Db, me: Pick<Me, "id" | "name">, userId: s
       .set({ shareIds: sql`(SELECT array_agg(one) FROM unnest(${notices.shareIds}) AS one WHERE NOT one = ANY(${sql.param(about.shareIds, notices.shareIds)}))` })
       .where(and(old, arrayOverlaps(notices.shareIds, about.shareIds)));
   }
-  await tx.insert(notices).values({ userId, kind, paymentId, ...about, createdAt: now, ...say(known?.name || me.name || "A friend") });
+  await tx.insert(notices).values({ userId, kind, paymentId, ...about, createdAt: now, ...say(known?.name || me?.name || "A friend") });
 }
 
 /** A question, with what happens without an answer, if anything does. Money given is not paid but cleared. */
@@ -55,21 +55,22 @@ const loanAsks = (notice: Record<"userId" | "loanId", SQLWrapper>) => sql<"asked
 export async function listNotices(db: Db, me: Me, now: Date, /** The app has the buttons to answer with. */ canAnswer: boolean): Promise<Notices> {
   const waits = and(isNull(friendRequests.rejectedAt), isNotNull(friendRequests.personId));
   const list = await db
-    .select({ id: notices.id, kind: notices.kind, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
+    .select({ id: notices.id, kind: notices.kind, title: notices.title, text: notices.text, paymentId: notices.paymentId, groupId: notices.groupId, requestId: notices.requestId, shareWaits: waiting(notices), loanId: notices.loanId, loanWaits: loanAsks(notices), monthId: notices.monthId, ends: endOf(notices.kind, notices.shareIds), given: allGiven(notices.shareIds), createdAt: notices.createdAt, seenAt: notices.seenAt })
     .from(notices)
     .leftJoin(friendRequests, eq(friendRequests.id, notices.requestId))
     .where(and(eq(notices.userId, me.id), or(isNull(notices.requestId), waits)))
     // Requests and questions come first, so that none of them drops off the end before it is answered.
-    .orderBy(sql`${notices.requestId} IS NULL AND NOT ${waiting(notices)} AND ${loanAsks(notices)} IS NULL`, desc(notices.createdAt), notices.id)
+    .orderBy(sql`${notices.requestId} IS NULL AND ${notices.monthId} IS NULL AND NOT ${waiting(notices)} AND ${loanAsks(notices)} IS NULL`, desc(notices.createdAt), notices.id)
     .limit(KEEP);
   const [settings] = await db.select({ splits: users.notifySplits, paid: users.notifyPaid, friends: users.notifyFriends }).from(users).where(eq(users.id, me.id));
   return {
     settings: settings!,
-    list: list.map(({ createdAt, seenAt, text, ends, given, shareWaits, loanId, loanWaits, ...notice }) => ({
+    list: list.map(({ createdAt, seenAt, text, ends, given, shareWaits, loanId, loanWaits, monthId, ...notice }) => ({
       ...notice,
       text: shareWaits && canAnswer ? `${text}. ${question(ends, given, now)}` : text,
       asks: shareWaits || loanWaits !== null,
       ...(loanId ? { loan: { id: loanId, asks: loanWaits && (loanWaits === "asked" ? "answer" : "sent") } } : {}),
+      ...(monthId ? { monthly: true as const } : {}),
       createdAt: createdAt.toISOString(),
       seen: seenAt !== null,
     })),

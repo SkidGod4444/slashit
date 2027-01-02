@@ -74,7 +74,9 @@ export default function NoticesScreen() {
   const row = (notice: Notice) => <ListRow key={notice.id} start={start(notice)} dot={unseen.includes(notice.id)} title={notice.title} text={about(notice)} opens={leads(notice)} onPress={leads(notice) ? () => open(notice) : undefined} />;
   const requests = data.list.filter((notice) => notice.requestId);
   const questions = data.list.filter((notice) => notice.asks);
-  const rest = data.list.filter((notice) => !notice.requestId && !notice.asks);
+  const months = data.list.filter((notice) => notice.monthly);
+  const asked = questions.length + months.length > 0;
+  const rest = data.list.filter((notice) => !notice.requestId && !notice.asks && !notice.monthly);
   const fresh = rest.filter((notice) => unseen.includes(notice.id));
   const old = rest.filter((notice) => !unseen.includes(notice.id));
   const reply = (notice: Notice, yes: boolean) =>
@@ -86,21 +88,22 @@ export default function NoticesScreen() {
     });
   return (
     <Page title={TITLE} footer={ask}>
-      {questions.length ? (
+      {asked ? (
         <Card title="Waiting for you" error={error}>
           {questions.map((notice) => {
             const [yes, no] = answersOf(notice);
             return <Question key={notice.id} start={start(notice)} title={notice.title} text={about(notice)} yes={yes} no={no} busy={busy} onOpen={leads(notice) ? () => open(notice) : undefined} onAnswer={(yes) => reply(notice, yes)} />;
           })}
+          {months.map(row)}
         </Card>
       ) : null}
       {requests.length ? (
-        <Card title="Friend requests" error={questions.length ? null : error} help="They aren't told if you reject.">
+        <Card title="Friend requests" error={asked ? null : error} help="They aren't told if you reject.">
           {requests.map((notice) => (
             <Question key={notice.id} start={start(notice)} title={notice.title} text={about(notice)} yes="Accept" no="Reject" busy={busy} onAnswer={(yes) => reply(notice, yes)} />
           ))}
         </Card>
-      ) : error && !questions.length ? (
+      ) : error && !asked ? (
         <Card error={error} />
       ) : null}
       {friends.length ? (

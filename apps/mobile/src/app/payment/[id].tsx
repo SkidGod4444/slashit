@@ -6,6 +6,7 @@ import { Card, ListRow, ToggleRow } from "../../components/card";
 import { openDays } from "../../components/date-row";
 import { GroupBadge, IconBadge, LineBadge, ROW_BADGE } from "../../components/group-look";
 import { Bin, Bubble, Pen, Picture } from "../../components/icons";
+import { Monthly } from "../../components/monthly";
 import { NoteField } from "../../components/note-field";
 import { Question } from "../../components/question";
 import { Repay } from "../../components/repay";
@@ -193,6 +194,7 @@ function Details({ payment, onChange, reload }: { payment: Payment; onChange: (p
       />
       {given || loan ? null : <SplitBar pieces={piecesOf(payment)} caption={leftText(payment)} />}
       {payer.isMe && !given && !payment.note ? <NoteField value={note} onChange={setNote} onDone={saveNote} /> : null}
+      {payer.isMe && payment.monthly !== undefined ? <Monthly payment={payment} onChange={onChange} reload={reload} /> : null}
       {questions.length ? (
         <Card marked title="Is this right?">
           {questions}

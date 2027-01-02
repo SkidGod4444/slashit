@@ -1,4 +1,4 @@
-import { CONFIRMS, type Activity, type Answered, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, type LoanInput, type LoanRequest, MAX_PICTURE_BYTES, Me, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
+import { CONFIRMS, type Activity, type Answered, type ApiError, Balances, EarlierInput, Found, FriendDetail, FriendKey, Group, GroupDetail, GroupSpending, History, Invite, type LoanInput, type LoanRequest, MAX_PICTURE_BYTES, Me, type MonthlyAnswer, NewPaymentInput, NewPersonInput, Notices, NoticeSettings, Payment, PaymentInput, type PayRequest, Person, PersonInput, ProfileInput, type RepaymentInput, type RepaymentOptions, type RepaymentReceipt, type Same, type SameInput, Telemetry, type UsernameHeld, type SettlementInput } from "@slashit/core";
 import Constants from "expo-constants";
 import { readPicture } from "./files";
 import { reach, type Answer } from "./reach";
@@ -149,6 +149,8 @@ export const api = {
   /** The payment that one that is not saved yet may be the same as. */
   same: (input: SameInput) => call<{ same: Same | null }>("POST", SAME, input),
   createPayment: (payment: NewPaymentInput) => call<Payment>("POST", "/payments", payment),
+  setMonthly: (id: string, yes: boolean) => call<Payment>("POST", `/payments/${id}/monthly`, { yes }),
+  answerMonthly: (id: string, question: string, answer: MonthlyAnswer) => call<Payment>("POST", `/payments/${id}/monthly/${question}`, answer),
   updatePayment: (id: string, payment: PaymentInput) => call<Payment>("PUT", `/payments/${id}`, payment),
   deletePayment: (id: string) => call<void>("DELETE", `/payments/${id}`),
   saveScreenshot: (id: string, uri: string) => upload<Payment>(`/payments/${id}/image`, uri),

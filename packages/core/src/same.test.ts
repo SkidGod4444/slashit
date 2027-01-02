@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { samePayment, type Paid } from "./same";
+import { likeBill, samePayment, samePurpose, type Paid } from "./same";
 
 const base: Paid = { amountPaise: 90000, paidAt: "2026-12-31T04:45:00Z", exact: true, payee: "MEERA NAIR", note: null, upiRef: null };
 const paid = (rest: Partial<Paid> = {}): Paid => ({ ...base, ...rest });
@@ -45,4 +45,22 @@ test("two that were typed in are the same only when they are also called the sam
   expect(samePayment(tea, { ...tea, ...at("08:00:00"), note: " tea " })).toBe("details");
   expect(samePayment(tea, { ...tea, note: "Snacks" })).toBeNull();
   expect(samePayment(tea, { ...tea, paidAt: "2027-01-01T04:45:00Z" })).toBeNull();
+});
+
+test("a bill may be this month's with the same name or the same amount, and both is the best guess", () => {
+  const wifi = { amountPaise: 60000, payee: null, note: "Wi-Fi" };
+  expect(likeBill(wifi, { ...wifi, note: " wi-fi " })).toBe(0);
+  expect(likeBill({ ...wifi, payee: "MEERA NAIR" }, { amountPaise: 60000, payee: "Meera Nair", note: "Flat" })).toBe(0);
+  expect(likeBill(wifi, { ...wifi, amountPaise: 70000 })).toBe(1);
+  expect(likeBill(wifi, { amountPaise: 60000, payee: "Nair Homes", note: null })).toBe(2);
+  expect(likeBill({ ...wifi, payee: "Kiran" }, { amountPaise: 60000, payee: "Nair Homes", note: null })).toBe(3);
+  expect(likeBill(wifi, { amountPaise: 70000, payee: "Nair Homes", note: null })).toBeNull();
+  // Two without a name have nothing in common by that.
+  expect(likeBill({ amountPaise: 100, payee: null, note: null }, { amountPaise: 200, payee: null, note: null })).toBeNull();
+});
+
+test("the same purpose is what someone typed for both, and never only the shop", () => {
+  expect(samePurpose({ note: "Wi-Fi " }, { note: "wi-fi" })).toBe(true);
+  expect(samePurpose({ note: "Wi-Fi" }, { note: "Rent" })).toBe(false);
+  for (const note of [null, "", " "]) expect(samePurpose({ note }, { note })).toBe(false);
 });

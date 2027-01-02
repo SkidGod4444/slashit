@@ -113,7 +113,7 @@ export function Banner() {
   }
   // The page with all of them shows it already.
   if (path === "/notices") return null;
-  const questions = data?.list.filter((notice) => (notice.requestId || notice.asks) && !sent.includes(notice.id)) ?? [];
+  const questions = data?.list.filter((notice) => (notice.requestId || notice.asks || notice.monthly) && !sent.includes(notice.id)) ?? [];
   const asked = questions.find((notice) => notice.id === fresh?.id) ?? (fresh ? null : home ? questions[0] : null);
   const notice = asked ?? (fresh && !sent.includes(fresh.id) ? fresh : null);
   // The page of the payment or of the loan asks the same.
@@ -133,8 +133,14 @@ export function Banner() {
     <Pane key={notice.id} news={notice.id} icon={<Bell color={colors.accent} />} title={notice.title} text={notice.text} touch={fresh ? "news" : null} stays={!!asked && home} locked={!!asked && home} onPress={() => open(notice)} onClose={dismiss}>
       {asked ? (
         <>
-          <SmallButton label={yes} name={`${yes}. ${notice.title}`} filled onPress={() => reply(true)} />
-          <SmallButton label={no} name={`${no}. ${notice.title}`} onPress={() => reply(false)} />
+          {notice.monthly ? (
+            <SmallButton label="Open bill" name={`Open bill. ${notice.title}`} filled onPress={() => open(notice)} />
+          ) : (
+            <>
+              <SmallButton label={yes} name={`${yes}. ${notice.title}`} filled onPress={() => reply(true)} />
+              <SmallButton label={no} name={`${no}. ${notice.title}`} onPress={() => reply(false)} />
+            </>
+          )}
           {home && more ? (
             <Press accessibilityLabel={`${more} more questions`} hitSlop={12} onPress={() => router.push("/notices")} style={styles.more}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: colors.accent }}>{`${more} more`}</Text>

@@ -141,6 +141,35 @@ export const payments = pgTable(
   ],
 ).enableRLS();
 
+/** The latest confirmed bill is the starting point for the next split. */
+export const monthlySplits = pgTable(
+  "monthly_splits",
+  {
+    id: id(),
+    templateId: uuid("template_id").notNull().unique().references(() => payments.id, { onDelete: "cascade" }),
+    day: integer("day").notNull(),
+    nextAt: time("next_at").notNull(),
+    /** Who left the group since. Someone in the bill who was never in the group is not missing from it. */
+    leftIds: uuid("left_ids").array().notNull().default([]),
+  },
+  (t) => [index("monthly_due").on(t.nextAt), check("monthly_day", sql`${t.day} BETWEEN 1 AND 31`)],
+).enableRLS();
+
+/** A month is either a private question or a link to a confirmed payment. Stopping removes only these links. */
+export const splitMonths = pgTable(
+  "split_months",
+  {
+    id: id(),
+    repeatId: uuid("repeat_id").notNull().references(() => monthlySplits.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    dueAt: time("due_at").notNull(),
+    askedAt: time("asked_at").notNull(),
+    remindAt: time("remind_at"),
+    paymentId: uuid("payment_id").unique().references(() => payments.id, { onDelete: "cascade" }),
+  },
+  (t) => [unique("once_each_month").on(t.repeatId, t.month), index("monthly_reminders").on(t.remindAt)],
+).enableRLS();
+
 export const shares = pgTable(
   "shares",
   {
@@ -296,6 +325,7 @@ export const notices = pgTable(
     voteId: uuid("vote_id").references(() => groupVotes.id, { onDelete: "cascade" }),
     /** Someone asks for money. The buttons show only as long as that waits for whoever got the notice. */
     loanId: uuid("loan_id").references(() => loanRequests.id, { onDelete: "cascade" }),
+    monthId: uuid("month_id").unique().references(() => splitMonths.id, { onDelete: "cascade" }),
     createdAt: time("created_at").notNull(),
     seenAt: time("seen_at"),
     /** Set when it is handed over for sending, so that each one reaches a phone at most once. */
@@ -381,4 +411,4 @@ export const repayments = pgTable(
 ).enableRLS();
 
 /** Every table, in an order in which they can be filled. */
-export const tables = [users, people, friendRequests, groups, groupMembers, payments, shares, groupTransfers, groupVotes, loanRequests, history, payLinks, notices, devices, telemetry, readings, repayments];
+export const tables = [users, people, friendRequests, groups, groupMembers, payments, monthlySplits, splitMonths, shares, groupTransfers, groupVotes, loanRequests, history, payLinks, notices, devices, telemetry, readings, repayments];

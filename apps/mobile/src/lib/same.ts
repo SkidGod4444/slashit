@@ -1,6 +1,6 @@
-import { formatRupees, type Same } from "@slashit/core";
+import { formatRupees, type Payment, type PaymentInput, type Same } from "@slashit/core";
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, RequestError } from "./api";
 import { ask } from "./dialogs";
 import { toSame, type Draft } from "./draft";
 import { formatDay } from "./format";
@@ -13,6 +13,16 @@ export const sameDetails = ({ amountPaise, title, paidAt }: Same) => `${formatRu
 
 /** Asks whether it is the same as one that is saved already. Nobody but the person who paid can know. */
 export const isSame = (same: Same) => ask("Is it the same payment?", `${same.by ? `${same.by} added` : "Already in SlashIt:"} ${sameDetails(same)}`, "Yes, same", { no: "No, a new one" });
+
+/** Yes to "Paid it again?". This month's bill may be there already, from a screenshot or added by hand, and nobody should owe it twice. */
+export async function saveMonth(templateId: string, questionId: string, bill: PaymentInput): Promise<Payment> {
+  try {
+    return await api.answerMonthly(templateId, questionId, { yes: true, bill });
+  } catch (problem) {
+    if (!(problem instanceof RequestError && problem.same)) throw problem;
+    return api.answerMonthly(templateId, questionId, (await isSame(problem.same)) ? { yes: true, same: problem.same.paymentId } : { yes: true, bill, sure: true });
+  }
+}
 
 /** The payment that a draft may be the same as, before anyone goes on with it. The server looks again when it is saved. */
 export function useSame(draft: Draft): Same | null {

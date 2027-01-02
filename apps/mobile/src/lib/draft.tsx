@@ -1,4 +1,4 @@
-import { canBeGiven, makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading, type SameInput } from "@slashit/core";
+import { canBeGiven, makeSeen, parsePayment, splitEqually, type Group, type ParsedPayment, type Payment, type PaymentInput, type PaymentStatus, type Person, type Reading, type SameInput, type SplitMonth } from "@slashit/core";
 import * as Application from "expo-application";
 import { randomUUID } from "expo-crypto";
 import * as Device from "expo-device";
@@ -14,6 +14,8 @@ import { removeCopy } from "./files";
 export type Draft = {
   id: string;
   editing: boolean;
+  /** A new split that answers a particular month's question when saved. */
+  monthly?: { templateId: string; questionId: string };
   imageUri: string | null;
   /** The image is still being read. */
   reading: boolean;
@@ -140,7 +142,7 @@ type DraftState = {
   startEmpty: (its?: ForGroup) => void;
   /** The draft is there at once, and this is done when the image has been read into it. */
   startFromImage: (uri: string, its?: ForGroup) => Promise<void>;
-  startFromPayment: (payment: Payment) => void;
+  startFromPayment: (payment: Payment, month?: SplitMonth, amountPaise?: number) => void;
   /** Goes on with a draft that was taken away. */
   resume: (draft: Draft) => void;
   update: (change: Partial<Draft> | ((old: Draft) => Partial<Draft>)) => void;
@@ -178,19 +180,17 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       const found = await readScreenshot(uri);
       if (held.current?.id === next.id) update(found);
     },
-    startFromPayment: (payment) => {
+    startFromPayment: (payment, month, amountPaise = payment.amountPaise) => {
+      const friends = month ? payment.shares.filter((one) => !payment.monthly?.missing.includes(one.personId!)) : payment.shares;
       const payerIncluded = payment.payerPaise > 0;
       const equal = splitEqually(payment.amountPaise, payment.shares.length, payerIncluded).friendPaise;
       replace({
         ...empty(),
-        id: payment.id,
-        editing: true,
-        sourceApp: payment.sourceApp,
-        amountPaise: payment.amountPaise,
+        ...(month ? { monthly: { templateId: payment.id, questionId: month.id } } : { id: payment.id, editing: true, sourceApp: payment.sourceApp, upiRef: payment.upiRef ?? "" }),
+        amountPaise,
         payee: payment.payee ?? "",
         note: payment.note ?? "",
-        paidAt: new Date(payment.paidAt),
-        upiRef: payment.upiRef ?? "",
+        paidAt: new Date(month?.dueAt ?? payment.paidAt),
         group: payment.group,
         given: payment.given ?? false,
         isBill: !payment.given,
@@ -198,12 +198,12 @@ export function DraftProvider({ children }: { children: ReactNode }) {
           // As a bill it would be split with the payer, like any other.
           payerIncluded: payerIncluded || payment.given === true,
           custom: payment.shares.some((share, i) => share.amountPaise !== equal[i]),
-          friends: payment.shares.map((share) => ({
+          friends: friends.map((share) => ({
             person: { id: share.personId!, userId: share.userId, name: share.name, username: null, phone: share.phone, email: null, joined: share.joined },
             amountPaise: share.amountPaise,
           })),
         },
-        paid: payment.shares
+        paid: month ? [] : payment.shares
           .filter((share) => share.settledAt || share.claim)
           .map((share) => ({ personId: share.personId!, name: share.name, amountPaise: share.amountPaise })),
       });
