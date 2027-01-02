@@ -128,7 +128,7 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
   refuseMyself(me, input, null);
   return db.transaction(async (tx) => {
     await holdLists(tx, me.id);
-    const [old] = await tx.select({ phone: people.phone, phoneTyped: people.phoneTyped, email: people.email, accountId: people.accountId, proved: users.email, deletedAt: users.deletedAt }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
+    const [old] = await tx.select({ phone: people.phone, phoneTyped: people.phoneTyped, email: people.email, accountId: people.accountId, proved: users.email, theirs: users.phone, deletedAt: users.deletedAt }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
     if (!old) throw notFound();
     // Another address means another account, or none if it was the old address that linked them.
     const accountId = input.email === old.email ? old.accountId : ((await accountWith(tx, input.email)) ?? (old.email && old.email === old.proved ? null : old.accountId));
@@ -146,7 +146,9 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
     if (byPhone) throw new HttpError(409, "number_in_use", `${byPhone.name} already has that number`);
     const byEmail = (input.email && (await taken(eq(people.email, input.email)))) || (accountId && (await taken(eq(people.accountId, accountId))));
     if (byEmail) throw new HttpError(409, "email_in_use", `${byEmail.name} already has that email address`);
-    await tx.update(people).set({ ...input, phoneTyped: input.phone === old.phone ? old.phoneTyped : input.phone !== null, accountId: accountId === old.accountId ? accountId : null, updatedAt: sql`now()` }).where(eq(people.id, id));
+    // Without a number on the list, the app can have filled in the one of the account. Nobody knows then who typed it.
+    const filled = !old.phone && input.phone === old.theirs;
+    await tx.update(people).set({ ...input, phoneTyped: input.phone === old.phone ? old.phoneTyped : input.phone !== null && !filled, accountId: accountId === old.accountId ? accountId : null, updatedAt: sql`now()` }).where(eq(people.id, id));
     if (accountId) await link(tx, me.id, id, accountId);
     return findPerson(tx, id);
   });

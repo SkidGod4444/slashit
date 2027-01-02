@@ -266,6 +266,18 @@ describe("the number and address that a friend has", () => {
     expect(await home(priya)).toMatchObject([{ name: "Asha G", netPaise: 5000, phone: "+919876543219", email: null }]);
   });
 
+  test("go at once too when a friend only saved the page that the app had filled in", async () => {
+    const hers = (await rahul.call("POST", "/people", { name: "Asha", phone: null, email: mail(numbers.asha) })).body;
+    await split(asha, await addFriend(asha, "Rahul", numbers.rahul), 2000);
+    // He has no number for her, so the page shows the one of her account, because she has paid for him.
+    const shown = (await rahul.callNew("GET", `/balances/p_${hers.id}`)).body.phone;
+    expect(shown).toBe(numbers.asha);
+    await rahul.call("PATCH", `/people/${hers.id}`, { name: "Asha from work", phone: shown, email: mail(numbers.asha) });
+    await split(rahul, hers, 5000);
+    await leave();
+    expect(await home(rahul)).toMatchObject([{ name: "Asha from work", netPaise: 3000, phone: null, email: mail(numbers.asha) }]);
+  });
+
   test("do not keep a new account from being a new friend", async () => {
     const { hers } = await both();
     await split(rahul, hers, 5000);
@@ -387,6 +399,15 @@ describe("what two people owe each other", () => {
     expect(await home(priya)).toEqual([]);
     expect((await list(rahul))[0]!.text).toBe("You don't owe them ₹200 any more");
     expect((await list(priya)).some((one) => one.title.includes("deleted"))).toBe(false);
+  });
+
+  test("while she is gone, saying that his own share is not right does not make her owe more", async () => {
+    const { his, hers } = await both();
+    const bill = await split(asha, his, 30000);
+    await split(rahul, hers, 50000);
+    await gone();
+    expect((await rahul.callNew("POST", `/shares/${bill.shares[0].id}/agreed`, { yes: false })).body.shares[0]).toMatchObject({ agreed: false });
+    expect(await home(rahul)).toMatchObject([{ netPaise: 20000 }]);
   });
 
   test("while she is gone, nothing that he says about his own side makes her owe more", async () => {

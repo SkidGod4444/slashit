@@ -71,7 +71,7 @@ function Ready({ open }: Leaving) {
         <ListRow start={<StartBadge icon="people" size={ROW_BADGE} />} title="You in your groups" text="Someone else looks after those you made" />
       </Card>
       <Card title="What stays">
-        {open.some((one) => one.paise < 0) ? <ListRow start={<StartBadge icon="coin" size={ROW_BADGE} />} title="What you owe" text="Friends you owe keep the number and email they typed for you until it's paid. Sign up again with this email, and it's back." /> : null}
+        {open.some((one) => one.paise < 0) ? <ListRow start={<StartBadge icon="coin" size={ROW_BADGE} />} title="What you owe" text="Friends you owe can keep the number and email they typed for you until it's paid. Sign up again with this email, and it's back." /> : null}
         <ListRow start={<StartBadge icon="cart" size={ROW_BADGE} />} title="Bills with friends" text="Under the name they have for you" />
         <ListRow start={<LineBadge size={ROW_BADGE}><Picture color={colors.onAccent} /></LineBadge>} title="Payment pictures" text="SlashIt keeps them to learn from. Delete them in your splits first if you don't want that." opens onPress={() => tell("Payment pictures", PICTURES)} />
       </Card>
