@@ -57,7 +57,7 @@ To take an update back: `bunx eas-cli@latest update:roll-back-to-embedded --chan
 
 ## A new version of the app
 
-1. Raise `version` in `apps/mobile/app.json` and `apps/mobile/package.json`.
+1. Raise `version` in `apps/mobile/app.json` and `apps/mobile/package.json`. Set `WINTER` in `apps/mobile/app.config.ts` to the season: phones show that icon until the app has been opened once. Change it only here, because it is native.
 2. `bun run release` builds and signs it, and stops if a test setting got into it.
 3. Install it on a phone and try it.
 4. Publish it. The file has to be named `slashit.apk`, because the website's button leads to the newest release:
@@ -77,4 +77,4 @@ Two things depend on this address:
 
 **What search engines and chats show** is in the `<head>` of each page in `apps/web/public`. The pictures for links are drawn in `apps/web/share-images.html`, which says how to save them. Only the home page is meant to be found: the pages behind links that people send to each other have `noindex`.
 
-When the logo changes with the season, change `icon.png`, `icon-96.png`, `apple-touch-icon.png` and `favicon.ico` there too, and save the pictures again.
+When the logo changes with the season, change `icon.png`, `icon-96.png`, `apple-touch-icon.png` and `favicon.ico` there too, and save the pictures again. The app changes its own icon by itself.

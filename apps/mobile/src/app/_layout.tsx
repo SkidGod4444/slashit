@@ -18,6 +18,7 @@ import { Permissions } from "../components/permissions";
 import { Snowfall } from "../components/snowfall";
 import { useColors } from "../components/theme";
 import { TellWhatsNew } from "../components/whats-new";
+import { KeepIcon } from "../lib/app-icon";
 import { DraftProvider } from "../lib/draft";
 import { NoticesProvider } from "../lib/notices";
 import { permissionsToAsk, type Permission } from "../lib/permissions";
@@ -87,6 +88,7 @@ function App() {
       {ready && toAsk.length ? <Permissions list={toAsk} onDone={asked} /> : null}
       <Snowfall started={opened} />
       <KeepNew picture={COIN} color={colors.brand} />
+      <KeepIcon />
       <Opening ready={ready && !update.wait} updating={update.updating} onOver={open} />
     </>
   );

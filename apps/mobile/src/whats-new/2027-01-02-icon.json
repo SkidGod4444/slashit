@@ -1,0 +1,9 @@
+{
+  "kind": "new",
+  "icon": "home",
+  "title": "The icon follows the winter theme",
+  "text": [
+    "Switch off \"Winter theme\" in Settings and leave SlashIt. The icon on your home screen loses its snow too.",
+    "When winter is over, it changes by itself after you have used SlashIt."
+  ]
+}

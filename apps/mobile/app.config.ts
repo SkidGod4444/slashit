@@ -13,7 +13,11 @@ const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs"
  */
 const DEV = process.env.APP_VARIANT === "development";
 
-/** The one switch for the snowy logo. After the winter days, set it to false and build the app again. */
+/**
+ * Which icon a phone shows until SlashIt has been opened once. From then on the app changes it by itself, with the winter theme
+ * (src/lib/season.ts). Change this only together with a new version for everyone to install, because no update reaches an app that
+ * was built with the other one.
+ */
 const WINTER = true;
 
 /**
@@ -30,9 +34,9 @@ const FIREBASE = "./google-services.json";
 /** The same for SlashIt (Dev), made from that one. */
 const FIREBASE_DEV = "./.expo/google-services.json";
 
-const images = `./assets/images${WINTER ? "/winter" : ""}`;
+const images = "./assets/images";
 
-/** app.json, with the icon for the season, and with another name and ID when it is not the real app. */
+/** app.json, with the icons, and with another name and ID when it is not the real app. */
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const file = `${projectRoot}/${FIREBASE}`;
   const push = existsSync(file);
@@ -48,6 +52,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The real app only gets updates that were made for it, never one that is still being tried out.
     updates: { ...config.updates, requestHeaders: { "expo-channel-name": DEV ? "development" : "production" } },
     name: `${config.name}${DEV ? " (Dev)" : ""}`,
+    plugins: [...(config.plugins ?? []), ["./modules/app-icon/plugin", { winter: WINTER }]],
     ios: { ...config.ios, bundleIdentifier: id },
     icon: `${images}/icon.png`,
     android: {
@@ -66,6 +71,6 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       },
     },
     web: { ...config.web, favicon: `${images}/icon.png` },
-    extra: { ...config.extra, winter: WINTER, push },
+    extra: { ...config.extra, push },
   };
 };
