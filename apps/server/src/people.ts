@@ -1,5 +1,5 @@
 import { formatPhone, type Me, type Person } from "@slashit/core";
-import { and, desc, eq, exists, inArray, isNotNull, isNull, max, ne, notExists, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, max, ne, notExists, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db";
 import { HttpError, notFound } from "./errors";
@@ -38,6 +38,9 @@ export async function listPeople(db: Db, me: Me): Promise<Person[]> {
     .orderBy(desc(sql`GREATEST(${max(payments.createdAt)}, ${people.createdAt})`), people.name);
 }
 
+/** Without a way to reach them. */
+export const NOWHERE = { phone: null, phoneTyped: false, email: null };
+
 type Fields = { name: string; phone: string | null; email: string | null };
 
 /** Adding someone who is already there returns the friend you have, with the name you gave them, and fills in what was missing. */
@@ -55,14 +58,18 @@ export async function keepPerson(tx: Db, me: { id: string }, input: Fields, user
   const accountId = userId ?? (await accountWith(tx, input.email));
   const [asked] = accountId ? await tx.select({ personId: friendRequests.personId }).from(friendRequests).where(and(eq(friendRequests.fromId, me.id), eq(friendRequests.toId, accountId))) : [];
   const same = or(accountId ? eq(people.accountId, accountId) : undefined, asked?.personId ? eq(people.id, asked.personId) : undefined, input.email ? eq(people.email, input.email) : undefined, input.phone ? eq(people.phone, input.phone) : undefined);
-  const mine = same ? await tx.select().from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt), same)) : [];
+  const mine = same ? await tx.select({ ...getTableColumns(people), joined }).from(people).where(and(eq(people.ownerId, me.id), isNull(people.removedAt), same)) : [];
+  // Someone who deleted their account can still have a number or an address here. A new account is somebody new, whatever number it has.
+  const here = mine.filter((one) => !accountId || !one.accountId || one.accountId === accountId || one.joined);
   // Someone else in a group can say that they have the number of a friend of mine. That does not make them this friend.
-  const old = mine.find((one) => accountId && one.accountId === accountId) ?? mine.find((one) => one.id === asked?.personId && !one.accountId) ?? mine.find((one) => input.email && one.email === input.email) ?? (userId ? undefined : mine.find((one) => input.phone && one.phone === input.phone));
+  const old = here.find((one) => accountId && one.accountId === accountId) ?? here.find((one) => one.id === asked?.personId && !one.accountId) ?? here.find((one) => input.email && one.email === input.email) ?? (userId ? undefined : here.find((one) => input.phone && one.phone === input.phone));
   const free = <K extends "phone" | "email" | "accountId">(key: K, value: string | null) => (value && !mine.some((one) => one !== old && one[key] === value) ? value : null);
   const given = { phone: free("phone", input.phone), email: free("email", input.email) };
+  // With an account chosen from a group or a payment, the app sends the number of that account along.
+  const typed = !userId && input.phone !== null;
   const [{ id }] = (old
-    ? await tx.update(people).set({ phone: old.phone ?? given.phone, email: old.email ?? given.email, updatedAt: sql`now()` }).where(eq(people.id, old.id)).returning({ id: people.id })
-    : await tx.insert(people).values({ ownerId: me.id, name: input.name, ...given }).returning({ id: people.id })) as [{ id: string }];
+    ? await tx.update(people).set({ phone: old.phone ?? given.phone, phoneTyped: old.phone && old.phone !== input.phone ? old.phoneTyped : old.phoneTyped || (typed && (old.phone ?? given.phone) !== null), email: old.email ?? given.email, updatedAt: sql`now()` }).where(eq(people.id, old.id)).returning({ id: people.id })
+    : await tx.insert(people).values({ ownerId: me.id, name: input.name, ...given, phoneTyped: typed && given.phone !== null }).returning({ id: people.id })) as [{ id: string }];
   const linked = old?.accountId ?? free("accountId", accountId);
   if (linked && linked === accountId) await link(tx, me.id, id, linked);
   return findPerson(tx, id);
@@ -106,7 +113,7 @@ export async function removeFriend(db: Db, me: Me, id: string | null, account: s
     if (either.every((one) => one.removedAt)) throw notFound();
     await tx.delete(people).where(and(inArray(people.id, ids), unused(tx)));
     // Without the number and address, someone added with them later is a new friend, who has to be asked again.
-    await tx.update(people).set({ removedAt: now, phone: null, email: null }).where(inArray(people.id, ids));
+    await tx.update(people).set({ removedAt: now, ...NOWHERE }).where(inArray(people.id, ids));
     await friendsLeft(tx, ids);
     await tx.update(friendRequests).set({ personId: null }).where(inArray(friendRequests.personId, ids));
     if (!account) return;
@@ -121,7 +128,7 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
   refuseMyself(me, input, null);
   return db.transaction(async (tx) => {
     await holdLists(tx, me.id);
-    const [old] = await tx.select({ email: people.email, accountId: people.accountId, proved: users.email, deletedAt: users.deletedAt }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
+    const [old] = await tx.select({ phone: people.phone, phoneTyped: people.phoneTyped, email: people.email, accountId: people.accountId, proved: users.email, deletedAt: users.deletedAt }).from(people).leftJoin(users, eq(users.id, people.accountId)).where(and(eq(people.id, id), eq(people.ownerId, me.id), isNull(people.removedAt)));
     if (!old) throw notFound();
     // Another address means another account, or none if it was the old address that linked them.
     const accountId = input.email === old.email ? old.accountId : ((await accountWith(tx, input.email)) ?? (old.email && old.email === old.proved ? null : old.accountId));
@@ -139,7 +146,7 @@ export async function updatePerson(db: Db, me: Me, id: string, input: Fields): P
     if (byPhone) throw new HttpError(409, "number_in_use", `${byPhone.name} already has that number`);
     const byEmail = (input.email && (await taken(eq(people.email, input.email)))) || (accountId && (await taken(eq(people.accountId, accountId))));
     if (byEmail) throw new HttpError(409, "email_in_use", `${byEmail.name} already has that email address`);
-    await tx.update(people).set({ ...input, accountId: accountId === old.accountId ? accountId : null, updatedAt: sql`now()` }).where(eq(people.id, id));
+    await tx.update(people).set({ ...input, phoneTyped: input.phone === old.phone ? old.phoneTyped : input.phone !== null, accountId: accountId === old.accountId ? accountId : null, updatedAt: sql`now()` }).where(eq(people.id, id));
     if (accountId) await link(tx, me.id, id, accountId);
     return findPerson(tx, id);
   });

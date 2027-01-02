@@ -158,6 +158,9 @@ Automatic WhatsApp messages, working offline, moving money, currencies other tha
   - When the two owe each other, only what is left after adjusting counts. If the friend would get money, every share stays as it was, so that exactly the same is left. If not, all of them end together.
   - A loan that bills don't change is looked at by itself, as everywhere.
   - A group repayment that waits for an answer counts for nothing, as after 7 days without one.
+- **A friend who still gets money keeps the number and email that they typed for them,** until it is paid (the owner's decision, 2027-01-02). Without them, there would be no way to ask for it. They go within minutes after that.
+  - The app fills in the number by itself when someone is added from a group or a payment. That is the number of the account, not one that the friend had, so it goes at once. `phone_typed` tells the two apart. For numbers from before this, nobody knows, so they go too. An email was always typed.
+  - Someone who still gets money and adds the same email or number again finds the entry they have. A new account is always a new friend, even with the same number.
 - **What goes:** name, photo, number, UPI ID, email, username, phones, telemetry, notifications, links to pay, requests, and their own list of friends. Bills that nobody else has a part in go too, unless there is a payment picture or a reading.
 - **What stays:** the bills that friends are in, with their history, because they are the friend's too. Others in a group who had them on no list read "Deleted account". **Payment pictures and what was read in them stay** to learn from (the owner's decision). The page says so before anyone deletes, and that a picture deleted in its split before is gone for good.
 - **Groups they made** go to whoever has been in them the longest, who hears about it. One without anyone else goes.
@@ -592,7 +595,7 @@ The text reader is a local module because the existing community packages have n
 | Table | Fields |
 |---|---|
 | users | id, clerk_id (unique), email (unique), phone (optional, not checked), name, username (unique, small letters), username_at, upi_id, photo (optional), notify_splits, notify_paid, notify_friends, deletes_at (asked to delete it, and it goes then at the latest), deleted_at (gone, and everything else in the row is empty), return_mark (only while a deleted account owes something) |
-| people | id, owner_id, name, phone, email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
+| people | id, owner_id, name, phone, phone_typed (by the owner of the list, and not taken over from the account), email and account_id (each optional, and unique for each owner), removed_at (no friend any more, kept for old payments) |
 | friend_requests | id, from_id, to_id, person_id (the friend on the asker's list), rejected_at, created_at. One for each pair and direction |
 | groups | id, owner_id, name, code (unique) |
 | group_members | group_id, user_id, joined_at |

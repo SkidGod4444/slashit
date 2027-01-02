@@ -54,6 +54,9 @@ export const people = pgTable(
     ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     phone: text("phone"),
+    /** Whether the owner of this list gave the number themselves. Otherwise the app took it over from the account, or it is from before 2027-01-02 and nobody knows. */
+    phoneTyped: boolean("phone_typed").notNull().default(false),
+    /** Always typed by the owner of this list. */
     email: text("email"),
     /** Their account, which then sees the splits with them. It is set when they have proved the email address, when they said yes to a friend request, or when they share a group or a payment with the owner. */
     accountId: uuid("account_id").references(() => users.id, { onDelete: "set null" }),

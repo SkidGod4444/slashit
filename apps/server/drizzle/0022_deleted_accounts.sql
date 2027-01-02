@@ -1,4 +1,5 @@
 ALTER TABLE "notices" ADD COLUMN "friend_id" uuid;--> statement-breakpoint
+ALTER TABLE "people" ADD COLUMN "phone_typed" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "deletes_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "return_mark" text;--> statement-breakpoint

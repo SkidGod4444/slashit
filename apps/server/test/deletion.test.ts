@@ -165,7 +165,7 @@ describe("with money open", () => {
     expect((await rahul.callNew("GET", `/payments/${bill.id}`)).body.shares[0]).toMatchObject({ settledBy: "Asha from work", claim: null });
     expect((await list(rahul)).filter((one) => "friend" in one)).toMatchObject([{ title: "Asha from work deleted their account", text: "You don't owe them ₹240 any more" }]);
     expect((await rahul.callNew("GET", `/balances/u_${asha.me.id}`)).body).toMatchObject({ name: "Asha from work", gone: true, netPaise: 0 });
-    expect(await home(priya)).toMatchObject([{ name: "Asha P", netPaise: 5000, joined: false, username: null, phone: null, email: null }]);
+    expect(await home(priya)).toMatchObject([{ name: "Asha P", netPaise: 5000, joined: false, username: null, phone: numbers.asha, email: mail(numbers.asha) }]);
     expect((await list(priya)).find((one) => one.title === "Asha P deleted their account")).toMatchObject({ text: "They still owe you ₹50. It stays on your list" });
     // Only Priya can say that it arrived, and then there is nobody to ask.
     expect((await priya.callNew("GET", `/payments/${cab.id}`)).body.shares[0]).toMatchObject({ settledAt: null, claim: { forMe: true } });
@@ -224,6 +224,61 @@ describe("with money open", () => {
   });
 });
 
+describe("the number and address that a friend has", () => {
+  const leave = async () => {
+    await remove(asha);
+    later(7 * DAY);
+    await rahul.call("GET", "/me");
+    expect((await row(asha)).deletedAt).not.toBeNull();
+  };
+
+  test("stay with whoever typed them and still gets money, until it is paid", async () => {
+    const { his, hers } = await both();
+    await split(asha, his, 2000);
+    const cab = await split(rahul, hers, 5000);
+    await addFriend(priya, "Asha P", numbers.asha);
+    await leave();
+    expect(await home(rahul)).toMatchObject([{ netPaise: 3000, phone: numbers.asha, email: mail(numbers.asha) }]);
+    expect((await rahul.callNew("GET", `/balances/p_${hers.id}`)).body).toMatchObject({ gone: true, phone: numbers.asha, email: mail(numbers.asha) });
+    // Priya gets nothing from her.
+    expect((await priya.call("GET", "/people")).body).toEqual([]);
+    expect(JSON.stringify(await t.db.select().from(people).where(eq(people.ownerId, priya.me.id)))).not.toContain(numbers.asha);
+
+    await paid(rahul, cab);
+    later(11 * 60_000);
+    await rahul.call("GET", "/me");
+    expect((await rahul.call("GET", "/people")).body).toMatchObject([{ id: hers.id, phone: null, email: null }]);
+  });
+
+  test("go at once when the app had taken the number over from the account", async () => {
+    const group = (await asha.call("POST", "/groups", { name: "Goa trip" })).body;
+    for (const one of [rahul, priya]) expect((await one.call("POST", `/invites/${group.code}/join`)).status).toBeLessThan(300);
+    const add = async (who: Client) => (await who.call("POST", "/people", { name: "Asha", phone: numbers.asha, userId: asha.me.id })).body;
+    const [rahuls, priyas] = [await add(rahul), await add(priya)];
+    expect(rahuls).toMatchObject({ phone: numbers.asha, joined: true });
+    // Saving the page of the friend without touching the number does not make it typed. Typing another one does.
+    await rahul.call("PATCH", `/people/${rahuls.id}`, { name: "Asha G", phone: numbers.asha, email: null });
+    await priya.call("PATCH", `/people/${priyas.id}`, { name: "Asha G", phone: "+919876543219", email: null });
+    await split(rahul, rahuls, 5000);
+    await split(priya, priyas, 5000);
+    await leave();
+    expect(await home(rahul)).toMatchObject([{ name: "Asha G", netPaise: 5000, phone: null, email: null }]);
+    expect(await home(priya)).toMatchObject([{ name: "Asha G", netPaise: 5000, phone: "+919876543219", email: null }]);
+  });
+
+  test("do not keep a new account from being a new friend", async () => {
+    const { hers } = await both();
+    await split(rahul, hers, 5000);
+    await leave();
+    const again = t.clerk.enter("other@example.com");
+    await t.call("PATCH", "/me", { name: "Asha", phone: numbers.asha, upiId: "asha@bank" }, again);
+    const friend = (await rahul.call("POST", "/people", { name: "New Asha", phone: numbers.asha, email: "other@example.com" })).body;
+    expect(friend).toMatchObject({ name: "New Asha", joined: true, phone: null });
+    expect(friend.id).not.toBe(hers.id);
+    expect((await home(rahul)).filter((one) => one.netPaise)).toMatchObject([{ key: `p_${hers.id}`, netPaise: 5000, joined: false, phone: numbers.asha }]);
+  });
+});
+
 describe("coming back with the same address", () => {
   const leave = async () => {
     await remove(asha);
@@ -277,16 +332,26 @@ describe("coming back with the same address", () => {
     expect((await back.call("GET", "/activity")).body).toEqual([]);
   });
 
-  test("a friend who added them again in the meantime has them once, with both debts", async () => {
+  test("a friend who adds them again in the meantime has them once, with both debts", async () => {
     const { hers } = await both();
     await split(rahul, hers, 5000);
+    // Priya typed only the number, and had asked by username.
+    const priyas = (await priya.call("POST", "/people", { name: "Asha P", phone: "+919876543219", email: null })).body;
+    await priya.call("POST", "/people/by-username", { username: "asha", personId: priyas.id });
+    const { requestId } = (await asha.call("GET", "/notices")).body.list.find((one: any) => one.requestId);
+    expect((await asha.call("POST", `/requests/${requestId}/accept`)).status).toBeLessThan(300);
+    await split(priya, priyas, 2000);
     await leave();
-    const again = await addFriend(rahul, "Asha again", numbers.asha);
+    // Rahul still has the address, so it is the same friend. Priya had none.
+    expect(await addFriend(rahul, "Asha again", numbers.asha)).toMatchObject({ id: hers.id, name: "Asha from work", joined: false });
+    const again = (await priya.call("POST", "/people", { name: "Asha again", phone: null, email: mail(numbers.asha) })).body;
     expect(again).toMatchObject({ joined: false });
-    await split(rahul, again, 3000);
+    expect(again.id).not.toBe(priyas.id);
+    await split(priya, again, 3000);
     const back = await enter();
-    expect(await home(rahul)).toMatchObject([{ key: `p_${again.id}`, name: "Asha again", netPaise: 8000, joined: true }]);
-    expect(await home(back)).toMatchObject([{ netPaise: -8000 }]);
+    expect(await home(rahul)).toMatchObject([{ key: `p_${hers.id}`, name: "Asha from work", netPaise: 5000, joined: true }]);
+    expect(await home(priya)).toMatchObject([{ key: `p_${again.id}`, name: "Asha again", netPaise: 5000, joined: true, phone: "+919876543219" }]);
+    expect((await home(back)).map((one) => one.netPaise)).toEqual([-5000, -5000]);
   });
 });
 

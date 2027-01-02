@@ -1,4 +1,4 @@
-import { askMessage, formatRupees, type FriendDetail } from "@slashit/core";
+import { askMessage, formatPhone, formatRupees, type FriendDetail } from "@slashit/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Action } from "../../components/action";
@@ -61,6 +61,9 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
   const both = owed.count > 0 && owe.count > 0;
   const count = (list: typeof open) => (list.length === 1 ? "1 payment" : `${list.length} payments`);
   const headline = !netPaise && open.length > direct.length ? "Waiting for group confirmation" : items.length ? standing(name, netPaise, onlyGiven) : `No splits with ${name} yet`;
+
+  /** What I typed myself. It stays until they have paid. */
+  const reach = friend.phone ? formatPhone(friend.phone) : friend.email;
 
   const remind = () =>
     run(async () => {
@@ -227,7 +230,7 @@ function Details({ friend, onChange, reload }: { friend: FriendDetail; onChange:
               }}
             />
           ) : null}
-          {friend.gone ? <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Deleted their account" text={all.length ? "What they owe you stays here" : undefined} /> : null}
+          {friend.gone ? <ListRow start={<LineBadge size={ROW_BADGE}><Person color={colors.onAccent} /></LineBadge>} title="Deleted their account" text={all.length ? `What they owe you stays here.${reach ? ` Reach them on ${reach}` : ""}` : undefined} /> : null}
           {friend.joined || friend.gone || !friend.personId ? null : (
             <ListRow start={<StartBadge icon="friend" size={ROW_BADGE} />} title={friend.username ? `Request sent to @${friend.username}` : "Find them on SlashIt"} text={friend.username ? "Waiting for them. Wrong person? Tap here" : "By their name or username"} color={colors.accent} opens onPress={() => router.push({ pathname: "/add-friend", params: { personId: friend.personId!, name } })} />
           )}

@@ -11,7 +11,7 @@ import { closeGroup, dropMember } from "./leaving";
 import { today } from "./loans";
 import { friendsLeft, stopGroupRepeats } from "./monthly";
 import { leaveNotice } from "./notices";
-import { holdLists, keepPerson, link, nameOf, unused } from "./people";
+import { holdLists, keepPerson, link, nameOf, NOWHERE, unused } from "./people";
 import { devices, friendRequests, groupMembers, groups, groupTransfers, loanRequests, monthlySplits, notices, payLinks, payments, people, readings, shares, telemetry, users } from "./schema";
 import { letGo } from "./settlement";
 import { ANSWER_DAYS, UNCLAIMED } from "./shares";
@@ -108,10 +108,16 @@ export async function endAccounts(db: Db, accounts: Accounts, files: Files | und
     if (await signOutForGood(accounts, clerkId!)) await db.update(users).set({ clerkId: null }).where(and(eq(users.id, id), eq(users.clerkId, clerkId!), isNotNull(users.deletedAt)));
   // Nothing is left to come back to.
   await db.update(users).set({ returnMark: null }).where(and(isNotNull(users.returnMark), not(owes)));
+  // Nor a reason to reach them.
+  const gone = db.select({ id: users.id }).from(users).where(isNotNull(users.deletedAt));
+  await db.update(people).set(NOWHERE).where(and(inArray(people.accountId, gone), or(isNotNull(people.phone), isNotNull(people.email)), not(owesThem)));
   return ended;
 }
 
 const signOutForGood = (accounts: Accounts, clerkId: string) => accounts.remove(clerkId).then(() => true, (error) => (console.error("Could not delete an account at Clerk:", reason(error)), false));
+
+/** Whether this friend still owes something to whoever has them on their list. */
+const owesThem = sql`EXISTS (SELECT 1 FROM shares s JOIN payments p ON p.id = s.payment_id WHERE s.person_id = ${people.id} AND s.settled_at IS NULL AND p.payer_id <> ${people.accountId})`;
 
 /** Whether this account still owes something. */
 const owes = sql`EXISTS (SELECT 1 FROM shares s JOIN people p ON p.id = s.person_id WHERE p.account_id = ${users.id} AND s.settled_at IS NULL)`;
@@ -130,9 +136,12 @@ export async function comeBack(tx: Db, clerkId: string, email: string, mark: str
   if (!back) return false;
   const open = await openWith(tx, back.id);
   // A friend may have added them again in the meantime. Both are the same person, under the newer name.
-  const added = await tx.select({ id: people.id, ownerId: people.ownerId }).from(people).where(and(eq(people.email, email), isNull(people.accountId), isNull(people.removedAt), ne(people.ownerId, back.id)));
-  for (const { id, ownerId } of added) {
-    await tx.update(people).set({ removedAt: now }).where(and(eq(people.ownerId, ownerId), eq(people.accountId, back.id), isNull(people.removedAt)));
+  const added = await tx.select({ id: people.id, ownerId: people.ownerId, phone: people.phone }).from(people).where(and(eq(people.email, email), isNull(people.accountId), isNull(people.removedAt), ne(people.ownerId, back.id)));
+  for (const { id, ownerId, phone } of added) {
+    const before = and(eq(people.ownerId, ownerId), eq(people.accountId, back.id), isNull(people.removedAt));
+    const [old] = await tx.select({ phone: people.phone, phoneTyped: people.phoneTyped }).from(people).where(before);
+    await tx.update(people).set({ removedAt: now, ...NOWHERE }).where(before);
+    if (old?.phone && !phone) await tx.update(people).set(old).where(eq(people.id, id));
     await link(tx, ownerId, id, back.id);
   }
   for (const friend of await live(tx, open.map((one) => one.userId))) await keepPerson(tx, back, { name: nameOf(null, friend), phone: null, email: null }, friend.id);
@@ -229,20 +238,20 @@ async function leaveGroup(tx: Db, user: { id: string; name: string }, id: string
   await leaveNotice(tx, user, next.id, "splits", null, now, (name) => ({ title: `${group.name} is yours now`, text: `${name} deleted their account, so you look after the group` }), { groupId: id });
 }
 
-/** On the lists of others they stay as a name as long as they owe something, and are no friend any more after that. Nobody keeps their number or address, and the name only whoever sees a bill with them. */
+/** On the lists of others they stay as a name as long as they owe something, and are no friend any more otherwise. Only whoever gets that money keeps a way to reach them, and the name only whoever sees a bill with them. */
 async function leaveLists(tx: Db, id: string, now: Date) {
-  const nowhere = { phone: null, email: null };
   const theirs = eq(people.accountId, id);
-  const owes = tx.select({ id: shares.personId }).from(shares).innerJoin(payments, eq(payments.id, shares.paymentId)).where(and(isNull(shares.settledAt), ne(payments.payerId, id)));
-  await tx.update(people).set(nowhere).where(theirs);
-  const left = await tx.update(people).set({ removedAt: now }).where(and(theirs, isNull(people.removedAt), sql`${people.id} NOT IN ${owes}`)).returning({ id: people.id });
+  // Whoever still gets money keeps what they typed themselves to reach them, until it is paid.
+  await tx.update(people).set({ phone: null }).where(and(theirs, not(people.phoneTyped)));
+  await tx.update(people).set(NOWHERE).where(and(theirs, not(owesThem)));
+  const left = await tx.update(people).set({ removedAt: now }).where(and(theirs, isNull(people.removedAt), not(owesThem))).returning({ id: people.id });
   if (left.length) await friendsLeft(tx, left.map((one) => one.id));
   const friend = alias(people, "friend");
   const withThem = tx.select({ id: shares.paymentId }).from(shares).innerJoin(friend, eq(friend.id, shares.personId)).where(eq(friend.accountId, people.ownerId));
   const inGroups = tx.select({ id: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, people.ownerId));
   const seen = tx.select({ id: payments.id }).from(payments).where(and(eq(payments.payerId, id), or(inArray(payments.id, withThem), inArray(payments.groupId, inGroups))));
   await tx.delete(people).where(and(theirs, isNotNull(people.removedAt), unused(tx), notExists(seen)));
-  await tx.update(people).set({ ...nowhere, removedAt: now }).where(eq(people.ownerId, id));
+  await tx.update(people).set({ ...NOWHERE, removedAt: now }).where(eq(people.ownerId, id));
 }
 
 /**

@@ -1,5 +1,5 @@
 {
-  "id": "48943e4d-c1d1-48cf-a7c2-96ffc7843827",
+  "id": "2ba3e45c-9e3b-40dd-b0b6-c6055f15d07c",
   "prevId": "fbe2985c-1365-40e0-850e-67b150f257c1",
   "version": "7",
   "dialect": "postgresql",
@@ -1721,6 +1721,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "phone_typed": {
+          "name": "phone_typed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "email": {
           "name": "email",
